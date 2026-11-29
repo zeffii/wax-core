@@ -99,6 +99,9 @@ void loadSettings() {
   const std::string hex = data.value("hexMode", s.hexMode);
   if (hex == "both" || hex == "relative" || hex == "absolute") s.hexMode = hex;
   s.sampleAskMB = std::clamp(data.value("sampleAskMB", s.sampleAskMB), 1, 2000);
+  s.sampleBookmarks.clear();
+  if (data.contains("sampleBookmarks") && data["sampleBookmarks"].is_array())
+    for (const Json& f : data["sampleBookmarks"]) if (f.is_string()) s.sampleBookmarks.push_back(f.get<std::string>());
   s.recentFiles.clear();
   if (data.contains("recentFiles") && data["recentFiles"].is_array())
     for (const Json& f : data["recentFiles"]) if (f.is_string() && (int)s.recentFiles.size() < Settings::kRecentMax) s.recentFiles.push_back(f.get<std::string>());
@@ -111,14 +114,16 @@ void saveSettings() {
   Json data = {{"wireAudio", hexOf(s.wireAudio)}, {"wireControl", hexOf(s.wireControl)}, {"wireStereo", hexOf(s.wireStereo)},
                {"wireParam", hexOf(s.wireParam)}, {"wireDashed", s.wireDashed}, {"follow", s.follow}, {"arrangementRow", s.arrangementRow}, {"insertCut", s.insertCut}, {"patternAll", s.patternAll}, {"hideEmpty", s.hideEmpty}, {"soloHatch", s.soloHatch}, {"seqNames", s.seqNames}, {"patternText", s.patternText}, {"editStep", s.editStep}, {"mixerHeight", s.mixerHeight}, {"stripHeight", s.stripHeight}, {"stripShown", s.stripShown}, {"windowWidth", s.windowWidth}, {"windowHeight", s.windowHeight}, {"windowMaximised", s.windowMaximised}, {"notePreview", s.notePreview}, {"tintPatterns", s.tintPatterns}, {"seqOverview", s.seqOverview}, {"minimapOn", s.minimapOn}, {"minimapLengths", s.minimapLengths}, {"minimapCaps", s.minimapCaps}, {"minimapParams", s.minimapParams}, {"pinnedMachines", s.pinnedMachines},
                {"backupOn", s.backupOn}, {"backupMinutes", s.backupMinutes}, {"backupKeep", s.backupKeep}, {"rowWrap", s.rowWrap}, {"graphPullOut", s.graphPullOut}, {"graphGrid", s.graphGrid}, {"graphGridSize", s.graphGridSize}, {"graphGridMajor", s.graphGridMajor}, {"graphSnap", s.graphSnap}, {"wireStraight", s.wireStraight}, {"pvHideCc", s.pvHideCc}, {"threads", s.threads}, {"laneWrap", s.laneWrap}, {"sliceSensitivity", s.sliceSensitivity}, {"sliceMinGap", s.sliceMinGap}, {"sliceReplace", s.sliceReplace}, {"sliceWhole", s.sliceWhole},
-               {"waveHideLoop", s.waveHideLoop}, {"waveHideSel", s.waveHideSel}, {"waveHideSus", s.waveHideSus}, {"hexMode", s.hexMode}, {"sampleAskMB", s.sampleAskMB}, {"recentFiles", s.recentFiles}};
+               {"waveHideLoop", s.waveHideLoop}, {"waveHideSel", s.waveHideSel}, {"waveHideSus", s.waveHideSus}, {"hexMode", s.hexMode}, {"sampleAskMB", s.sampleAskMB}, {"recentFiles", s.recentFiles}, {"sampleBookmarks", s.sampleBookmarks}};
   std::ofstream(path, std::ios::trunc) << data.dump(1) << "\n";
 }
 
 void resetSettings() {
   const std::vector<std::string> recent = gSettings.recentFiles;   // (a reset of the settings keeps the history of songs)
+  const std::vector<std::string> marked = gSettings.sampleBookmarks;   // ...and the marked sample folders
   gSettings = Settings();
   gSettings.recentFiles = recent;
+  gSettings.sampleBookmarks = marked;
 }
 
 void rememberRecent(const std::string& path) {

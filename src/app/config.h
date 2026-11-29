@@ -56,6 +56,7 @@ struct Settings {
   // automatic backups (the web's backupOn, backupMinutes, backupKeep)
   bool backupOn = true;
   int backupMinutes = 3, backupKeep = 30;
+  std::vector<std::string> sampleBookmarks;   // folders the user marked in the sample browser, shown first there, in the order they were marked
   std::vector<std::string> recentFiles;   // the File menu's recent songs, newest first (at most kRecentMax)
   static constexpr int kRecentMax = 10;
   int arrangementRow = 0;   // the Song screen's row size in ticks (Ctrl+wheel); 0: a bar

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <system_error>
 
+#include "app/config.h"
 #include "app/theme.h"
 #include "app/widgets.h"
 #include "imgui.h"
@@ -84,6 +85,45 @@ std::string sizeText(std::uintmax_t bytes) {
   return text;
 }
 
+// ---- the marks: a small folder, and the bookmark (an outline when the folder is not marked, filled when it is) ----
+void drawFolderIcon(ImDrawList* draw, ImVec2 at, float size, ImU32 colour) {
+  const float w = size, h = size * 0.7f, tab = size * 0.4f;
+  draw->AddRectFilled(ImVec2(at.x, at.y), ImVec2(at.x + tab, at.y + h * 0.3f), colour, 1);
+  draw->AddRectFilled(ImVec2(at.x, at.y + h * 0.2f), ImVec2(at.x + w, at.y + h), colour, 1);
+}
+
+void drawBookmarkIcon(ImDrawList* draw, ImVec2 at, float size, bool marked, ImU32 colour) {
+  const float w = size * 0.6f;
+  const ImVec2 a(at.x, at.y), b(at.x + w, at.y), c(at.x + w, at.y + size), d(at.x + w / 2, at.y + size * 0.7f), e(at.x, at.y + size);
+  const ImVec2 points[5] = {a, b, c, d, e};
+  if (marked) draw->AddConvexPolyFilled(points, 5, colour);
+  else draw->AddPolyline(points, 5, colour, ImDrawFlags_Closed, 1.2f);
+}
+
+// A bookmark button of the size of a text line; true when pressed.
+bool bookmarkButton(const char* id, bool marked, const char* tip) {
+  const float line = ImGui::GetTextLineHeight();
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const bool pressed = ImGui::InvisibleButton(id, ImVec2(line, line));
+  const bool hover = ImGui::IsItemHovered();
+  drawBookmarkIcon(ImGui::GetWindowDrawList(), ImVec2(at.x + line * 0.2f, at.y + line * 0.1f), line * 0.8f, marked, hover || marked ? kAccent : kDimText);
+  if (hover) ImGui::SetTooltip("%s", tip);
+  return pressed;
+}
+
+int bookmarkIndex(const std::string& path) {
+  const std::vector<std::string>& marks = settings().sampleBookmarks;
+  for (std::size_t i = 0; i < marks.size(); i++) if (marks[i] == path) return static_cast<int>(i);
+  return -1;
+}
+
+void toggleBookmark(const std::string& path) {
+  std::vector<std::string>& marks = settings().sampleBookmarks;
+  const int at = bookmarkIndex(path);
+  if (at >= 0) marks.erase(marks.begin() + at); else marks.push_back(path);
+  saveSettings();
+}
+
 }  // namespace
 
 SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& preview, const fs::path& start, double limitMB, const std::string& replaceId) {
@@ -105,11 +145,51 @@ SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& previe
     list(state);
   }
 
+  ImGui::SameLine(0, 10 * scale);
+  if (bookmarkButton("##markhere", bookmarkIndex(state.folder.string()) >= 0, "Bookmark this folder")) toggleBookmark(state.folder.string());
+
   const float listHeight = std::max(60.0f * scale, ImGui::GetContentRegionAvail().y - 150 * scale);
   ImGui::BeginChild("samplelist", ImVec2(0, listHeight), false, ImGuiWindowFlags_NoNav);
+  // the marked folders first: a folder icon, the name, and the bookmark at the right edge (which takes the mark off); then a line and the folders
+  const std::vector<std::string> marks = settings().sampleBookmarks;
+  if (!marks.empty()) {
+    ImGui::TextColored(dim, "bookmarks");
+    const float line = ImGui::GetTextLineHeight();
+    for (std::size_t m = 0; m < marks.size(); m++) {
+      const fs::path mark(marks[m]);
+      std::string name = mark.filename().string();
+      if (name.empty()) name = mark.string();
+      ImGui::PushID(static_cast<int>(m));
+      const ImVec2 at = ImGui::GetCursorScreenPos();
+      const float width = ImGui::GetContentRegionAvail().x;
+      if (ImGui::Selectable("##bm", false, 0, ImVec2(width - line * 1.4f, line))) {
+        preview.stop();
+        state.folder = mark;
+        state.selected = -1;
+        list(state);
+        ImGui::PopID();
+        break;
+      }
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", marks[m].c_str());
+      drawFolderIcon(ImGui::GetWindowDrawList(), ImVec2(at.x + 2 * scale, at.y + line * 0.2f), line * 0.7f, kAccent);
+      ImGui::GetWindowDrawList()->AddText(ImVec2(at.x + line * 1.1f, at.y), ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+      ImGui::SameLine(0, 0);
+      if (bookmarkButton("##unmark", true, "Remove the bookmark")) { toggleBookmark(marks[m]); ImGui::PopID(); break; }
+      ImGui::PopID();
+    }
+    ImGui::Separator();
+    ImGui::TextColored(dim, "folders");
+  }
   for (int i = 0; i < static_cast<int>(state.entries.size()); i++) {
     const SampleBrowserState::Entry& e = state.entries[static_cast<std::size_t>(i)];
     const std::string label = (e.folder ? "[" + e.name + "]" : e.name) + "##e" + std::to_string(i);
+    if (e.folder) {   // the button to mark it, to the left of the name
+      ImGui::PushID(i);
+      const std::string path = (state.folder / e.name).string();
+      if (bookmarkButton("##mark", bookmarkIndex(path) >= 0, "Bookmark this folder")) toggleBookmark(path);
+      ImGui::PopID();
+    } else ImGui::Dummy(ImVec2(ImGui::GetTextLineHeight(), ImGui::GetTextLineHeight()));
+    ImGui::SameLine(0, 4 * scale);
     if (ImGui::Selectable(label.c_str(), i == state.selected, ImGuiSelectableFlags_AllowDoubleClick)) {
       if (e.folder && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         preview.stop();
