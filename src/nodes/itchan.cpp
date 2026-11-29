@@ -382,7 +382,7 @@ private:
   void setupFilter(Voice& v) const {
     const int c = std::max(0, std::min(127, v.cut)), r = std::max(0, std::min(127, v.res));
     const double computed = std::trunc(c * (v.envMod + 256) / 256);
-    if (r == 0 && computed >= 254) { v.filterOn = false; return; }
+    if (r == 0 && (computed >= 254 || (c >= 127 && v.envMod >= 0))) { v.filterOn = false; return; }   // cutoff 127 with no resonance is IT's "no filter" (an envelope pulling it down closes it)
     double freq = 110 * js::pow(2, 0.25 + c * (v.envMod + 256) / (24 * 512));
     freq = std::max(120.0, std::min(20000.0, freq));
     freq = std::min(freq, sampleRate_ / 2);

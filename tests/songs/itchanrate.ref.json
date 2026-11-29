@@ -1,13 +1,13 @@
 {
   "song": "itchanrate.wax",
-  "version": "0.803.0",
+  "version": "0.840.0",
   "sampleRate": 44100,
   "frames": 642688,
   "seconds": 14.573,
   "peak": 1.489844,
   "tail": 6,
   "seed": 2654435769,
-  "sha256": "05e37d19b1801050dbb7a87204212ba44dbddeb4271ad24f58a71620419522a2",
+  "sha256": "1eb2a59289482150b87205d6bf043955f0f956a108096f929c32f486b37c9254",
   "nodeTypes": [
     "bus-in",
     "itchan",
