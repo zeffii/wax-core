@@ -26,6 +26,7 @@ EnvelopeSpec envelopeSpecFor(const GraphNode& node, const DrawingInfo& info, con
   EnvelopeSpec spec;
   spec.title = info.title.c_str();
   spec.knot = info.knot;
+  spec.level = info.level;
   spec.colour = drawingColour(node.type, info.name);
   if (hasDrawnHitGrid(node.type)) { if (const NodeType* type = builtinNodes().find(node.type)) spec.totalMs = drawingMs(node, *type, info.name); }   // (these are drawn against the ms their rate gives)
   if (info.timeParam.empty()) return spec;
@@ -69,7 +70,9 @@ bool drawEnvelopeWindow(EnvelopeWindow& window, Document& doc, const Engine& eng
     }
 
     bezier::Spline spline = bezier::drawingOf(&node->data, info->name.c_str(), defaultDrawing(node->type, info->name));
-    const EnvelopeSpec spec = envelopeSpecFor(*node, *info, engine, window.instrument);
+    EnvelopeSpec spec = envelopeSpecFor(*node, *info, engine, window.instrument);
+    const std::vector<DrawingPreset> presets = presetsOf(node->type, info->name);
+    if (!presets.empty()) spec.presets = &presets;
     EnvelopeView& view = window.views[info->name];
     EnvelopeResult result = drawEnvelopeCanvas(view, info->name.c_str(), spline, spec, ImVec2(ImGui::GetContentRegionAvail().x, 190 * scale));
     EnvelopeResult tools = drawEnvelopeTools(view, spline, spec);

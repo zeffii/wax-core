@@ -23,6 +23,7 @@
 #include "core/js_math.h"
 #include "nodes/all_nodes.h"
 #include "nodes/bezier.h"
+#include "nodes/drawings.h"
 #include "nodes/shared_dsp.h"
 
 namespace wax {
@@ -76,17 +77,9 @@ double softClip(double x) {
 // shape: a drawn transfer curve (see piano2.js)
 constexpr double kShapeRef = 8;
 constexpr int kEnvPts = bezier::kEnvPoints;
-bezier::Spline defaultCurve() {
-  const double right[2] = {0.28, 0.28}, left[2] = {-0.4, 0};
-  return {bezier::makeAnchor(0, 0, nullptr, right), bezier::makeAnchor(1, 0.76, left, nullptr)};
-}
-bezier::Spline flatFade() {
-  const double zero[2] = {0, 0};
-  return {bezier::makeAnchor(0, 1, nullptr, zero), bezier::makeAnchor(1, 1, zero, nullptr)};
-}
 // The positive half of the curve as 257 values through the origin.
 std::array<double, kEnvPts + 1> curveOf(const Json* data) {
-  const bezier::Table t = bezier::envelopeTable(bezier::drawingOf(data, "curve", defaultCurve()));
+  const bezier::Table t = bezier::envelopeTable(bezier::drawingOf(data, "curve", defaultDrawing("piano2", "curve")));
   std::array<double, kEnvPts + 1> c{};
   for (int j = 0; j <= kEnvPts; j++) c[static_cast<std::size_t>(j)] = static_cast<double>(t[static_cast<std::size_t>(j)]) - static_cast<double>(t[0]);
   return c;
@@ -443,7 +436,7 @@ private:
   void setDrawings(const Json* data) {
     curve_ = curveOf(data);
     curveTail_ = (curve_[kEnvPts] - curve_[kEnvPts - 1]) * kEnvPts;
-    fadeTable_ = bezier::envelopeTable(bezier::drawingOf(data, "fade", flatFade()));
+    fadeTable_ = bezier::envelopeTable(bezier::drawingOf(data, "fade", defaultDrawing("piano2", "fade")));
   }
   double curveAt(double a) const {   // a >= 0
     const double pos = a * kEnvPts;

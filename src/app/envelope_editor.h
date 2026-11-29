@@ -13,7 +13,10 @@
 #pragma once
 
 #include "imgui.h"
+#include <vector>
+
 #include "nodes/bezier.h"
+#include "nodes/drawings.h"
 
 namespace wax::app {
 
@@ -34,6 +37,8 @@ struct EnvelopeSpec {
   const char* title = "";
   double totalMs = 0;       // how long the drawing takes; 0 when it is not in ms (the axis then reads in percent)
   bool knot = false;        // the sustain knot means something here
+  bool level = false;       // the horizontal axis is a level (0 to 1 in), not a time
+  const std::vector<DrawingPreset>* presets = nullptr;   // shapes offered in place of the usual row
   bool firstHandle = false; // the first anchor always shows its handle
   ImU32 colour = 0;         // the curve and its fill (0: the accent)
 };

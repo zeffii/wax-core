@@ -15,7 +15,15 @@ struct DrawingInfo {
   std::string title;       // shown above the drawing
   std::string timeParam;   // the parameter that is the drawing's length in ms; empty when the length is not in ms
   bool knot = false;       // whether a sustain knot means anything here
+  bool level = false;      // the horizontal axis is a level (0 to 1 in), not a time: no log time, no ms
 };
+
+// The ready-made shapes offered for one drawing, in place of the usual fall/line/punch row; empty when the usual row is right.
+struct DrawingPreset {
+  std::string name;
+  bezier::Spline spline;
+};
+std::vector<DrawingPreset> presetsOf(const std::string& nodeType, const std::string& name);
 
 // The drawings of a node type, in the order they are shown; empty for a type without any.
 const std::vector<DrawingInfo>& drawingsOf(const std::string& nodeType);

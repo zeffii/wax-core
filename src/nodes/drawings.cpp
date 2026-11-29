@@ -12,6 +12,7 @@ const std::vector<DrawingInfo>& drawingsOf(const std::string& nodeType) {
       {"compass", {{"amp", "volume", "atime", true}, {"filter", "filter", "", false}}},
       {"khufu", {{"amp", "volume", "atime", true}}},
       {"pulsar", {{"sweep", "sweep", "sweepms", false}}},
+      {"piano2", {{"curve", "curve", "", false, true}, {"fade", "fade", "shapems", false, false}}},
       {"twin", {{"a", "envelope 1", "time1", true}, {"b", "envelope 2", "time2", true}}},
   };
   static const std::vector<DrawingInfo> none;
@@ -38,6 +39,13 @@ bezier::Spline defaultDrawing(const std::string& nodeType, const std::string& na
     bezier::Spline s = {makeAnchor(0, 0, nullptr, r0), makeAnchor(0.25, 1, l1, r1), makeAnchor(1, 0, l2, nullptr)};
     s[1].sustain = true;
     return s;
+  } else if (nodeType == "piano2") {
+    if (name == "curve") {   // a gentle bend towards a ceiling
+      const double r0[2] = {0.28, 0.28}, l1[2] = {-0.4, 0};
+      return {makeAnchor(0, 0, nullptr, r0), makeAnchor(1, 0.76, l1, nullptr)};
+    }
+    const double zero[2] = {0, 0};   // fade: full from the first sample
+    return {makeAnchor(0, 1, nullptr, zero), makeAnchor(1, 1, zero, nullptr)};
   } else if (nodeType == "compass") {
     if (name == "amp") {
       const double r0[2] = {0, 0}, l1[2] = {0, 0}, r1[2] = {0.1, 0}, l2[2] = {-0.5, 0};
@@ -51,6 +59,23 @@ bezier::Spline defaultDrawing(const std::string& nodeType, const std::string& na
     }
   }
   return bezier::shapeOf(bezier::Shape::Fall);
+}
+
+std::vector<DrawingPreset> presetsOf(const std::string& nodeType, const std::string& name) {
+  using bezier::makeAnchor;
+  if (nodeType != "piano2") return {};
+  const double zero[2] = {0, 0};
+  if (name == "curve") {
+    const double lineR[2] = {0.3, 0.3}, lineL[2] = {-0.3, -0.3};
+    const double h1[2] = {0.03, 0.2}, hl[2] = {-0.02, -0.04}, hr[2] = {0.2, 0}, he[2] = {-0.2, 0};
+    return {{"line", {makeAnchor(0, 0, nullptr, lineR), makeAnchor(1, 1, lineL, nullptr)}},
+            {"soft", defaultDrawing("piano2", "curve")},
+            {"hard", {makeAnchor(0, 0, nullptr, zero), makeAnchor(0.45, 0.45, zero, h1), makeAnchor(0.62, 0.72, hl, hr), makeAnchor(1, 0.72, he, nullptr)}}};
+  }
+  const double riseR[2] = {0.3, 0}, riseL[2] = {-0.3, 0};
+  return {{"full", defaultDrawing("piano2", "fade")},
+          {"rise", {makeAnchor(0, 0, nullptr, riseR), makeAnchor(1, 1, riseL, nullptr)}},
+          {"fall", bezier::shapeOf(bezier::Shape::Fall)}};
 }
 
 }  // namespace wax

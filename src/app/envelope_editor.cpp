@@ -214,7 +214,7 @@ EnvelopeResult drawEnvelopeCanvas(EnvelopeView& view, const char* id, Spline& sp
 
   const ImU32 label = withAlpha(kInk, 0.65f);
   draw->AddText(ImVec2(g.origin.x + g.pl, g.origin.y + 2 * scale), label, spec.title);
-  const char* topLabel = spec.totalMs > 0 ? "100%" : "1";
+  const char* topLabel = spec.level ? "out" : spec.totalMs > 0 ? "100%" : "1";
   draw->AddText(ImVec2(left - 6 * scale - ImGui::CalcTextSize(topLabel).x, top - 5 * scale), label, topLabel);
   draw->AddText(ImVec2(left - 6 * scale - ImGui::CalcTextSize("0").x, bottom - 5 * scale), label, "0");
   const float axisY = bottom + 5 * scale;
@@ -229,8 +229,8 @@ EnvelopeResult drawEnvelopeCanvas(EnvelopeView& view, const char* id, Spline& sp
     draw->AddText(ImVec2(right - 70 * scale - ImGui::CalcTextSize(note).x, g.origin.y + 2 * scale), label, note);
   } else {
     for (const double t : {0.0, 0.5, 1.0}) {
-      std::string text = spec.totalMs > 0 ? timeText(spec.totalMs * t) : std::to_string(static_cast<int>(t * 100)) + "%";
-      if (spec.totalMs > 0 && t == 1) text += " ms";
+      std::string text = spec.level ? (t == 0 ? "0" : t == 0.5 ? "0.5" : "1 in") : spec.totalMs > 0 ? timeText(spec.totalMs * t) : std::to_string(static_cast<int>(t * 100)) + "%";
+      if (!spec.level && spec.totalMs > 0 && t == 1) text += " ms";
       const float w = ImGui::CalcTextSize(text.c_str()).x, x = g.x(view, t);
       draw->AddText(ImVec2(t == 0 ? x : t == 1 ? x - w : x - w / 2, axisY), label, text.c_str());
     }
@@ -302,9 +302,16 @@ EnvelopeResult drawEnvelopeTools(EnvelopeView& view, Spline& spline, const Envel
   const auto selected = [&]() -> int { return view.selected >= 0 && view.selected < static_cast<int>(spline.size()) ? view.selected : -1; };
 
   struct Named { const char* name; bezier::Shape shape; };
-  for (const Named& n : {Named{"fall", bezier::Shape::Fall}, {"line", bezier::Shape::Line}, {"punch", bezier::Shape::Punch}, {"hump", bezier::Shape::Hump}, {"hold", bezier::Shape::Hold}, {"flat", bezier::Shape::Flat}}) {
-    if (textButton(n.name)) act([&] { spline = bezier::shapeOf(n.shape); view.selected = -1; });
-    sameLine();
+  if (spec.presets) {
+    for (const DrawingPreset& p : *spec.presets) {
+      if (textButton(p.name.c_str())) act([&] { spline = p.spline; view.selected = -1; });
+      sameLine();
+    }
+  } else {
+    for (const Named& n : {Named{"fall", bezier::Shape::Fall}, {"line", bezier::Shape::Line}, {"punch", bezier::Shape::Punch}, {"hump", bezier::Shape::Hump}, {"hold", bezier::Shape::Hold}, {"flat", bezier::Shape::Flat}}) {
+      if (textButton(n.name)) act([&] { spline = bezier::shapeOf(n.shape); view.selected = -1; });
+      sameLine();
+    }
   }
   ImGui::NewLine();
   for (const char* kind : {"sharp", "smooth", "equal", "free"}) {
@@ -327,7 +334,7 @@ EnvelopeResult drawEnvelopeTools(EnvelopeView& view, Spline& spline, const Envel
   char snap[16];
   if (view.snapAt) std::snprintf(snap, sizeof snap, "snap 1/%d", view.snapAt); else std::snprintf(snap, sizeof snap, "snap off");
   if (textButton(snap, view.snapAt != 0)) { static const int kSteps[] = {0, 8, 16, 32}; int k = 0; while (kSteps[k] != view.snapAt) k++; view.snapAt = kSteps[(k + 1) % 4]; }
-  if (spec.totalMs > 0) {
+  if (spec.totalMs > 0 && !spec.level) {
     sameLine();
     if (textButton(view.logTime ? "time: log" : "time: linear", view.logTime)) view.logTime = !view.logTime;
   }
