@@ -897,3 +897,18 @@ WAX_TEST("document", testItChanModel) {
   check(env["ls"] == 1 && env["le"] == 2 && im::setMarks(env, "loop", -1, -1)["ls"] == -1, "loop marks are ordered and can be cleared");
   std::printf("ok: IT channel model\n");
 }
+
+// A listen node is pointed at another instrument from its panel: the source is set, undone, and a loop is never offered.
+WAX_TEST("document", testNodeSource) {
+  wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/itchan3.wax"));
+  const std::string a = doc.project().instruments[1].id, b = doc.project().instruments[2].id;
+  doc.apply(std::make_unique<wax::AddNode>(a, "listen", "ls", 20, 20));
+  const auto source = [&] { for (const auto& i : doc.project().instruments) if (i.id == a) for (const auto& n : i.graph.nodes) if (n.id == "ls") return n.source; return std::string("?"); };
+  const std::vector<std::string> options = wax::eligibleSources(doc.project(), a);
+  check(std::find(options.begin(), options.end(), a) == options.end() && std::find(options.begin(), options.end(), b) != options.end(), "every other instrument is offered, not itself");
+  doc.apply(std::make_unique<wax::SetNodeSource>(a, "ls", b));
+  check(source() == b, "the listen node hears the chosen instrument");
+  doc.undo();
+  check(source().empty(), "undo takes the source away");
+  std::printf("ok: node source\n");
+}

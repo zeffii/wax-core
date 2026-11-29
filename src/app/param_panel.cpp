@@ -353,6 +353,21 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   drawEditorButtons(state, *picked);
   std::vector<std::string> sampleEdit;   // the new list of samples, when one was changed (applied after the rows are drawn)
   if (nodePlaysSamples(picked->type)) sampleEdit = drawSampleList(doc.project(), *instrument, *picked);
+  std::optional<std::string> sourceEdit;
+  if (picked->type == "listen" || picked->type == "sidechain") {   // which instrument it listens to; the ones that would make a loop are not offered
+    const std::vector<std::string> options = eligibleSources(doc.project(), instrumentId);
+    const std::string now = std::find(options.begin(), options.end(), picked->source) != options.end() ? picked->source : std::string();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("listens to");
+    ImGui::SameLine(0, 8 * ImGui::GetStyle().FontScaleDpi);
+    ImGui::SetNextItemWidth(160 * ImGui::GetStyle().FontScaleDpi);
+    if (ImGui::BeginCombo("##source", now.empty() ? "(none)" : now.c_str())) {
+      if (ImGui::Selectable("(none)", now.empty()) && !now.empty()) sourceEdit = std::string();
+      for (const std::string& id : options) if (ImGui::Selectable(id.c_str(), id == now) && id != now) sourceEdit = id;
+      ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Instruments that already listen to this one are not offered: an instrument cannot hear itself, not even by way of others.");
+  }
 
   std::set<std::string> wired;   // parameters a wire drives
   for (const Connection& c : instrument->graph.connections) {
@@ -385,6 +400,7 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   const std::string pickedId = picked->id;
   ImGui::End();
   if (!sampleEdit.empty()) { doc.apply(std::make_unique<SetNodeSamples>(instrumentId, pickedId, sampleEdit)); changed = true; }
+  if (sourceEdit) { doc.apply(std::make_unique<SetNodeSource>(instrumentId, pickedId, *sourceEdit)); changed = true; }
   return changed;
 }
 

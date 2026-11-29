@@ -126,6 +126,27 @@ private:
   Json before_;   // null: the node had no entry
 };
 
+// The instrument a sidechain or listen node hears (its `source`); empty for none. A new source starts with all of what it plays (`parts`
+// cleared). The graph is rebuilt, so the runtime finds the new listener.
+class SetNodeSource final : public Edit {
+public:
+  SetNodeSource(std::string instrument, std::string node, std::string source) : instrument_(std::move(instrument)), node_(std::move(node)), source_(std::move(source)) {}
+  void apply(Project& project) override;
+  void revert(Project& project) override;
+  std::string label() const override { return "Source of " + node_; }
+  std::string graphInstrument() const override { return instrument_; }
+
+private:
+  std::string instrument_, node_, source_;
+  std::string beforeSource_;
+  Json beforeParts_;
+  bool captured_ = false;
+};
+
+// The instruments `target` may listen to: every other one that would not make a loop of sound (an instrument can never hear itself, not
+// even by way of others; a meta machine is heard as the machines it plays). Port of the web's graph/sidechain.js eligibleSources.
+std::vector<std::string> eligibleSources(const Project& project, const std::string& target);
+
 // True for the node types that play samples chosen for them (the choice lives in the instrument's "samples", by node id).
 bool nodePlaysSamples(const std::string& type);
 

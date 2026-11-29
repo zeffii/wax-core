@@ -2,6 +2,7 @@
 #include <cctype>
 #include <map>
 #include <set>
+#include <functional>
 #include "edit/document.h"
 #include "project/samples.h"
 #include "core/node_registry.h"
@@ -1030,6 +1031,69 @@ void SetNodeSamples::apply(Project& project) {
   before_ = samples.contains(node_) ? samples[node_] : Json();
   if (list_.size() == 1) samples[node_] = list_.front();
   else samples[node_] = list_;
+}
+
+void SetNodeSource::apply(Project& project) {
+  GraphNode& node = findGraphNode(project, instrument_, node_);
+  if (!captured_) { beforeSource_ = node.source; beforeParts_ = node.parts; captured_ = true; }
+  if (node.source != source_) node.parts = Json();
+  node.source = source_;
+}
+
+void SetNodeSource::revert(Project& project) {
+  GraphNode& node = findGraphNode(project, instrument_, node_);
+  node.source = beforeSource_;
+  node.parts = beforeParts_;
+}
+
+namespace {
+
+const Instrument* instrumentById(const Project& project, const std::string& id) {
+  for (const Instrument& instrument : project.instruments) if (instrument.id == id) return &instrument;
+  return nullptr;
+}
+
+// The machines a meta machine plays: the ones its note, relative note and trigger columns send to.
+std::vector<std::string> playedBy(const Instrument* def, const std::string& self) {
+  std::vector<std::string> out;
+  if (!def) return out;
+  for (const MetaColumn& c : def->metaColumns) {
+    if ((c.role == "note" || c.role == "rnote" || c.role == "trig") && !c.instrument.empty() && c.instrument != self && std::find(out.begin(), out.end(), c.instrument) == out.end()) out.push_back(c.instrument);
+  }
+  return out;
+}
+
+// The instruments an instrument hears by sound (its sidechain sources, and the machines a meta source plays).
+std::vector<std::string> soundSourcesOf(const Project& project, const Instrument* def) {
+  std::vector<std::string> out;
+  if (!def) return out;
+  for (const GraphNode& n : def->graph.nodes) {
+    if (n.type != "sidechain" || n.source.empty()) continue;
+    out.push_back(n.source);
+    for (const std::string& id : playedBy(instrumentById(project, n.source), n.source)) out.push_back(id);
+  }
+  return out;
+}
+
+bool wouldLoop(const Project& project, const std::string& target, const std::string& source) {
+  std::set<std::string> seen;
+  std::function<bool(const std::string&)> walk = [&](const std::string& id) {
+    if (id == target) return true;
+    if (!seen.insert(id).second) return false;
+    for (const std::string& next : soundSourcesOf(project, instrumentById(project, id))) if (walk(next)) return true;
+    return false;
+  };
+  if (walk(source)) return true;
+  for (const std::string& id : playedBy(instrumentById(project, source), source)) if (walk(id)) return true;
+  return false;
+}
+
+}  // namespace
+
+std::vector<std::string> eligibleSources(const Project& project, const std::string& target) {
+  std::vector<std::string> out;
+  for (const Instrument& instrument : project.instruments) if (instrument.id != target && !wouldLoop(project, target, instrument.id)) out.push_back(instrument.id);
+  return out;
 }
 
 void SetNodeSamples::revert(Project& project) {

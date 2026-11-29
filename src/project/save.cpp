@@ -122,8 +122,8 @@ std::string serializeProject(const Project& project) {
         if (!edited.alias.empty()) node["alias"] = edited.alias;
         if (edited.stereo) node["stereo"] = true;
       }
-      if (!edited.source.empty()) node["source"] = edited.source;
-      if (!edited.parts.is_null()) node["parts"] = edited.parts;
+      if (!edited.source.empty()) node["source"] = edited.source; else node.erase("source");
+      if (!edited.parts.is_null()) node["parts"] = edited.parts; else node.erase("parts");
       if (edited.keepView) node["keepView"] = true; else node.erase("keepView");
       if (edited.placed) { node["x"] = edited.x; node["y"] = edited.y; }
       if (edited.data.is_object() && !(node.contains("data") && node["data"] == edited.data)) node["data"] = edited.data;
