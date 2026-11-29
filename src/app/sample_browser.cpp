@@ -100,14 +100,20 @@ void drawBookmarkIcon(ImDrawList* draw, ImVec2 at, float size, bool marked, ImU3
   else draw->AddPolyline(points, 5, colour, ImDrawFlags_Closed, 1.2f);
 }
 
-// A bookmark button of the size of a text line; true when pressed.
+int gKeyFrame = -10;   // the last frame the mouse was over a bookmark button: B marks or unmarks it, so the piano keys must leave B alone
+
+// A bookmark button of the size of a text line; true when pressed (or when B is pressed with the mouse over it).
 bool bookmarkButton(const char* id, bool marked, const char* tip) {
   const float line = ImGui::GetTextLineHeight();
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  const bool pressed = ImGui::InvisibleButton(id, ImVec2(line, line));
+  bool pressed = ImGui::InvisibleButton(id, ImVec2(line, line));
   const bool hover = ImGui::IsItemHovered();
+  if (hover) {
+    gKeyFrame = ImGui::GetFrameCount();
+    if (ImGui::IsKeyPressed(ImGuiKey_B, false) && !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyAlt) pressed = true;
+  }
   drawBookmarkIcon(ImGui::GetWindowDrawList(), ImVec2(at.x + line * 0.2f, at.y + line * 0.1f), line * 0.8f, marked, hover || marked ? kAccent : kDimText);
-  if (hover) ImGui::SetTooltip("%s", tip);
+  if (hover) ImGui::SetTooltip("%s (B)", tip);
   return pressed;
 }
 
@@ -125,6 +131,8 @@ void toggleBookmark(const std::string& path) {
 }
 
 }  // namespace
+
+bool sampleBrowserWantsB() { return ImGui::GetFrameCount() - gKeyFrame <= 1; }
 
 SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& preview, const fs::path& start, double limitMB, const std::string& replaceId) {
   SampleBrowserResult result;

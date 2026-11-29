@@ -43,6 +43,9 @@ struct SampleBrowserResult {
 // `replaceId`: the sample the Sample screen has chosen; when not empty a "Replace" button offers to put the file into it (levels kept, loops and markers gone).
 SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& preview, const std::filesystem::path& start, double limitMB, const std::string& replaceId = std::string());
 
+// True while the mouse is over a bookmark button: the B key marks or unmarks that folder, so it is not a piano key then.
+bool sampleBrowserWantsB();
+
 // The sound files this reads: .wav (16, 24 or 32-bit float).
 bool isSoundFile(const std::filesystem::path& file);
 

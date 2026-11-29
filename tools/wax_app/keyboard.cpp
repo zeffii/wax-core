@@ -1,5 +1,6 @@
 // The computer keyboard.
 #include "wax_app/app_state.h"
+#include "app/sample_browser.h"
 
 namespace wax::tool {
 
@@ -339,6 +340,7 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
     if (!hexKeys && focusNow().pianoKeys) {   // (on the Sample screen the keys play the sample)
       for (int i = 0; i < static_cast<int>(sizeof kPianoKeys / sizeof kPianoKeys[0]); i++) {
         const ImGuiKey key = kPianoKeys[i];
+        if (key == ImGuiKey_B && app::sampleBrowserWantsB()) continue;   // B over a bookmark button marks the folder: it is not a note then
         if (ImGui::IsKeyPressed(key, false) && !io.KeyCtrl && !io.KeyAlt && !io.KeyShift && !(gluedHere && key == ImGuiKey_G)) {   // (Shift+letter is a command, e.g. Shift+I: the machine menu)
           const int note = 12 * (octave + 1) + i;
           if (note > 127) { session->editStatus = "Note out of range."; continue; }   // (as the web: nothing is entered)
