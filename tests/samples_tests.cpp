@@ -308,3 +308,29 @@ WAX_TEST("samples", testSampleLoading) {
   check(tracker["samples"]["ch"].size() == 2, "a MOD channel is given them all, as its slots");
   std::printf("ok: sample loading\n");
 }
+
+// An IT 3 channel added with a sample answers a note played from the keyboard (the song stopped).
+WAX_TEST("samples", testLiveItChannel) {
+  wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/dvii.wax"));
+  wax::Engine engine(doc.project(), 44100);
+  std::vector<float> tone;
+  for (int i = 0; i < 20000; i++) tone.push_back(0.8f * std::sin(i * 0.1f));
+  doc.apply(std::make_unique<wax::AddSample>("probe", wax::encodeSample(44100, tone, {})));
+  doc.apply(std::make_unique<wax::AddInstrument>("it3", wax::app::machineJson("it3chan", {"probe"}), "it3"));
+  check(engine.sendGraph(doc.project(), "it3").empty(), "the IT 3 channel compiles while the song plays");
+  check(engine.sendLane(doc.project(), "it3"), "its lane is sent");
+  engine.applySentLanes();
+  std::vector<float> l(wax::kEngineBlock), r(wax::kEngineBlock);
+  double sum = 0;
+  wax::NoteEvent on;
+  on.type = wax::NoteType::On;
+  on.note = 60;
+  on.vel = 1;
+  engine.runtime().note("it3", on);
+  for (int b = 0; b < 60; b++) {
+    engine.sequencer().process(l.data(), r.data(), wax::kEngineBlock);
+    for (int i = 0; i < wax::kEngineBlock; i++) sum += std::abs(l[i]) + std::abs(r[i]);
+  }
+  check(sum > 1.0, "a note from the keyboard sounds the sample on an IT 3 channel");
+  std::printf("ok: live IT channel\n");
+}
