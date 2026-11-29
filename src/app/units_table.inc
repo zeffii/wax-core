@@ -116,6 +116,7 @@ const UnitEntry kTypeUnits[] = {
   {"pogue", "pattern", ""},
   {"pogue", "patlen", ""},
   {"pogue", "span", "s"},
+  {"pogue", "dry", "%"},
   {"flanger", "depth", "ms"},
   {"flanger", "delay", "ms"},
   {"comb", "freq", "Hz"},

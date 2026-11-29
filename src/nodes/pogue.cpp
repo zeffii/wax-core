@@ -18,7 +18,7 @@ namespace {
 
 enum Param {
   kPregain = 0, kVoices, kRate, kResolution, kChange, kMindelay, kMaxdelay, kStereo, kInterp, kFeedback, kXfeedback, kSaturation,
-  kDegrade, kDither, kErrormix, kLpcut, kLpq, kHpcut, kHpq, kInertia, kPostgain, kMix, kOnset, kPattern, kPatlen, kPatrate, kMoves, kLookahead
+  kDegrade, kDither, kErrormix, kLpcut, kLpq, kHpcut, kHpq, kInertia, kPostgain, kMix, kOnset, kPattern, kPatlen, kPatrate, kMoves, kLookahead, kSpan, kDry
 };
 
 const double kRates[] = {0.25, 1.0 / 3, 0.5, 2.0 / 3, 1, 1.5, 2, 3, 4, 6, 8, 16};
@@ -78,7 +78,7 @@ public:
     const int stereo = jsRoundInt(p(kStereo)), interp = jsRoundInt(p(kInterp));
     const double feedback = p(kFeedback), xfeedback = p(kXfeedback), saturation = p(kSaturation);
     const double bits = 16 - 14 * p(kDegrade), levels = p(kDegrade) > 0 ? js::pow(2, bits - 1) : 0;
-    const double dither = p(kDither), errormix = p(kErrormix), mix = p(kMix);
+    const double dither = p(kDither), errormix = p(kErrormix), mix = p(kMix), dry = p(kDry);
     const Svf hp = svfCoefs(p(kHpcut), p(kHpq), sampleRate_), lp = svfCoefs(p(kLpcut), p(kLpq), sampleRate_);
     const double onset = p(kOnset);
     const long steps = static_cast<long>(jsRound(p(kPattern)));
@@ -143,8 +143,8 @@ public:
       bufR_[static_cast<std::size_t>(write_)] = static_cast<float>(dryR + feedback * wetR + xfeedback * wetL);
       if (++write_ == size_) write_ = 0;
 
-      outL[i] = static_cast<float>((dryL + wetL * mix) * post);
-      outR[i] = static_cast<float>((dryR + wetR * mix) * post);
+      outL[i] = static_cast<float>((dryL * dry + wetL * mix) * post);
+      outR[i] = static_cast<float>((dryR * dry + wetR * mix) * post);
     }
     if (reporting) {
       sinceReport_ += n;
@@ -347,6 +347,7 @@ void registerPogue(NodeRegistry& registry) {
     {"moves", 0, 2, 0, true},
     {"lookahead", 0, 1, 0, true},
     {"span", 2, 6, 6},   // seconds of history the voices picture shows (a view setting: the sound ignores it)
+    {"dry", 0, 1, 1},    // how much of the dry sound is in the output: 0 only the wet
   };
   type.latency = [](const std::map<std::string, double>& settings, double sampleRate) {
     return jsRound(settings.at("lookahead")) == 1 && settings.at("onset") > 0 ? jsRound(kLookMs * sampleRate / 1000) : 0.0;
