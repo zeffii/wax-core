@@ -197,7 +197,10 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
       if (pressed(ImGuiKey_Insert)) change("push down", "Pushed the patterns from here down 16 ticks.", [&](Lane& l) { return seq::shiftPlacements(l, context, rowStart, 16) != 0; });
       if (!io.KeyShift) {
         if (ImGui::IsKeyPressed(ImGuiKey_I, false)) change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, rowStart, 16, true); });
-        if (ImGui::IsKeyPressed(ImGuiKey_N, false)) change("clone", "Cloned: this placement now has its own copy.", [&](Lane& l) { return seq::clonePlacement(l, tick); });
+        if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {   // N: a pattern under the caret gets its own copy; where none is, a new empty one of 16 rows (as the web)
+          if (seq::placementAt(*current, tick)) change("clone", "Cloned: this placement now has its own copy.", [&](Lane& l) { return seq::clonePlacement(l, tick); });
+          else change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, rowStart, 16, false); });
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_S, false)) change("slice", "Sliced.", [&](Lane& l) { return seq::slicePlacement(l, tick); });
         if (ImGui::IsKeyPressed(ImGuiKey_M, false)) change("mute", "Mute marker flipped here.", [&](Lane& l) { return seq::toggleMute(l, context, rowStart); });
         if (ImGui::IsKeyPressed(ImGuiKey_O, false)) change("mark a note off", "Note-off marker flipped here.", [&](Lane& l) { return seq::toggleOff(l, context, rowStart); });

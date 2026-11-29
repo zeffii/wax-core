@@ -75,7 +75,7 @@ const std::vector<Shortcut>& songShortcuts() {
       {"Home / End", "the first or last row"},
       {"Space", "place the outlined pattern from the list here and move on to where it ends"},
       {"I", "insert a new empty pattern here, over any that plays (Enter makes one only on empty ground)"},
-      {"N", "clone: this placement gets its own copy of the pattern"},
+      {"N", "clone: this placement gets its own copy of the pattern; where none is, a new 16-row pattern"},
       {"S", "slice the pattern in two at the cursor"},
       {". ,", "move the pattern a row later or earlier (Shift: sixteen rows)"},
       {"+ -", "make the pattern sixteen ticks longer or shorter"},
