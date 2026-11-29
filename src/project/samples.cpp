@@ -136,6 +136,9 @@ std::map<std::string, std::shared_ptr<const SampleMessage>> decodeSamples(const 
       if (s.contains("slices") && s["slices"].is_array()) {
         for (const auto& v : s["slices"]) if (v.is_number()) message->slices.push_back(v.get<double>());
       }
+      if (s.contains("ranges") && s["ranges"].is_array()) {
+        for (const auto& r : s["ranges"]) if (r.is_array() && r.size() == 2 && r[0].is_number() && r[1].is_number() && r[1].get<double>() > r[0].get<double>()) message->ranges.emplace_back(r[0].get<double>(), r[1].get<double>());
+      }
       message->loopOn = boolOr(s, "loopOn", true);
       message->loopStart = numberOr(s, "loopStart", 0);
       message->loopEnd = numberOr(s, "loopEnd", 0);

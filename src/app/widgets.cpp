@@ -193,4 +193,18 @@ void addAreaFilled(ImDrawList* dl, const ImVec2* points, int count, ImU32 colour
   dl->Flags = flags;
 }
 
+void helpMark(const char* text) {
+  const float line = ImGui::GetTextLineHeight(), r = line * 0.42f;
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  ImGui::InvisibleButton("##help", ImVec2(line, line));
+  const bool hover = ImGui::IsItemHovered();
+  const ImU32 ink = hover ? kText : kDimText;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec2 centre(at.x + line / 2, at.y + line / 2);
+  dl->AddCircle(centre, r, ink, 16, 1.0f);
+  const ImVec2 q = ImGui::CalcTextSize("?");
+  dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * 0.8f, ImVec2(centre.x - q.x * 0.4f, centre.y - q.y * 0.4f), ink, "?");
+  if (hover) { ImGui::SetTooltip("%s", text); }
+}
+
 }  // namespace wax::app

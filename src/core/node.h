@@ -65,6 +65,7 @@ struct SampleMessage {
   double rate = 44100;
   double volume = 1, globalVolume = 1, pan = 0;
   std::vector<double> slices;      // marker frames, sorted
+  std::vector<std::pair<double, double>> ranges;   // [start, end) frames the range command plays, sorted by start then end
   bool loopOn = true;              // (a loop only counts when it fits inside the sample)
   double loopStart = 0, loopEnd = 0, loopXfade = 0;
   bool pingpong = false;           // the loop runs forwards, then backwards (XM and IT samples; only the XM and IT channels play it so)

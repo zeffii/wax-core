@@ -82,6 +82,14 @@ Instrument readInstrument(const std::string& id, const Json& data) {
     command.setting = text(c, "setting");
     instrument.commands.push_back(std::move(command));
   }
+  // A sampler instrument saved before the range command (F1, web build 843) gets it, where its id and parameter are both free (as the web's
+  // file.js does on loading).
+  for (const GraphNode& node : instrument.graph.nodes) {
+    if (node.type != "sampler" || instrument.commands.empty()) continue;
+    const bool taken = std::any_of(instrument.commands.begin(), instrument.commands.end(), [&](const Command& c) { return c.id == 0xF1 || (c.node == node.id && c.param == "range"); });
+    if (!taken) { Command range; range.id = 0xF1; range.node = node.id; range.param = "range"; instrument.commands.push_back(range); }
+    break;
+  }
   const Json triggers = data.value("triggers", Json::array());
   for (std::size_t i = 0; i < triggers.size(); i++) {
     instrument.triggers.push_back({triggers[i].value("note", static_cast<int>(i)), text(triggers[i], "label"), text(triggers[i], "long")});

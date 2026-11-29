@@ -645,6 +645,7 @@ const ParamHint kParamHints[] = {
   {"sampler", "lfoPhase", "Every new note starts the cutoff LFO at this phase; FFFF lets it run free."},
   {"sampler", "vibSync", "Sets the vibrato phase of every sound now, XXYY of a turn (4000 is a quarter)."},
   {"sampler", "lfoSync", "Sets the cutoff LFO phase of every sound now."},
+  {"sampler", "range", "Play this range of the sample, from its start to its end (a short fade at the end, no loop). Ranges are drawn in the strip under the waveform on the Samples screen and numbered by start, then end. A number past the last turns it off."},
   {"osc", "freq", "Pitch in Hz, used only when `track` is 0. With track on, the note sets the pitch."},
   {"osc", "tune", "Transposes the pitch, in semitones."},
   {"osc", "wave", "Waveform: 0 sine, 1 saw, 2 square, 3 triangle, 4 pulse (its width is `width`), 5 half sine, 6 rectified sine, 7 steps (a saw in eight steps), 8 drawn (the single cycle you draw in the panel). Everything but the sine and triangle has corners and is not band-limited, so it aliases at high pitch."},

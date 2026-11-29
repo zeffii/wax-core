@@ -26,7 +26,7 @@ enum Param {
   kJPitch = 20, kJPan = 21, kJTime = 22, kJLevel = 23, kVs = 24, kSubdiv = 34, kAbs = 35, kPort = 36, kPortTo = 40, kRMin = 41,
   kRMax = 42, kRPow = 43, kCutAfter = 44, kRelAfter = 45, kTScale = 46, kStretch = 47, kJump = 50, kFType = 58, kFCut = 59,
   kFRes = 60, kCsD = 61, kCsU = 62, kCStep = 63, kJCut = 64, kJTsub = 65, kVibS = 66, kVibD = 67, kVibW = 68, kLfoS = 69,
-  kLfoD = 70, kLfoW = 71, kVibPh = 72, kLfoPh = 73, kVibNow = 74, kLfoNow = 75, kNnaAll = 76
+  kLfoD = 70, kLfoW = 71, kVibPh = 72, kLfoPh = 73, kVibNow = 74, kLfoNow = 75, kNnaAll = 76, kRange = 77
 };
 constexpr int kVsKinds = 10, kPortKinds = 4;
 constexpr double kFloor = 1e-6;   // a slide to nothing stops at -120 dB
@@ -99,6 +99,8 @@ struct St {
   int si = 0, note = 0;
   double dir = 1;
   bool fromSlice = false;
+  bool ranged = false;          // a range was picked: play from rangeLo to rangeHi, no loop
+  double rangeLo = 0, rangeHi = 0;
   double base = 0, gain = 0, pitch = 0;
   Cfg cfg;
   double cutT = 0, relT = 0;
@@ -192,6 +194,7 @@ private:
   std::vector<std::unique_ptr<Bank>> bank_;
   double stamp_ = 0;
   std::uint8_t fromSlice_[kVoices] = {};
+  double rLo_[kVoices] = {}, rHi_[kVoices] = {};   // a voice playing a range: its first frame and the frame it is cut at (infinity: no range)
   int sm_[kVoices] = {};
   std::uint8_t loopy_[kVoices] = {}, inSus_[kVoices] = {}, active_[kVoices] = {}, mode_[kVoices] = {};
   int note_[kVoices] = {};
@@ -277,6 +280,8 @@ void Sampler::process(const float* const* /*inputs*/, float* const* outputs, int
     sm_[w] = st.si; note_[w] = st.note; dir_[w] = st.dir; fromSlice_[w] = st.fromSlice ? 1 : 0;
     inSus_[w] = S.sus.on ? 1 : 0; loopy_[w] = S.norm.on || S.sus.on ? 1 : 0;
     pos_[w] = dir_[w] > 0 || fromSlice_[w] ? start * last : last - start * last;
+    if (st.ranged) { rLo_[w] = st.rangeLo; rHi_[w] = st.rangeHi; inSus_[w] = 0; loopy_[w] = 0; pos_[w] = dir_[w] > 0 ? rLo_[w] : rHi_[w] - 1; }   // a range: start to end (backwards: end to start), never looping
+    else { rLo_[w] = 0; rHi_[w] = std::numeric_limits<double>::infinity(); }
     const double r1 = rnd();
     gain_[w] = static_cast<float>(st.gain * (1 - cfg.jLevel * r1));
     const double j2 = jit();
@@ -332,6 +337,9 @@ void Sampler::process(const float* const* /*inputs*/, float* const* outputs, int
     const double sliceIndex = std::floor(P(kSlice));
     const bool hasMarker = sliceIndex >= 0 && sliceIndex < static_cast<double>(slices.size());
     const double marker = hasMarker ? slices[static_cast<std::size_t>(sliceIndex)] : 0;
+    const std::vector<std::pair<double, double>>& ranges = S.msg->ranges;   // a range, when the range command picked one, wins over both
+    const double rangeIndex = std::floor(P(kRange));
+    const bool hasRange = rangeIndex >= 0 && rangeIndex < static_cast<double>(ranges.size());
     const double block = std::floor(P(kAbs));
     const double frame = block < 65535 ? block * 65536 + jsRound(std::max(0.0, std::min(1.0, P(kOffset))) * 65535) : -1;   // absolute: Off is the low part of the frame number
     const double off = hasMarker ? std::min(1.0, marker / std::max(1.0, last)) : frame >= 0 ? std::min(1.0, frame / std::max(1.0, last)) : std::max(0.0, std::min(1.0, P(kOffset)));
@@ -355,7 +363,8 @@ void Sampler::process(const float* const* /*inputs*/, float* const* outputs, int
     // Stretch: the whole sample over a length, each repeat starting that much further along (negative: backwards).
     const double sSub = std::floor(P(kStretch)) - 32768, sTk = std::floor(P(kStretch + 1)) - 32768, sKeep = std::floor(P(kStretch + 2)) - 32768;
     cfg.stretch = sKeep != 0 ? Stretch{true, sKeep * tickSamples, true} : sTk != 0 ? Stretch{true, sTk * tickSamples, false} : sSub != 0 ? Stretch{true, sSub * sub, false} : Stretch{};
-    st.cutAdd = 0; st.si = si; st.note = note_[v]; st.dir = P(kReverse) >= 1 ? -1 : 1; st.fromSlice = hasMarker; st.base = off; st.gain = gain_[v]; st.pitch = 0;
+    st.cutAdd = 0; st.si = si; st.note = note_[v]; st.dir = P(kReverse) >= 1 ? -1 : 1; st.fromSlice = hasMarker; st.base = off;
+    if (hasRange) { const auto& r = ranges[static_cast<std::size_t>(rangeIndex)]; st.ranged = true; st.rangeLo = std::max(0.0, r.first); st.rangeHi = std::min(last + 1, r.second); } st.gain = gain_[v]; st.pitch = 0;
     st.cutT = std::min(cutIn_[v], P(kCutAfter) > 0 ? P(kCutAfter) / 16 * tickSamples : kInf);
     st.relT = P(kRelAfter) / 16 * tickSamples;
     begin(v, st, 0);
@@ -481,7 +490,9 @@ void Sampler::process(const float* const* /*inputs*/, float* const* outputs, int
     double z1 = fz_[v * 4], z2 = fz_[v * 4 + 1], y1 = fz_[v * 4 + 2], y2 = fz_[v * 4 + 3];
     double b0 = fk_[v * 5], b1 = fk_[v * 5 + 1], b2 = fk_[v * 5 + 2], a1 = fk_[v * 5 + 3], a2 = fk_[v * 5 + 4];
     const bool back = dir_[v] < 0;
-    const Loop* loop = back ? nullptr : inSus_[v] ? &S.sus : S.norm.on ? &S.norm : nullptr;
+    const double lo = rLo_[v], hi = rHi_[v];
+    const bool ranged = hi != std::numeric_limits<double>::infinity();
+    const Loop* loop = back || ranged ? nullptr : inSus_[v] ? &S.sus : S.norm.on ? &S.norm : nullptr;
     const double ls = loop ? loop->start : 0, le = loop ? loop->end : 0, xf = loop ? loop->xf : 0;
     const double span = le - ls;
     double p = pos_[v], e = env_[v];
@@ -500,7 +511,7 @@ void Sampler::process(const float* const* /*inputs*/, float* const* outputs, int
       } else if (back ? p <= 0 : p >= last) {
         active_[v] = 0;
         break;
-      }
+      } else if (ranged && m != kCutting && (back ? p <= lo + rate / attack_ : p >= hi - rate / attack_)) { m = mode_[v] = kCutting; cs = attack_; }   // a range ends: a 2 ms fade that finishes at its end
       if (m == kPlaying) {
         if (e < 1) e = std::min(1.0, e + atk);
       } else {
@@ -647,6 +658,7 @@ void registerSampler(NodeRegistry& registry) {
     {"vibSync", 0, 65535, 0, true},
     {"lfoSync", 0, 65535, 0, true},
     {"nnaAll", 0, 1, 1, true},
+    {"range", 0, 65535, 65535, true},   // play range number xxyy of the sample (sorted by start, then end): from its start, cut at its end, no loop; past the last: off
   };
   type.create = [](const NodeContext& context) { return std::make_unique<Sampler>(context); };
   registry.add(std::move(type));

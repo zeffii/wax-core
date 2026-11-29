@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/node.h"   // Json
@@ -27,6 +28,12 @@ struct EditableSample {
 };
 
 // A sample of the project's `samples` object, decoded (16-bit PCM or float32); and back. A sample is kept as 16-bit PCM, like the file.
+// The sample's ranges ([start, end) frames, the range command's list), and setting them: whole frames inside the sample, at least 2 long,
+// no two the same, sorted by start and then end (the order the command counts in). Port of the web's cleanRanges (ops.js).
+std::vector<std::pair<int, int>> rangesOf(const EditableSample& s);
+std::vector<std::pair<int, int>> cleanRanges(const std::vector<std::pair<int, int>>& list, int frames);
+void setRanges(EditableSample& s, const std::vector<std::pair<int, int>>& list);
+
 EditableSample readSample(const Json& json);
 Json writeSample(const EditableSample& sample, const Json& original = Json::object());   // `original`: the sample as it was, whose other keys are kept
 

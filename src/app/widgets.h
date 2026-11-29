@@ -48,6 +48,9 @@ float menuWidth(std::initializer_list<std::pair<const char*, const char*>> rows)
 inline constexpr float kTickScale = 0.75f;
 bool checkbox(const char* label, bool* value);
 
+// A small circled question mark whose tooltip holds `text`: the UI carries no long descriptions, only these.
+void helpMark(const char* text);
+
 // A spin box: the value in an inset box with a pair of small arrows stacked at its right edge, as in a classic number field. The caller
 // formats the value. Returns +1 or -1 when an arrow is clicked (the mouse wheel over the box counts too), else 0.
 int spinBox(const char* id, const char* text, float width);

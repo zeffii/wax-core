@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 
 #include "project/samples.h"
@@ -58,7 +59,16 @@ void setSlices(EditableSample& s, std::vector<double> slices) {
   if (slices.empty()) s.props.erase("slices"); else s.props["slices"] = slices;
 }
 
-const char* const kPropKeys[] = {"loopStart", "loopEnd", "loopOn", "loopXfade", "susStart", "susEnd", "susOn", "susXfade", "pingpong", "susPingpong", "panOn", "volume", "globalVolume", "pan", "slices", "roll"};
+// The ranges after an edit moves the frames: each end goes through `map`; ones shorter than 2 frames go.
+void remapRanges(EditableSample& s, const std::function<double(double)>& map) {
+  std::vector<std::pair<int, int>> list = rangesOf(s);
+  if (list.empty()) return;
+  for (auto& r : list) r = {static_cast<int>(std::lround(map(r.first))), static_cast<int>(std::lround(map(r.second)))};
+  list.erase(std::remove_if(list.begin(), list.end(), [](const auto& r) { return r.second - r.first < 2; }), list.end());
+  setRanges(s, list);
+}
+
+const char* const kPropKeys[] = {"loopStart", "loopEnd", "loopOn", "loopXfade", "susStart", "susEnd", "susOn", "susXfade", "pingpong", "susPingpong", "panOn", "volume", "globalVolume", "pan", "slices", "ranges", "roll"};
 
 }  // namespace
 
@@ -120,6 +130,7 @@ void pasteClip(EditableSample& s, int at, const SampleClip& clip, PasteMode mode
     std::vector<double> slices = slicesOf(s);
     for (double& p : slices) if (p >= at) p += len;
     if (!slices.empty()) setSlices(s, slices);
+    remapRanges(s, [&](double p) { return p < at ? p : p + len; });
   }
 }
 
@@ -137,6 +148,7 @@ void cropSample(EditableSample& s, std::optional<SampleRange> range) {
   std::vector<double> kept;
   for (const double p : slicesOf(s)) if (p >= r.from && p < r.to) kept.push_back(p - r.from);
   setSlices(s, kept);
+  remapRanges(s, [&](double p) { return std::min(std::max(p - r.from, 0.0), static_cast<double>(r.to - r.from)); });
 }
 
 void cutSample(EditableSample& s, SampleRange range) {
@@ -150,6 +162,7 @@ void cutSample(EditableSample& s, SampleRange range) {
   std::vector<double> kept;
   for (const double p : slicesOf(s)) if (p < r.from || p >= r.to) kept.push_back(p >= r.to ? p - gone : p);
   setSlices(s, kept);
+  remapRanges(s, [&](double p) { return p <= r.from ? p : p >= r.to ? p - gone : static_cast<double>(r.from); });
 }
 
 void silenceSample(EditableSample& s, std::optional<SampleRange> range) {
@@ -265,6 +278,33 @@ void applySampleTool(EditableSample& s, const std::string& tool, std::optional<S
   else if (tool == "removeDc") removeDcSample(s, range);
   else if (tool == "bakeCrossfade") bakeCrossfades(s);
   else throw std::runtime_error("Unknown edit: " + tool);
+}
+
+// ---- ranges ----
+
+std::vector<std::pair<int, int>> rangesOf(const EditableSample& s) {
+  std::vector<std::pair<int, int>> out;
+  if (s.props.contains("ranges") && s.props["ranges"].is_array())
+    for (const Json& r : s.props["ranges"]) if (r.is_array() && r.size() == 2 && r[0].is_number() && r[1].is_number()) out.emplace_back(r[0].get<int>(), r[1].get<int>());
+  return out;
+}
+
+std::vector<std::pair<int, int>> cleanRanges(const std::vector<std::pair<int, int>>& list, int frames) {
+  std::vector<std::pair<int, int>> out;
+  for (const auto& r : list) {
+    const int a = std::max(0, std::min(frames - 2, r.first)), b = std::max(a + 2, std::min(frames, r.second));
+    if (std::find(out.begin(), out.end(), std::make_pair(a, b)) == out.end()) out.emplace_back(a, b);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+void setRanges(EditableSample& s, const std::vector<std::pair<int, int>>& list) {
+  const std::vector<std::pair<int, int>> clean = cleanRanges(list, s.frames());
+  if (clean.empty()) { s.props.erase("ranges"); return; }
+  Json out = Json::array();
+  for (const auto& [a, b] : clean) out.push_back(Json::array({a, b}));
+  s.props["ranges"] = out;
 }
 
 }  // namespace wax

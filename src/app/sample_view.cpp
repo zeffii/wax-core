@@ -65,6 +65,27 @@ std::vector<float> computePeaks(const std::vector<float>& data, int width, doubl
   return peaks;
 }
 
+const ImU32 kRangeColour = IM_COL32(255, 138, 42, 255);   // the range bars: orange, drawn see-through
+
+// Puts each range in the first row where it fits after the one before, in their numbered order.
+std::vector<int> laneOfRanges(const std::vector<std::pair<int, int>>& ranges) {
+  std::vector<int> ends, lanes;
+  for (const auto& [a, b] : ranges) {
+    std::size_t k = 0;
+    while (k < ends.size() && ends[k] > a) k++;
+    if (k == ends.size()) ends.push_back(0);
+    ends[k] = b;
+    lanes.push_back(static_cast<int>(k));
+  }
+  return lanes;
+}
+
+// The number of the range with these frames, -1 when there is none.
+int rangeNumber(const std::vector<std::pair<int, int>>& ranges, int from, int to) {
+  for (std::size_t i = 0; i < ranges.size(); i++) if (ranges[i].first == from && ranges[i].second == to) return static_cast<int>(i);
+  return -1;
+}
+
 std::string hex4(int frame) {
   char text[16];
   std::snprintf(text, sizeof text, "%04X", frame & 0xffff);
@@ -339,7 +360,16 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
 
   // ---- the waveform ----
   const float statusH = ImGui::GetTextLineHeightWithSpacing();
-  const ImVec2 size(std::max(40.0f, ImGui::GetContentRegionAvail().x), std::max(60.0f, ImGui::GetContentRegionAvail().y - statusH));
+  // under the waveform: the range strip (a row of bars for each lane they need, and one more to make a new one) and the range table
+  const std::vector<std::pair<int, int>> savedRanges = rangesOf(s);
+  std::vector<std::pair<int, int>> shownRanges = savedRanges;
+  if (v.rangeDrag != 0 && v.rangeMoved) { if (v.rangeIndex >= 0 && v.rangeIndex < static_cast<int>(shownRanges.size())) shownRanges[static_cast<std::size_t>(v.rangeIndex)] = {v.rangeA, v.rangeB}; else shownRanges.emplace_back(v.rangeA, v.rangeB); }
+  const std::vector<int> rangeLanes = laneOfRanges(shownRanges);
+  int laneCount = 0;
+  for (const int l : rangeLanes) laneCount = std::max(laneCount, l + 1);
+  const float laneH = 16 * scale, stripH = static_cast<float>(laneCount + 1) * laneH;
+  const float tableH = static_cast<float>(std::min(8, static_cast<int>(savedRanges.size()) + 1)) * ImGui::GetTextLineHeightWithSpacing() + 4 * scale;
+  const ImVec2 size(std::max(40.0f, ImGui::GetContentRegionAvail().x), std::max(60.0f, ImGui::GetContentRegionAvail().y - statusH - stripH - tableH - 8 * scale));
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton("wave", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
   const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
@@ -387,6 +417,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
   };
   if (v.selTo > v.selFrom && !settings().waveHideSel) shade(v.selFrom, v.selTo);
   if (v.drag == SampleView::Drag::Select && v.dragMoved) shade(v.dragStart, v.dragEnd);
+  if (v.pickTo > v.pickFrom) draw->AddRectFilled(ImVec2(frameToX(v.pickFrom), origin.y), ImVec2(frameToX(v.pickTo), origin.y + size.y), withAlpha(kRangeColour, 40));   // the range picked in the strip
 
   // the waveform itself, or the spectrogram (one cell per pixel, made again when the view or the size changes)
   const int width = std::max(1, static_cast<int>(size.x));
@@ -459,6 +490,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
     setView(v, span.from + d, span.to + d, frames);
   }
   if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && frames > 0) {
+    v.rangeKeys = false;
     const int f = xToFrame(mouse.x);
     v.dragMoved = false;
     v.dragAnchor = f;
@@ -517,6 +549,117 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
     bool onMarker = false;
     for (const Region& r : regions) if (r.end > r.start && (std::abs(mouse.x - frameToX(r.start)) <= kGrab * scale || std::abs(mouse.x - frameToX(r.end)) <= kGrab * scale)) onMarker = true;
     if (onMarker || (io.KeyAlt && nearestSlice(mouse.x, kGrab * scale) >= 0)) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+  }
+
+  // ---- the range strip: the ranges as bars under the sound they play, numbered as the range command counts them ----
+  {
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + size.y + 2 * scale));
+    const ImVec2 so = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("ranges", ImVec2(size.x, stripH));
+    const bool overStrip = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(so, ImVec2(so.x + size.x, so.y + stripH), true);
+    if (shownRanges.empty()) dl->AddText(ImVec2(so.x + 4 * scale, so.y + 2 * scale), withAlpha(kDimText, 200), "ranges: drag here to make one");
+    const int pickedNow = rangeNumber(savedRanges, v.pickFrom, v.pickTo);
+    for (std::size_t i = 0; i < shownRanges.size(); i++) {
+      const float x0 = frameToX(shownRanges[i].first), x1 = frameToX(shownRanges[i].second), y = so.y + static_cast<float>(rangeLanes[i]) * laneH + 1;
+      const bool lit = v.rangeDrag != 0 ? static_cast<int>(i) == v.rangeIndex || (v.rangeIndex < 0 && i + 1 == shownRanges.size() && v.rangeMoved) : static_cast<int>(i) == pickedNow;
+      dl->AddRectFilled(ImVec2(x0, y), ImVec2(std::max(x0 + 1, x1), y + laneH - 3 * scale), withAlpha(kRangeColour, lit ? 205 : 105));
+      if (x1 - x0 > 30 * scale && v.rangeDrag == 0) { char label[8]; std::snprintf(label, sizeof label, "%04X", static_cast<unsigned>(i)); dl->AddText(ImVec2(std::max(x0, so.x) + 3 * scale, y), ImGui::GetColorU32(ImGuiCol_Text), label); }
+    }
+    dl->PopClipRect();
+    // what is under the mouse: a bar's start end (2), its end end (3), its body (4), or nothing
+    const auto hitRange = [&](ImVec2 at, int& index) {
+      const int lane = static_cast<int>((at.y - so.y) / laneH);
+      int kind = 0;
+      index = -1;
+      for (std::size_t i = 0; i < savedRanges.size(); i++) {
+        if (rangeLanes[i] != lane) continue;
+        const float x0 = frameToX(savedRanges[i].first), x1 = frameToX(savedRanges[i].second);
+        if (std::abs(at.x - x0) <= kGrab * scale) { index = static_cast<int>(i); return 2; }
+        if (std::abs(at.x - x1) <= kGrab * scale && kind < 3) { index = static_cast<int>(i); kind = 3; }
+        else if (at.x > x0 && at.x < x1 && kind == 0) { index = static_cast<int>(i); kind = 4; }
+      }
+      return kind;
+    };
+    const ImVec2 at = io.MousePos;
+    const auto frameAt = [&](float x) { return std::clamp(xToFrame(x), 0, frames); };
+    if (overStrip && v.rangeDrag == 0) { int i = -1; const int k = hitRange(at, i); ImGui::SetMouseCursor(k == 2 || k == 3 ? ImGuiMouseCursor_ResizeEW : k == 4 ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_Arrow); }
+    if (ImGui::IsItemActivated() && frames > 2) {
+      v.rangeKeys = true;
+      int i = -1;
+      const int k = hitRange(at, i);
+      v.rangeMoved = false; v.rangeIndex = i; v.rangeAnchor = frameAt(at.x);
+      if (k == 0) v.rangeDrag = 1;
+      else { v.rangeDrag = k; v.rangeA = savedRanges[static_cast<std::size_t>(i)].first; v.rangeB = savedRanges[static_cast<std::size_t>(i)].second; v.rangeGrab = v.rangeAnchor - v.rangeA; }
+    }
+    if (v.rangeDrag != 0 && ImGui::IsItemActive() && io.MouseDelta.x != 0) {
+      const int f = frameAt(at.x);
+      v.rangeMoved = true;
+      if (v.rangeDrag == 1) { v.rangeA = std::min(v.rangeAnchor, f); v.rangeB = std::max(v.rangeAnchor, f); }
+      else if (v.rangeDrag == 2) v.rangeA = std::min(f, v.rangeB - 2);
+      else if (v.rangeDrag == 3) v.rangeB = std::max(f, v.rangeA + 2);
+      else { const int len = v.rangeB - v.rangeA, a = std::clamp(f - v.rangeGrab, 0, frames - len); v.rangeA = a; v.rangeB = a + len; }
+    }
+    if (v.rangeDrag != 0 && ImGui::IsItemDeactivated()) {
+      const int kind = v.rangeDrag;
+      v.rangeDrag = 0;
+      if (!v.rangeMoved) {   // a click: pick the bar under it, or pick none
+        if (v.rangeIndex >= 0) { v.pickFrom = savedRanges[static_cast<std::size_t>(v.rangeIndex)].first; v.pickTo = savedRanges[static_cast<std::size_t>(v.rangeIndex)].second; }
+        else v.pickFrom = v.pickTo = -1;
+      } else if (!(kind == 1 && v.rangeB - v.rangeA < 2)) {
+        std::vector<std::pair<int, int>> next = savedRanges;
+        if (v.rangeIndex >= 0) next[static_cast<std::size_t>(v.rangeIndex)] = {v.rangeA, v.rangeB}; else next.emplace_back(v.rangeA, v.rangeB);
+        if (commit(v, document, "Ranges", false, [&](EditableSample& e) { setRanges(e, next); })) { changed = true; v.pickFrom = v.rangeA; v.pickTo = v.rangeB; }
+      }
+      v.rangeMoved = false;
+    }
+    if (overStrip && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { int i = -1; if (hitRange(at, i) != 0) { v.selFrom = savedRanges[static_cast<std::size_t>(i)].first; v.selTo = savedRanges[static_cast<std::size_t>(i)].second; } }
+  }
+
+  // ---- the range table: number, start, end, frames; a click picks, the cross removes ----
+  {
+    const int digits = std::max(5, static_cast<int>(std::to_string(frames).size()));
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + size.y + stripH + 6 * scale));
+    ImGui::BeginChild("rangetable", ImVec2(size.x, tableH), false);
+    ImGui::TextColored(dim, "range %-*s %-*s frames", digits, "start", digits, "end");
+    ImGui::SameLine(0, 18 * scale);
+    if (textButton("+ range from selection")) {
+      v.rangeKeys = true;
+      if (v.selTo - v.selFrom < 2) v.status = "Select some frames on the waveform first.";
+      else {
+        std::vector<std::pair<int, int>> next = savedRanges;
+        next.emplace_back(v.selFrom, v.selTo);
+        if (commit(v, document, "Ranges", false, [&](EditableSample& e) { setRanges(e, next); })) { changed = true; v.pickFrom = v.selFrom; v.pickTo = v.selTo; }
+      }
+    }
+    const int pickedNow = rangeNumber(savedRanges, v.pickFrom, v.pickTo);
+    int removeAt = -1;
+    for (std::size_t i = 0; i < savedRanges.size(); i++) {
+      ImGui::PushID(static_cast<int>(i));
+      char row[96];
+      std::snprintf(row, sizeof row, "%04X  %0*d %0*d %-*d", static_cast<unsigned>(i), digits, savedRanges[i].first, digits, savedRanges[i].second, digits, savedRanges[i].second - savedRanges[i].first);
+      const float rowW = ImGui::CalcTextSize(row).x + 8 * scale;
+      if (ImGui::Selectable(row, static_cast<int>(i) == pickedNow, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(rowW, 0))) {
+        v.rangeKeys = true;
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { v.selFrom = savedRanges[i].first; v.selTo = savedRanges[i].second; }
+        else if (static_cast<int>(i) == pickedNow) v.pickFrom = v.pickTo = -1;
+        else { v.pickFrom = savedRanges[i].first; v.pickTo = savedRanges[i].second; }
+      }
+      ImGui::SameLine(0, 6 * scale);
+      if (textButton("x")) removeAt = static_cast<int>(i);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove this range");
+      ImGui::PopID();
+    }
+    ImGui::EndChild();
+    const auto removeRange = [&](int at) {
+      std::vector<std::pair<int, int>> next = savedRanges;
+      next.erase(next.begin() + at);
+      if (commit(v, document, "Ranges", false, [&](EditableSample& e) { setRanges(e, next); })) { changed = true; v.pickFrom = v.pickTo = -1; }
+    };
+    if (removeAt >= 0) removeAt < static_cast<int>(savedRanges.size()) ? removeRange(removeAt) : void();
+    if (v.rangeKeys && !io.WantTextInput && pickedNow >= 0 && (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false))) removeRange(pickedNow);
+    if (v.rangeKeys && !io.WantTextInput && v.pickTo > v.pickFrom && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) v.pickFrom = v.pickTo = -1;
   }
 
   // ---- the keys (the text boxes have the keyboard when one is active) ----
@@ -600,7 +743,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
     ImGui::EndPopup();
   }
   if (!v.status.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarm), "%s", v.status.c_str());
-  else ImGui::TextColored(dim, "drag: select   Alt+drag: loop   Ctrl+drag: sustain   Alt+click: slice   Ctrl+wheel: zoom");
+  else helpMark("Waveform: drag to select, Alt+drag a loop, Ctrl+drag the sustain loop, Alt+click a slice marker, Ctrl+wheel to zoom.\nRange strip: drag on an empty part to make a range, drag a bar or its ends to change it, click to pick it, double-click to select its frames, Delete removes the picked one.\nThe sampler plays range xxyy with command F1 xxyy.");
   ImGui::EndGroup();
   return changed;
 }

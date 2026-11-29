@@ -44,6 +44,13 @@ struct SampleView {
   int sliceFrom = 0, sliceTo = 0;
   std::string sliceKey;
 
+  // the sample's ranges (the range command plays them): the picked one, by its frames (it keeps its place when the numbers change),
+  // and a drag on the range strip (0 none, 1 make, 2 the start end, 3 the end end, 4 move)
+  int pickFrom = -1, pickTo = -1;
+  int rangeDrag = 0, rangeIndex = -1, rangeGrab = 0, rangeAnchor = 0, rangeA = 0, rangeB = 0;
+  bool rangeMoved = false;
+  bool rangeKeys = false;              // the strip or the table was clicked last: Delete and Esc act on the picked range
+
   int heldKey = -1;                    // the piano key playing the sample (ImGuiKey), -1 for none
 };
 
