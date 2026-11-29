@@ -18,6 +18,8 @@
 #include "app/units.h"
 #include "app/widgets.h"
 #include "core/node_registry.h"
+#include "edit/document.h"
+#include "project/samples.h"
 #include "nodes/drawings.h"
 
 namespace wax::app {
@@ -266,6 +268,43 @@ bool drawParamBar(ParamPanelState& state, Document& doc, const Engine& engine, c
   return instrument && drawRow(state, doc, engine, instrument, instrumentId, &node, spec, spec.name, false, total, nameW);
 }
 
+namespace {
+// The samples a node plays, as rows: "sample 00" and a chooser, a cross to take one out (when there are several), and Add sample. Returns the new
+// list when one of them was changed (the web's panel does the same), else nothing.
+std::vector<std::string> drawSampleList(const Project& project, const Instrument& instrument, const GraphNode& node) {
+  std::vector<std::string> ids;
+  if (project.samples.is_object()) for (const auto& [id, sample] : project.samples.items()) if (!isPoolSample(id)) ids.push_back(id);
+  std::vector<std::string> list;
+  if (instrument.raw.is_object() && instrument.raw.contains("samples") && instrument.raw["samples"].is_object() && instrument.raw["samples"].contains(node.id)) {
+    const Json& now = instrument.raw["samples"][node.id];
+    if (now.is_string()) list.push_back(now.get<std::string>());
+    else if (now.is_array()) for (const Json& entry : now) if (entry.is_string()) list.push_back(entry.get<std::string>());
+  }
+  std::vector<std::string> changed;
+  if (ids.empty()) { ImGui::TextColored(colour(kDimText), "no samples in the song: load one in the Samples tab"); return changed; }
+  int removeAt = -1;
+  for (size_t i = 0; i < list.size(); i++) {
+    ImGui::PushID(static_cast<int>(i));
+    char label[16];
+    std::snprintf(label, sizeof label, "sample %02X", static_cast<unsigned>(i));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(colour(kDimText), "%s", label);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - (list.size() > 1 ? 26 : 0) * ImGui::GetStyle().FontScaleDpi);
+    if (ImGui::BeginCombo("##pick", list[i].c_str())) {
+      for (const std::string& id : ids)
+        if (ImGui::Selectable(id.c_str(), id == list[i]) && id != list[i]) { changed = list; changed[i] = id; }
+      ImGui::EndCombo();
+    }
+    if (list.size() > 1) { ImGui::SameLine(); if (textButton("x")) removeAt = static_cast<int>(i); }
+    ImGui::PopID();
+  }
+  if (removeAt >= 0) { changed = list; changed.erase(changed.begin() + removeAt); }
+  if (textButton("Add sample")) { changed = list; changed.push_back(ids.front()); }
+  return changed;
+}
+}  // namespace
+
 bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine, const std::string& instrumentId, ImVec2 areaMin, ImVec2 areaMax) {
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const Instrument* instrument = findInstrument(doc.project(), instrumentId);
@@ -311,6 +350,8 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);   // a small face: more rows fit
 
   drawEditorButtons(state, *picked);
+  std::vector<std::string> sampleEdit;   // the new list of samples, when one was changed (applied after the rows are drawn)
+  if (nodePlaysSamples(picked->type)) sampleEdit = drawSampleList(doc.project(), *instrument, *picked);
 
   std::set<std::string> wired;   // parameters a wire drives
   for (const Connection& c : instrument->graph.connections) {
@@ -340,7 +381,9 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   }
   ImGui::PopFont();
   state.paramContent = measuredContent();
+  const std::string pickedId = picked->id;
   ImGui::End();
+  if (!sampleEdit.empty()) { doc.apply(std::make_unique<SetNodeSamples>(instrumentId, pickedId, sampleEdit)); changed = true; }
   return changed;
 }
 

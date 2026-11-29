@@ -836,3 +836,20 @@ WAX_TEST("document", testBlockEditReachesEngine) {
   check(doc.takeChangedLanes().size() >= changed.size(), "and undoing the block edit tells the engine again");
   std::printf("ok: block edit reaches the engine\n");
 }
+
+WAX_TEST("document", testNodeSamples) {
+  wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/sampler-repeats.wax"));
+  const auto samplesOf = [&](const char* id) {
+    for (const wax::Instrument& i : doc.project().instruments) if (i.id == id) return i.raw["samples"]["sampler"];
+    return wax::Json();
+  };
+  const wax::Json first = samplesOf("Snaree");
+  check(first.is_string(), "a sampler with one sample stores it as a plain id");
+  doc.apply(std::make_unique<wax::SetNodeSamples>("Snaree", "sampler", std::vector<std::string>{"HHCD6", "HHOD4"}));
+  check(samplesOf("Snaree").is_array() && samplesOf("Snaree").size() == 2 && samplesOf("Snaree")[1] == "HHOD4", "a second sample makes it a list");
+  doc.apply(std::make_unique<wax::SetNodeSamples>("Snaree", "sampler", std::vector<std::string>{"HHOD4"}));
+  check(samplesOf("Snaree").is_string() && samplesOf("Snaree") == "HHOD4", "and one left is a plain id again");
+  doc.undo(); doc.undo();
+  check(samplesOf("Snaree") == first, "undo brings the first choice back");
+  std::printf("ok: node samples\n");
+}

@@ -1020,6 +1020,23 @@ void SetExposed::revert(Project& project) {
     }
 }
 
+bool nodePlaysSamples(const std::string& type) { return playsSamples(type); }
+
+void SetNodeSamples::apply(Project& project) {
+  Instrument& instrument = instrumentNamed(project, instrument_);
+  if (!instrument.raw.is_object()) instrument.raw = Json::object();
+  if (!instrument.raw.contains("samples") || !instrument.raw["samples"].is_object()) instrument.raw["samples"] = Json::object();
+  Json& samples = instrument.raw["samples"];
+  before_ = samples.contains(node_) ? samples[node_] : Json();
+  if (list_.size() == 1) samples[node_] = list_.front();
+  else samples[node_] = list_;
+}
+
+void SetNodeSamples::revert(Project& project) {
+  Json& samples = instrumentNamed(project, instrument_).raw["samples"];
+  if (before_.is_null()) samples.erase(node_); else samples[node_] = before_;
+}
+
 void SetExposedBits::apply(Project& project) {
   for (Exposed& e : instrumentNamed(project, instrument_).exposed) {
     if (e.node != node_ || e.param != param_) continue;

@@ -111,6 +111,24 @@ private:
   bool added_ = false;
 };
 
+// The samples a node plays (a sampler's list: a pattern picks one by its Smp column, 00 is the first). One entry is stored as a plain id, as the web does.
+class SetNodeSamples final : public Edit {
+public:
+  SetNodeSamples(std::string instrument, std::string node, std::vector<std::string> list) : instrument_(std::move(instrument)), node_(std::move(node)), list_(std::move(list)) {}
+  void apply(Project& project) override;
+  void revert(Project& project) override;
+  std::string label() const override { return "Samples of " + node_; }
+  std::string graphInstrument() const override { return instrument_; }
+
+private:
+  std::string instrument_, node_;
+  std::vector<std::string> list_;
+  Json before_;   // null: the node had no entry
+};
+
+// True for the node types that play samples chosen for them (the choice lives in the instrument's "samples", by node id).
+bool nodePlaysSamples(const std::string& type);
+
 // How many copies of an instrument's graph play notes at once (1 to 16), and whether it sleeps when quiet.
 class SetInstrumentSetup final : public Edit {
 public:
