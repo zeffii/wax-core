@@ -126,4 +126,104 @@ Json clearProxy(const Json& data, int slot) {
   return withProxy(data, slot, {{"start", Json()}, {"end", Json()}, {"loop", Json()}, {"sus", Json()}});
 }
 
+
+// ---- instruments and envelopes ----
+
+Json newInstrument(int slot) {
+  Json map = Json::array();
+  for (int i = 0; i < 120; i++) map.push_back(slot);
+  return {{"nna", 0}, {"dct", 0}, {"dca", 0}, {"fade", kDefaultFade}, {"pps", 0}, {"ppc", 60}, {"gbv", 128}, {"pan", -1}, {"ifc", -1}, {"ifr", -1},
+          {"map", map}, {"notes", nullptr}, {"vol", nullptr}, {"pan2", nullptr}, {"pit", nullptr}, {"filter", false}};
+}
+
+Json instrumentsFor(int count) {
+  Json ins = Json::array();
+  for (int i = 0; i < std::max(1, count); i++) ins.push_back(newInstrument(i));
+  return ins;
+}
+
+Json withInstrument(const Json& data, int index, const Json& patch) {
+  Json out = data.is_object() ? data : Json::object();
+  Json ins = out.contains("ins") && out["ins"].is_array() ? out["ins"] : Json::array();
+  while (static_cast<int>(ins.size()) <= index) ins.push_back(Json());
+  Json one = ins[static_cast<std::size_t>(index)].is_object() ? ins[static_cast<std::size_t>(index)] : newInstrument(0);
+  for (const auto& [key, value] : patch.items()) one[key] = value;
+  ins[static_cast<std::size_t>(index)] = one;
+  out["ins"] = ins;
+  return out;
+}
+
+Json newEnvelope(const std::string& kind) {
+  if (kind == "vol") return {{"pts", {0, 0, 8, 64, 48, 40, 96, 0}}, {"ls", -1}, {"le", -1}, {"ss", 2}, {"se", 2}};
+  return {{"pts", {0, 32, 96, 32}}, {"ls", -1}, {"le", -1}, {"ss", -1}, {"se", -1}};
+}
+
+namespace {
+
+std::vector<std::pair<int, int>> pairsOf(const Json& env) {
+  std::vector<std::pair<int, int>> out;
+  if (!env.is_object() || !env.contains("pts") || !env["pts"].is_array()) return out;
+  const Json& pts = env["pts"];
+  for (std::size_t i = 0; i + 1 < pts.size(); i += 2) out.emplace_back(pts[i].get<int>(), pts[i + 1].get<int>());
+  return out;
+}
+
+Json withPairs(Json env, const std::vector<std::pair<int, int>>& list) {
+  Json pts = Json::array();
+  for (const auto& [x, y] : list) { pts.push_back(x); pts.push_back(y); }
+  env["pts"] = pts;
+  return env;
+}
+
+int clampValue(double v) { return std::max(0, std::min(64, static_cast<int>(std::lround(v)))); }
+
+// The point numbers of the marks after a point is added at index `at` (delta +1) or removed (delta -1).
+Json shifted(Json env, int at, int delta) {
+  for (const char* key : {"ls", "le", "ss", "se"}) {
+    if (!env.contains(key) || !env[key].is_number()) continue;
+    const int i = env[key].get<int>();
+    env[key] = i < 0 ? i : delta > 0 ? (i >= at ? i + 1 : i) : (i > at ? i - 1 : i);
+  }
+  return env;
+}
+
+}  // namespace
+
+AddedPoint addPoint(const Json& env, double tick, double value) {
+  auto list = pairsOf(env);
+  const int t = std::max(0, std::min(kEnvMaxTick, static_cast<int>(std::lround(tick))));
+  if (static_cast<int>(list.size()) >= kEnvMaxPoints) return {env, -1};
+  for (const auto& p : list) if (p.first == t) return {env, -1};
+  int at = static_cast<int>(list.size());
+  for (std::size_t i = 0; i < list.size(); i++) if (list[i].first > t) { at = static_cast<int>(i); break; }
+  list.insert(list.begin() + at, {t, clampValue(value)});
+  return {withPairs(shifted(env, at, +1), list), at};
+}
+
+Json movePoint(const Json& env, int index, double tick, double value) {
+  auto list = pairsOf(env);
+  if (index < 0 || index >= static_cast<int>(list.size())) return env;
+  const int n = static_cast<int>(list.size());
+  const int lo = index == 0 ? 0 : list[static_cast<std::size_t>(index) - 1].first + 1;
+  const int hi = index == 0 ? 0 : index == n - 1 ? kEnvMaxTick : list[static_cast<std::size_t>(index) + 1].first - 1;
+  list[static_cast<std::size_t>(index)] = {std::max(lo, std::min(std::max(lo, hi), static_cast<int>(std::lround(tick)))), clampValue(value)};
+  return withPairs(env, list);
+}
+
+Json removePoint(const Json& env, int index) {
+  auto list = pairsOf(env);
+  if (list.size() <= 2 || index < 0 || index >= static_cast<int>(list.size())) return env;
+  list.erase(list.begin() + index);
+  return withPairs(shifted(env, index, -1), list);
+}
+
+Json setMarks(const Json& env, const std::string& kind, int from, int to) {
+  Json out = env;
+  const char* a = kind == "loop" ? "ls" : "ss";
+  const char* b = kind == "loop" ? "le" : "se";
+  if (from < 0) { out[a] = -1; out[b] = -1; return out; }
+  out[a] = std::min(from, to); out[b] = std::max(from, to);
+  return out;
+}
+
 }  // namespace wax::app::itmodel

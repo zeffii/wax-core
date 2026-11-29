@@ -67,7 +67,7 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, const Engine&) {
   if (!node || !instrument || node->type != "itchan") { w.open = false; return false; }
   const bool it3 = node->data.is_object() && node->data.contains("it3") && node->data["it3"].is_boolean() && node->data["it3"].get<bool>();
   const float scale = ImGui::GetStyle().FontScaleDpi;
-  ImGui::SetNextWindowSize(ImVec2(820 * scale, 400 * scale), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize(ImVec2(860 * scale, 660 * scale), ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowPos(ImVec2(240 * scale, 90 * scale), ImGuiCond_FirstUseEver);
   const std::string title = std::string(it3 ? "IT 3 channel  " : "IT channel  ") + w.instrument + "." + w.node + "###itchan";
   bool changed = false;
@@ -254,6 +254,211 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, const Engine&) {
       ImGui::TextWrapped("drag a dark edge: play a stretch - drag a marker or a band: move a loop - drag across the wave: make a loop (Shift: sustain)");
       ImGui::PopStyleColor();
     } else if (!bankId.empty()) ImGui::TextColored(dim, "this sample cannot be read");
+
+    // ---- the instrument side: the instrument, its note actions and its envelopes ----
+    ImGui::Separator();
+    const auto liveData = [&]() -> Json { const GraphNode* now = findNode(doc.project(), w.instrument, w.node); return now ? now->data : Json::object(); };
+    const auto applyIns = [&](const Json& next, const char* what, bool fold) {
+      doc.apply(std::make_unique<SetNodeData>(w.instrument, w.node, "ins", next["ins"], what), fold);
+      changed = true;
+    };
+    const Json& nowData = node->data;
+    const bool hasIns = nowData.is_object() && nowData.contains("ins") && nowData["ins"].is_array() && !nowData["ins"].empty();
+    if (!hasIns) {
+      ImGui::TextColored(dim, "a note plays the sample with its number");
+      ImGui::SameLine(0, 14 * scale);
+      if (textButton("Use instruments")) { Json next = nowData.is_object() ? nowData : Json::object(); next["ins"] = itmodel::instrumentsFor(static_cast<int>(ids.size())); applyIns(next, "IT instruments", false); }
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Make an instrument for each sample, so notes can have envelopes, keymaps and note actions. Nothing sounds different until you edit one.");
+    } else {
+      const Json& list = nowData["ins"];
+      w.insIndex = std::max(0, std::min(w.insIndex, static_cast<int>(list.size()) - 1));
+      const Json one = list[static_cast<std::size_t>(w.insIndex)].is_object() ? list[static_cast<std::size_t>(w.insIndex)] : itmodel::newInstrument(0);
+      const auto patchIns = [&](const Json& patch, const char* what = "IT instrument", bool fold = false) { applyIns(itmodel::withInstrument(liveData(), w.insIndex, patch), what, fold); };
+      const auto number = [&](const char* key, int fallback) { return one.contains(key) && one[key].is_number() ? one[key].get<int>() : fallback; };
+      char label[16];
+      std::snprintf(label, sizeof label, "%02X", static_cast<unsigned>(w.insIndex + 1));
+      ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("ins"); ImGui::SameLine(0, 6 * scale);
+      ImGui::SetNextItemWidth(56 * scale);
+      if (ImGui::BeginCombo("##ins", label)) {
+        for (int i = 0; i < static_cast<int>(list.size()); i++) { char t[16]; std::snprintf(t, sizeof t, "%02X", static_cast<unsigned>(i + 1)); if (ImGui::Selectable(t, i == w.insIndex)) { w.insIndex = i; w.pending = -1; } }
+        ImGui::EndCombo();
+      }
+      ImGui::SameLine(0, 6 * scale);
+      if (textButton("+")) {   // one more instrument, playing the chosen slot
+        const int fresh = static_cast<int>(list.size());
+        applyIns(itmodel::withInstrument(liveData(), fresh, itmodel::newInstrument(std::max(0, std::min(w.slot, static_cast<int>(ids.size()) - 1)))), "IT instrument", false);
+        w.insIndex = fresh; w.pending = -1;
+      }
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add an instrument");
+      ImGui::SameLine(0, 14 * scale);
+      ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("fade"); ImGui::SameLine(0, 6 * scale);
+      ImGui::SetNextItemWidth(70 * scale);
+      int fade = number("fade", itmodel::kDefaultFade);
+      if (ImGui::DragInt("##fade", &fade, 0.5f, 0, 8192)) patchIns({{"fade", fade}}, "IT fadeout", ImGui::IsItemActive() && w.envStepped);
+      if (ImGui::IsItemActive()) w.envStepped = true; else if (ImGui::IsItemDeactivated()) w.envStepped = false;
+      ImGui::SameLine(0, 14 * scale);
+      ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("plays"); ImGui::SameLine(0, 6 * scale);
+      int playsSlot = 0;
+      if (one.contains("map") && one["map"].is_array() && one["map"].size() > 60 && one["map"][60].is_number()) playsSlot = one["map"][60].get<int>();
+      std::string playsText;
+      { char t[96]; std::snprintf(t, sizeof t, "%02X %s", static_cast<unsigned>(playsSlot), playsSlot >= 0 && playsSlot < static_cast<int>(ids.size()) ? ids[static_cast<std::size_t>(playsSlot)].c_str() : ""); playsText = t; }
+      ImGui::SetNextItemWidth(170 * scale);
+      if (ImGui::BeginCombo("##plays", playsText.c_str())) {
+        for (int i = 0; i < static_cast<int>(ids.size()); i++) {
+          char t[96]; std::snprintf(t, sizeof t, "%02X %s", static_cast<unsigned>(i), ids[static_cast<std::size_t>(i)].c_str());
+          if (ImGui::Selectable(t, i == playsSlot)) { Json map = Json::array(); for (int k = 0; k < 120; k++) map.push_back(i); patchIns({{"map", map}}, "IT keymap"); }
+        }
+        ImGui::EndCombo();
+      }
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("The sample every key plays (a keymap with several samples comes from an imported file)");
+      // the note action: what happens to a note still playing when a new one starts, and the duplicate check
+      static const char* kNna[] = {"cut", "cont", "off", "fade"};
+      static const char* kDct[] = {"off", "note", "smpl", "inst"};
+      static const char* kDca[] = {"cut", "off", "fade"};
+      const auto choice = [&](const char* name, const char* key, const char* const* names, int count, float width) {
+        int v = std::max(0, std::min(count - 1, number(key, 0)));
+        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(name); ImGui::SameLine(0, 6 * scale);
+        ImGui::SetNextItemWidth(width * scale);
+        const std::string id = std::string("##") + key;
+        if (ImGui::BeginCombo(id.c_str(), names[v])) {
+          for (int i = 0; i < count; i++) if (ImGui::Selectable(names[i], i == v)) patchIns({{key, i}}, "IT note action");
+          ImGui::EndCombo();
+        }
+      };
+      choice("new", "nna", kNna, 4, 70); ImGui::SameLine(0, 14 * scale);
+      choice("dup", "dct", kDct, 4, 70); ImGui::SameLine(0, 6 * scale);
+      choice("->", "dca", kDca, 3, 70); ImGui::SameLine(0, 14 * scale);
+      bool filter = one.contains("filter") && one["filter"].is_boolean() && one["filter"].get<bool>();
+      if (checkbox("pitch moves filter", &filter)) patchIns({{"filter", filter}}, "IT filter envelope");
+
+      // the envelopes as a list: a box to switch each on, how many points, its loop and sustain; the chosen row is the one drawn below
+      static const char* kKinds[] = {"vol", "pan2", "pit"};
+      static const char* kNames[] = {"Volume", "Panning", "Pitch"};
+      static const ImU32 kOverlay[] = {IM_COL32(255, 255, 255, 255), IM_COL32(255, 158, 192, 255), IM_COL32(143, 255, 208, 255)};
+      const auto envOf = [&](int kind) -> const Json* { return one.contains(kKinds[kind]) && one[kKinds[kind]].is_object() ? &one[kKinds[kind]] : nullptr; };
+      const auto rangeText = [](const Json* e, const char* from, const char* to) -> std::string {
+        if (!e || !(*e).contains(from) || !(*e)[from].is_number() || (*e)[from].get<int>() < 0 || (*e)[to].get<int>() < 0) return ".";
+        const Json& pts = (*e)["pts"];
+        const std::size_t a = static_cast<std::size_t>((*e)[from].get<int>()) * 2, b = static_cast<std::size_t>((*e)[to].get<int>()) * 2;
+        if (a >= pts.size() || b >= pts.size()) return ".";
+        return std::to_string(pts[a].get<int>()) + ".." + std::to_string(pts[b].get<int>());
+      };
+      for (int kind = 0; kind < 3; kind++) {
+        const Json* e = envOf(kind);
+        ImGui::PushID(kind);
+        bool on = e != nullptr;
+        if (checkbox("##on", &on)) { w.envKind = kind; w.pending = -1; patchIns({{kKinds[kind], on ? itmodel::newEnvelope(kKinds[kind]) : Json()}}, "IT envelope"); }
+        ImGui::SameLine(0, 6 * scale);
+        if (ImGui::Selectable(kNames[kind], w.envKind == kind, 0, ImVec2(70 * scale, 0))) { w.envKind = kind; w.pending = -1; }
+        ImGui::SameLine(0, 10 * scale);
+        ImGui::TextColored(on ? colourOf(kText) : dim, "%s pts", e ? std::to_string((*e)["pts"].size() / 2).c_str() : ".");
+        ImGui::SameLine(0, 14 * scale);
+        ImGui::TextColored(colourOf(kLoopColour), "loop %s", rangeText(e, "ls", "le").c_str());
+        ImGui::SameLine(0, 14 * scale);
+        ImGui::TextColored(colourOf(kSusColour), "sust %s", rangeText(e, "ss", "se").c_str());
+        ImGui::PopID();
+      }
+      const Json* env = envOf(w.envKind);
+      static const char* kModeNames[] = {"Point", "Loop", "Sust"};
+      ImGui::AlignTextToFramePadding(); ImGui::TextColored(dim, "edit"); ImGui::SameLine(0, 8 * scale);
+      for (int m = 0; m < 3; m++) { if (textButton(kModeNames[m], w.markMode == m)) { w.markMode = m; w.pending = -1; } if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", m == 0 ? "Click for a point, drag to move, double-click to remove" : "Click two points to mark the range"); ImGui::SameLine(0, 8 * scale); }
+      if (env) {   // how fast the note travels through the envelope: 1 is IT's own speed
+        float logRate = std::log2(static_cast<float>(env->contains("rate") && (*env)["rate"].is_number() ? (*env)["rate"].get<double>() : 1.0));
+        ImGui::SameLine(0, 10 * scale);
+        ImGui::SetNextItemWidth(150 * scale);
+        char fmt[32];
+        std::snprintf(fmt, sizeof fmt, "rate %.2fx", std::pow(2.0f, logRate));
+        if (ImGui::SliderFloat("##rate", &logRate, -3.0f, 3.0f, fmt)) {
+          const double rate = std::abs(logRate) < 0.025f ? 1.0 : std::pow(2.0, std::round(logRate * 20.0f) / 20.0);
+          Json changedEnv = *env; changedEnv["rate"] = rate;
+          patchIns({{kKinds[w.envKind], changedEnv}}, "IT envelope rate", ImGui::IsItemActive() && w.envStepped);
+          w.envStepped = ImGui::IsItemActive();
+        } else if (ImGui::IsItemDeactivated()) w.envStepped = false;
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { Json reset = *env; reset["rate"] = 1.0; patchIns({{kKinds[w.envKind], reset}}, "IT envelope rate"); }
+      }
+      // the envelope graph
+      const float graphH = 150 * scale, graphW = std::max(200.0f * scale, ImGui::GetContentRegionAvail().x);
+      const ImVec2 eo = ImGui::GetCursorScreenPos();
+      ImGui::InvisibleButton("##itenv", ImVec2(graphW, graphH));
+      const float pl = 6 * scale, top = 14 * scale, bottom = 18 * scale, ew = graphW - 2 * pl, tall = graphH - top - bottom;
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      dl->AddRectFilled(eo, ImVec2(eo.x + graphW, eo.y + graphH), withAlpha(kText, 13));
+      int span = 64;
+      for (int k = 0; k < 3; k++) if (const Json* e = envOf(k)) { const Json& p = (*e)["pts"]; if (p.size() >= 2) span = std::max(span, static_cast<int>(std::ceil(p[p.size() - 2].get<int>() * 1.15))); }
+      if (w.heldPoint >= 0 && w.heldSpan > 0) span = w.heldSpan;
+      const auto X = [&](double tick) { return eo.x + pl + static_cast<float>(tick / span) * ew; };
+      const auto Y = [&](double v) { return eo.y + graphH - bottom - static_cast<float>(v / 64.0) * tall; };
+      const auto tickAt = [&](float x) { return (std::max(eo.x + pl, std::min(eo.x + pl + ew, x)) - eo.x - pl) / ew * span; };
+      const auto valueAt = [&](float y) { return (eo.y + graphH - bottom - y) / tall * 64.0; };
+      dl->AddText(ImVec2(eo.x + pl, eo.y + 1 * scale), withAlpha(kText, 165), std::string(kNames[w.envKind]).append(w.envKind == 2 && filter ? " (filter cutoff)" : "").c_str());
+      static const int kSteps[] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192};
+      const float perTick = ew / static_cast<float>(span);
+      int minor = kSteps[13], major = kSteps[13];
+      for (int s : kSteps) if (s * perTick >= 7 * scale) { minor = s; break; }
+      for (int s : kSteps) if (s * perTick >= 46 * scale) { major = s; break; }
+      for (int t = 0; t <= span; t += minor) dl->AddLine(ImVec2(std::round(X(t)), eo.y + top), ImVec2(std::round(X(t)), eo.y + graphH - bottom), withAlpha(kText, 18));
+      for (int t = 0; t <= span; t += major) {
+        dl->AddLine(ImVec2(std::round(X(t)), eo.y + top), ImVec2(std::round(X(t)), eo.y + graphH - bottom + 4 * scale), withAlpha(kText, 41));
+        if (X(t) < eo.x + graphW - 34 * scale) dl->AddText(ImVec2(X(t) + 2 * scale, eo.y + graphH - bottom + 4 * scale), withAlpha(kText, 150), std::to_string(t).c_str());
+      }
+      const ImVec2 ticksSize = ImGui::CalcTextSize("ticks");
+      dl->AddText(ImVec2(eo.x + graphW - pl - ticksSize.x, eo.y + 1 * scale), withAlpha(kText, 115), "ticks");
+      dl->AddLine(ImVec2(eo.x + pl, Y(32)), ImVec2(eo.x + pl + ew, Y(32)), withAlpha(kText, 30));
+      if (!env) {
+        dl->AddText(ImVec2(eo.x + pl, eo.y + graphH / 2), withAlpha(kText, 165), "off: tick its box above to draw one");
+      } else {
+        const Json& pts = (*env)["pts"];
+        const int n = static_cast<int>(pts.size() / 2);
+        const auto pointAt = [&](const Json& e, int i) { return ImVec2(X(e["pts"][static_cast<std::size_t>(2 * i)].get<int>()), Y(e["pts"][static_cast<std::size_t>(2 * i + 1)].get<int>())); };
+        const auto marks = [&](const char* a, const char* b, ImU32 colour) {
+          if (!env->contains(a) || (*env)[a].get<int>() < 0 || (*env)[b].get<int>() < 0 || (*env)[a].get<int>() >= n || (*env)[b].get<int>() >= n) return;
+          const float x0 = pointAt(*env, (*env)[a].get<int>()).x, x1 = pointAt(*env, (*env)[b].get<int>()).x;
+          dl->AddRectFilled(ImVec2(x0, eo.y + top), ImVec2(std::max(x0 + 2, x1), eo.y + graphH - bottom), withAlpha(colour, 41));
+          dl->AddRectFilled(ImVec2(x0 - 1, eo.y + top), ImVec2(x0 + 1, eo.y + graphH - bottom), withAlpha(colour, 230));
+          dl->AddRectFilled(ImVec2(x1 - 1, eo.y + top), ImVec2(x1 + 1, eo.y + graphH - bottom), withAlpha(colour, 230));
+        };
+        marks("ls", "le", kLoopColour); marks("ss", "se", kSusColour);
+        for (int k = 0; k < 3; k++) {   // the other envelopes, faint behind the chosen one
+          const Json* other = envOf(k);
+          if (k == w.envKind || !other) continue;
+          const int m = static_cast<int>((*other)["pts"].size() / 2);
+          for (int i = 0; i < m; i++) {
+            if (i) dl->AddLine(pointAt(*other, i - 1), pointAt(*other, i), withAlpha(kOverlay[k], 90), 1.4f * scale);
+            dl->AddCircleFilled(pointAt(*other, i), 2.6f * scale, withAlpha(kOverlay[k], 90));
+          }
+        }
+        for (int i = 1; i < n; i++) dl->AddLine(pointAt(*env, i - 1), pointAt(*env, i), withAlpha(kText, 255), 1.8f * scale);
+        for (int i = 0; i < n; i++) dl->AddCircleFilled(pointAt(*env, i), (i == w.pending ? 5.0f : 3.5f) * scale, withAlpha(kText, 255));
+        // the mouse
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        const float grab = 7 * scale;
+        const auto hit = [&]() { for (int i = 0; i < n; i++) { const ImVec2 p = pointAt(*env, i); if (std::hypot(p.x - mouse.x, p.y - mouse.y) <= grab) return i; } return -1; };
+        const auto patchEnv = [&](const Json& next, bool fold) { patchIns({{kKinds[w.envKind], next}}, "IT envelope", fold); };
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+          const int index = hit();
+          if (index >= 0) patchEnv(itmodel::removePoint(*env, index), false);
+        } else if (ImGui::IsItemActivated()) {
+          const int index = hit();
+          w.envStepped = false;
+          if (w.markMode != 0) {   // loop and sustain: two clicks on points
+            if (index >= 0) {
+              const char* kind = w.markMode == 1 ? "loop" : "sus";
+              if (w.pending < 0) { w.pending = index; patchEnv(itmodel::setMarks(*env, kind, index, index), false); }
+              else { patchEnv(itmodel::setMarks(*env, kind, w.pending, index), false); w.pending = -1; }
+            }
+          } else if (index >= 0) { w.heldPoint = index; w.heldSpan = span; }
+          else {
+            const itmodel::AddedPoint added = itmodel::addPoint(*env, tickAt(mouse.x), valueAt(mouse.y));
+            if (added.index >= 0) { w.heldPoint = added.index; w.heldSpan = span; patchEnv(added.env, false); w.envStepped = true; }
+          }
+        }
+        if (w.heldPoint >= 0 && ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left) && (ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0)) {
+          patchEnv(itmodel::movePoint(*env, w.heldPoint, tickAt(mouse.x), valueAt(mouse.y)), w.envStepped);
+          w.envStepped = true;
+        }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && w.heldPoint >= 0) { w.heldPoint = -1; w.heldSpan = 0; w.envStepped = false; }
+      }
+    }
     ImGui::EndGroup();
   }
   ImGui::End();

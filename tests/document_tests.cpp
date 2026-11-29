@@ -880,5 +880,20 @@ WAX_TEST("document", testItChanModel) {
   check(im::rangeOf(data, 0, 1000).start == 0, "the stretch back to the start");
   data = im::clearProxy(data, 0);
   check(!data["smp"][0].is_object() && im::loopsOf(bank, data, 0).loop.start == 100, "bank gives the sample's own loops back");
+  // instruments and envelopes
+  wax::Json ins = im::instrumentsFor(3);
+  check(ins.size() == 3 && ins[1]["map"][60] == 1, "an instrument for each sample, each playing its own");
+  data = im::withInstrument(wax::Json::object(), 1, {{"nna", 2}});
+  check(data["ins"].size() == 2 && data["ins"][0].is_null() && data["ins"][1]["nna"] == 2 && data["ins"][1]["fade"] == im::kDefaultFade, "an instrument made on the way keeps its defaults");
+  wax::Json env = im::newEnvelope("vol");
+  const im::AddedPoint added = im::addPoint(env, 30, 50);
+  check(added.index == 2 && added.env["pts"].size() == 10 && added.env["ss"] == 3, "a point added before the sustain point shifts its mark");
+  check(im::addPoint(added.env, 30, 10).index == -1, "a tick that is taken gets no second point");
+  env = im::movePoint(added.env, 2, 5, 99);
+  check(env["pts"][4] == 9 && env["pts"][5] == 64, "a point stays between its neighbours, and under 64");
+  env = im::removePoint(env, 2);
+  check(env["pts"].size() == 8 && env["ss"] == 2, "removing a point shifts the marks back");
+  env = im::setMarks(env, "loop", 2, 1);
+  check(env["ls"] == 1 && env["le"] == 2 && im::setMarks(env, "loop", -1, -1)["ls"] == -1, "loop marks are ordered and can be cleared");
   std::printf("ok: IT channel model\n");
 }

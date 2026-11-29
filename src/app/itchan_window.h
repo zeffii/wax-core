@@ -33,6 +33,14 @@ struct ItChanWindow {
   bool haveBank = false;
   std::vector<float> peaks;
   std::string peaksKey;
+  // the instrument side
+  int insIndex = 0;                // the instrument shown (0 is Ins 01)
+  int envKind = 0;                 // the envelope drawn: 0 volume, 1 panning, 2 pitch
+  int markMode = 0;                // what a click on the envelope does: 0 a point, 1 the loop marks, 2 the sustain marks
+  int pending = -1;                // the first point of a pair of marks, waiting for the second
+  int heldPoint = -1;              // the point being dragged
+  int heldSpan = 0;                // the ticks on show while it is dragged
+  bool envStepped = false;
 };
 
 void showItChan(ItChanWindow& window, const std::string& instrument, const std::string& node);
