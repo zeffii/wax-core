@@ -501,6 +501,8 @@ const UnitEntry kTypeUnits[] = {
   {"piano2", "phantom", "%"},
   {"piano2", "sympathy", "%"},
   {"piano2", "sing", "%"},
+  {"piano2", "shape", "%"},
+  {"piano2", "shapems", "ms"},
   {"piano2", "una", "%"},
   {"piano2", "variance", "%"},
   {"piano", "decay", "s"},

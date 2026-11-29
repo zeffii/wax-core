@@ -1,0 +1,18 @@
+{
+  "song": "piano2shape.wax",
+  "version": "0.838.0",
+  "sampleRate": 44100,
+  "frames": 441088,
+  "seconds": 10.002,
+  "peak": 1.029823,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "73bdd7ce96a099c2927769825bfba69d5a107332c5726530eb43981514a8d6e8",
+  "nodeTypes": [
+    "bus-in",
+    "out",
+    "piano2",
+    "tempo",
+    "voices"
+  ]
+}

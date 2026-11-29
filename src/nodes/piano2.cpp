@@ -22,12 +22,13 @@
 
 #include "core/js_math.h"
 #include "nodes/all_nodes.h"
+#include "nodes/bezier.h"
 #include "nodes/shared_dsp.h"
 
 namespace wax {
 namespace {
 
-enum Param { kDecay = 0, kHard, kPos, kBright, kInharm, kDetune, kBoard, kPhantom, kSympathy, kUna, kVariance, kThump, kKnock, kWidth, kPedal, kRelease, kTune, kVel, kLevel, kQuality, kSing };
+enum Param { kDecay = 0, kHard, kPos, kBright, kInharm, kDetune, kBoard, kPhantom, kSympathy, kUna, kVariance, kThump, kKnock, kWidth, kPedal, kRelease, kTune, kVel, kLevel, kQuality, kSing, kShape, kShapeAt, kShapeDrive, kShapeBias, kShapeMs };
 
 constexpr int kSize = 1 << 14, kMask = kSize - 1, kSections = 3, kMaxStr = 6;
 constexpr int kModes = 40, kModesEco = 16, kHammerSub = 6;
@@ -72,6 +73,42 @@ double softClip(double x) {
   return sign * (0.6 + 0.4 * js::tanh((a - 0.6) / 0.4));
 }
 
+// shape: a drawn transfer curve (see piano2.js)
+constexpr double kShapeRef = 8;
+constexpr int kEnvPts = bezier::kEnvPoints;
+bezier::Spline defaultCurve() {
+  const double right[2] = {0.28, 0.28}, left[2] = {-0.4, 0};
+  return {bezier::makeAnchor(0, 0, nullptr, right), bezier::makeAnchor(1, 0.76, left, nullptr)};
+}
+bezier::Spline flatFade() {
+  const double zero[2] = {0, 0};
+  return {bezier::makeAnchor(0, 1, nullptr, zero), bezier::makeAnchor(1, 1, zero, nullptr)};
+}
+// The positive half of the curve as 257 values through the origin.
+std::array<double, kEnvPts + 1> curveOf(const Json* data) {
+  const bezier::Table t = bezier::envelopeTable(bezier::drawingOf(data, "curve", defaultCurve()));
+  std::array<double, kEnvPts + 1> c{};
+  for (int j = 0; j <= kEnvPts; j++) c[static_cast<std::size_t>(j)] = static_cast<double>(t[static_cast<std::size_t>(j)]) - static_cast<double>(t[0]);
+  return c;
+}
+// A halfband lowpass (15 taps, Blackman) for the two-times oversampling of the shape on the finished sound.
+struct Halfband {
+  double even[8], mid;
+  Halfband() {
+    double h[15], sum = 0;
+    for (int i = 0; i < 15; i++) {
+      const int m = i - 7;
+      const double win = 0.42 - 0.5 * js::cos(2 * kPi * i / 14) + 0.08 * js::cos(4 * kPi * i / 14);
+      h[i] = (m == 0 ? 0.5 : (m % 2 != 0 ? js::sin(kPi * m / 2) / (kPi * m) : 0)) * win;
+      sum += h[i];
+    }
+    for (int i = 0; i < 15; i++) h[i] /= sum;
+    for (int j = 0; j < 8; j++) even[j] = h[2 * j];
+    mid = h[7];
+  }
+};
+const Halfband& halfband() { static const Halfband hb; return hb; }
+
 struct Mode { double b0, b2, a1, a2, weight; };
 
 // A mode is a bandpass with 0 dB at its peak (a passive admittance); frequency, Q and weight are fixed by the index.
@@ -90,12 +127,15 @@ public:
     for (auto& b : buf_) b.assign(kSize, 0.0);
     for (int j = 0; j < kModes; j++) modes_[j] = boardMode(j, kModes, fs_);
     dcCoef_ = 1 - js::exp(-2 * kPi * 30 / fs_);
+    setDrawings(context.data);
   }
+
+  void data(const Json& data) override { setDrawings(&data); }
 
   void note(const NoteEvent& event) override {
     if (event.type == NoteType::On) { note_ = event.note; velocity_ = event.vel; pending_ = true; active_ = true; keyUp_ = false; }
     else if (event.type == NoteType::Off || event.type == NoteType::AllOff) keyUp_ = true;
-    else if (event.type == NoteType::Cut) { active_ = false; keyUp_ = false; hamOn_ = false; ns_ = nt_ = 0; for (auto& b : buf_) std::fill(b.begin(), b.end(), 0.0); }
+    else if (event.type == NoteType::Cut) { active_ = false; keyUp_ = false; hamOn_ = false; ns_ = nt_ = 0; for (auto& b : buf_) std::fill(b.begin(), b.end(), 0.0); osIn_.fill(0); osUp_.fill(0); osMid_.fill(0); osDry_.fill(0); }
   }
 
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
@@ -118,9 +158,24 @@ public:
     for (int s = 0; s < nt_; s++) zTotal += zw_[s];
     double b0t = 0;
     for (int j = 0; j < modeCount_; j++) b0t += mc_[j] * mb0_[j];
+    // shape: where the curve sits, how hard the wave meets it and how it leans (the curve's own units: 1 is its end)
+    const double shapeAmt = g(kShape), shapeDrive = g(kShapeDrive), bias = g(kShapeBias);
+    const int shapeAt = static_cast<int>(jsRound(g(kShapeAt)));
+    const bool shapeOn = shapeAmt > 0;
+    const double biasOffset = curveOdd(bias);
+    const double waveScale = outAmp_ * kShapeRef;
+    const double soundScale = kShapeRef / std::max(level, 1e-3);
+    const double fadeLen = std::max(1.0, g(kShapeMs) * 0.001 * fs_);
+    const bool oversample = shapeOn && shapeAt == 2 && g(kQuality) < 0.5;
+    const auto shapeIt = [&](double u) { return curveOdd(u + bias) - biasOffset; };
+    const double norm = std::max(1e-6, shapeIt(shapeDrive));
+    const auto shapeOf = [&](double u) { return shapeIt(u * shapeDrive) / norm; };
+    const Halfband& hb = halfband();
     double peak = 0;
     const double dtS = 1 / (fs_ * kHammerSub);
     for (int i = 0; i < n; i++) {
+      double amt = 0;   // how much of the curve this sample: the amount, times the fade at this age of the note
+      if (shapeOn) { amt = shapeAmt * bezier::readEnvelope(fadeTable_, fadeAge_ / fadeLen); fadeAge_++; }
       // the hammer, step by step through the sample, then its mean force into the strings at the strike point
       if (hamOn_) {
         double vs0 = 0;
@@ -149,8 +204,17 @@ public:
         double y = ia_[s] * x + ix_[s] - ia_[s] * iy_[s]; ix_[s] = x; iy_[s] = y; x = y;
         for (int q = 0; q < kSections; q++) { const int j = s * kSections + q; y = dispA_[s] * x + dx_[j] - dispA_[s] * dy_[j]; dx_[j] = x; dy_[j] = y; x = y; }
         lp_[s] = (1 - lc_[s]) * x + lc_[s] * lp_[s];
-        arrive_[s] = lp_[s] * loopNow_[s];
+        double wave = lp_[s];
+        if (amt > 0 && shapeAt == 0) {   // in the loop the curve may only take energy away: never past the straight line
+          const double shaped = shapeOf(wave * waveScale) / waveScale;
+          wave += amt * ((std::abs(shaped) > std::abs(wave) ? wave : shaped) - wave);
+        }
+        arrive_[s] = wave * loopNow_[s];
         S += zw_[s] * arrive_[s];
+      }
+      if (amt > 0 && shapeAt == 1) {   // the raw wave at the bridge, without its mean: everything built on it hears the shaped wave
+        const double sig = S - dcState_;
+        S = dcState_ + sig + amt * (shapeOf(sig * waveScale) / waveScale - sig);
       }
       // sing: the bridge motion, through the two narrow filters and the limiter, put back on the struck strings at the strike point
       if (singGain_ > 0) {
@@ -198,7 +262,24 @@ public:
       double tick = 0;
       if (knockEnv_ > 1e-4) { knockLp_ += 0.5 * (rand() - knockLp_); tick = knockLp_ * knockEnv_ * knock; knockEnv_ *= 0.9965; }
       dcState_ += dcCoef_ * (S - dcState_);   // a struck string keeps a mean displacement, and a steady force on the bridge, which the board does not pass
-      const double m = softClip(((v / zeta + kDry * 2 * (S - dcState_)) * outAmp_ + t + tick) * level);
+      double raw = ((v / zeta + kDry * 2 * (S - dcState_)) * outAmp_ + t + tick) * level;
+      if (shapeOn && shapeAt == 2) {   // on the finished sound, before the soft clip (two times oversampled, a few samples late, unless quality is eco)
+        const double x = raw * soundScale;
+        if (oversample) {
+          const std::size_t at = static_cast<std::size_t>(osAt_);
+          osIn_[at] = x; osDry_[at] = x;
+          double up = 0;
+          for (int j = 0; j < 8; j++) up += hb.even[j] * osIn_[static_cast<std::size_t>((osAt_ - j) & 7)];
+          osUp_[at] = shapeOf(2 * up);
+          osMid_[at] = shapeOf(2 * hb.mid * osIn_[static_cast<std::size_t>((osAt_ - 3) & 7)]);
+          double down = hb.mid * osMid_[static_cast<std::size_t>((osAt_ - 4) & 7)];
+          for (int j = 0; j < 8; j++) down += hb.even[j] * osUp_[static_cast<std::size_t>((osAt_ - j) & 7)];
+          const double dry = osDry_[static_cast<std::size_t>((osAt_ - 7) & 7)];
+          osAt_ = (osAt_ + 1) & 7;
+          raw = (dry + amt * (down - dry)) / soundScale;
+        } else raw += amt * (shapeOf(x) / soundScale - raw);
+      }
+      const double m = softClip(raw);
       outL[i] = static_cast<float>(m * panL_); outR[i] = static_cast<float>(m * panR_);
       const double a = std::abs(m);
       if (a > peak) peak = a;
@@ -316,6 +397,7 @@ private:
     thumpEnv_ = 1; thumpDecay_ = js::exp(-1 / (0.012 * fs)); thumpAmp_ = g(kThump) * vm * vm * 0.5;
     knockEnv_ = 0; knockLp_ = 0;
     outAmp_ = lookup(kLoud, 21 + pf * 87);
+    fadeAge_ = 0;
     {
       const double b = g(kSing), jump = clampTo((b - kSingJumpFrom) / (kSingJumpTo - kSingJumpFrom), 0, 1);
       singOctave_ = jump * jump * (3 - 2 * jump);
@@ -357,6 +439,25 @@ private:
   double mb0_[kModes] = {}, mb2_[kModes] = {}, ma1_[kModes] = {}, ma2_[kModes] = {}, mc_[kModes] = {};
   int modeCount_ = 0;
   std::uint32_t seed_ = 0x2545f491u;
+  // shape: the curve and the fade as tables, the position in the fade, and the oversampler's histories (finished-sound place)
+  void setDrawings(const Json* data) {
+    curve_ = curveOf(data);
+    curveTail_ = (curve_[kEnvPts] - curve_[kEnvPts - 1]) * kEnvPts;
+    fadeTable_ = bezier::envelopeTable(bezier::drawingOf(data, "fade", flatFade()));
+  }
+  double curveAt(double a) const {   // a >= 0
+    const double pos = a * kEnvPts;
+    if (pos >= kEnvPts) return curve_[kEnvPts] + (a - 1) * curveTail_;
+    const std::size_t j = static_cast<std::size_t>(pos);
+    return curve_[j] + (curve_[j + 1] - curve_[j]) * (pos - static_cast<double>(j));
+  }
+  double curveOdd(double u) const { return u < 0 ? -curveAt(-u) : curveAt(u); }
+  std::array<double, kEnvPts + 1> curve_{};
+  double curveTail_ = 0;
+  bezier::Table fadeTable_{};
+  double fadeAge_ = 0;
+  std::array<double, 8> osIn_{}, osUp_{}, osMid_{}, osDry_{};
+  int osAt_ = 0;
   double dcCoef_ = 0, dcState_ = 0, nonlinHp_ = 0, nonlinEnv_ = 1e-6;
   double thumpEnv_ = 0, thumpDecay_ = 0, thumpAmp_ = 0, thumpLp_ = 0, knockEnv_ = 0, knockLp_ = 0;
   double quiet_ = 0, panL_ = 1, panR_ = 1, outAmp_ = 1;
@@ -396,6 +497,11 @@ void registerPiano2(NodeRegistry& registry) {
     {"level", 0, 1, 0.5},
     {"quality", 0, 1, 0, true},    // 0 standard, 1 eco
     {"sing", 0, 1, 0},             // the strings fed by their own bridge: 0 a plain piano, 1 an overblown note
+    {"shape", 0, 1, 0},            // how far the drawn curve is laid on the wave: 0 a plain piano
+    {"shapeat", 0, 2, 1, true},    // where: 0 in the strings' loop, 1 on the wave at the bridge, 2 on the finished sound
+    {"shapedrive", 0.25, 8, 1},    // how hard the wave meets the curve
+    {"shapebias", -0.5, 0.5, 0},   // leans the curve to one side: even harmonics
+    {"shapems", 100, 8000, 2000},  // the length of the fade drawing, from the start of each note
   };
   type.create = [](const NodeContext& context) { return std::make_unique<Piano2>(context); };
   registry.add(std::move(type));
