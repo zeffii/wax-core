@@ -28,7 +28,7 @@
 namespace wax {
 namespace {
 
-enum Param { kDecay = 0, kHard, kPos, kBright, kInharm, kDetune, kBoard, kPhantom, kSympathy, kUna, kVariance, kThump, kKnock, kWidth, kPedal, kRelease, kTune, kVel, kLevel, kQuality, kSing, kShape, kShapeAt, kShapeDrive, kShapeBias, kShapeMs };
+enum Param { kDecay = 0, kHard, kPos, kBright, kInharm, kDetune, kBoard, kPhantom, kSympathy, kUna, kVariance, kThump, kKnock, kWidth, kPedal, kRelease, kTune, kVel, kLevel, kQuality, kSing, kShape, kShapeAt, kShapeDrive, kShapeBias, kShapeMs, kPosKey };
 
 constexpr int kSize = 1 << 14, kMask = kSize - 1, kSections = 3, kMaxStr = 6;
 constexpr int kModes = 40, kModesEco = 16, kHammerSub = 6;
@@ -382,7 +382,7 @@ private:
     for (int s = 0; s < ns_; s++) share_[s] = share_[s] / std::max(total, 1e-6);
     hamKappa_ = sq / std::max(total * total, 1e-6);
     hamTotal_ = total;
-    const double pos = clampTo(g(kPos) * (1 + 0.25 * variance * rand()), 0.03, 0.5);
+    const double pos = clampTo(g(kPos) * js::pow(2, -g(kPosKey) * (midi - 60) / 24) * (1 + 0.25 * variance * rand()), 0.03, 0.5);
     for (int s = 0; s < ns_; s++) tap_[s] = static_cast<int>(std::max(1.0, jsRound(pos * delay_[s] / 2)));
     const double vm = 1 - g(kVel) + g(kVel) * velocity_;
     hamMass_ = lookup(kHammerMass, midi);
@@ -502,6 +502,7 @@ void registerPiano2(NodeRegistry& registry) {
     {"shapedrive", 0.25, 8, 1},    // how hard the wave meets the curve
     {"shapebias", -0.5, 0.5, 0},   // leans the curve to one side: even harmonics
     {"shapems", 100, 8000, 2000},  // the length of the fade drawing, from the start of each note
+    {"poskey", 0, 1, 0},           // how the strike point follows the note: 0 the same everywhere, 1 halves for every two octaves up
   };
   type.create = [](const NodeContext& context) { return std::make_unique<Piano2>(context); };
   registry.add(std::move(type));

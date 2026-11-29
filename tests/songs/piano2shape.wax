@@ -283,7 +283,8 @@
        "shapeat": 2,
        "shapedrive": 2,
        "quality": 1,
-       "shapebias": 0.1
+       "shapebias": 0.1,
+       "poskey": 1
       }
      },
      {
