@@ -1,0 +1,17 @@
+{
+  "song": "itchannocmd.wax",
+  "version": "0.840.0",
+  "sampleRate": 44100,
+  "frames": 642688,
+  "seconds": 14.573,
+  "peak": 2.237535,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "6b88b5283c0c62957b0fd49c7d970696b785f1ffbf44c816a739f6dd417ad466",
+  "nodeTypes": [
+    "bus-in",
+    "itchan",
+    "out",
+    "tempo"
+  ]
+}

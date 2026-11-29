@@ -743,13 +743,16 @@ private:
   // One song tick of the channel.
   void tick(const float* params, const int* slots) {
     const std::int64_t stamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kFx])] : 0;
-    if (stamp != lastFx_) {
+    const std::int64_t insStamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kIns])] : 0;
+    const std::int64_t vStamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kVcol])] : 0;
+    const bool fxWritten = stamp != lastFx_;
+    // A row starts when its Cmd cell is written, and also when a note, a key off or cut, an Ins or a Vol cell comes without one (a row with no
+    // effect): so a pattern that only has notes plays every one of them, not just the first.
+    if (fxWritten || pendingNote_ >= 0 || pendingOff_ || pendingCut_ || (insStamp != lastIns_ && insStamp != 0) || (vStamp != lastVcol_ && vStamp != 0)) {
       lastFx_ = stamp;
-      const int word = jsRoundInt(params[slots[kFx]]);
+      const int word = fxWritten ? jsRoundInt(params[slots[kFx]]) : 0;
       cmd_ = (word >> 8) & 0x3f; par_ = word & 255; tickInRow_ = 0; noteCutAt_ = -1; panbrelloOut_ = 0;
       if (cmd_ != 9) tremorOn_ = true;
-      const std::int64_t insStamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kIns])] : 0;
-      const std::int64_t vStamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kVcol])] : 0;
       const bool insWritten = insStamp != lastIns_ && insStamp != 0;
       const bool vWritten = vStamp != lastVcol_ && vStamp != 0;
       lastIns_ = insStamp; lastVcol_ = vStamp;

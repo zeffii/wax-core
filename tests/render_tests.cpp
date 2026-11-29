@@ -26,7 +26,7 @@ const std::vector<Family> kFamilies = {
   {"render-control", {"follower", "range", "rangeknob", "envfx", "notetrig", "ctrl", "ctrllog", "notepan", "notepancluster", "notepanrandom", "route", "add"}},
   {"render-genexpr", {"genexpr", "genexprfm", "genexprpluck", "genexprecho", "genexprcrush", "genexprstress", "genexprstressvoice", "genexprdefault", "genexprbad"}},
   {"render-samplers", {"sampler-repeats", "sampler-grains", "granular", "granularshort", "tap"}},
-  {"render-channels", {"modchan", "modchan2", "modchannearest", "xmchan", "xmchanamiga", "itchan", "itchanamiga", "itchan3", "itchanproxy", "itchanrate", "itchantrack"}},
+  {"render-channels", {"modchan", "modchan2", "modchannearest", "xmchan", "xmchanamiga", "itchan", "itchanamiga", "itchan3", "itchanproxy", "itchanrate", "itchantrack", "itchannocmd"}},
 };
 
 // The same song on one thread and on four: not one sample may differ.
