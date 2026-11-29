@@ -368,7 +368,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
   int laneCount = 0;
   for (const int l : rangeLanes) laneCount = std::max(laneCount, l + 1);
   const float laneH = 16 * scale, stripH = static_cast<float>(laneCount + 1) * laneH;
-  const float tableH = static_cast<float>(std::min(8, static_cast<int>(savedRanges.size()) + 1)) * ImGui::GetTextLineHeightWithSpacing() + 4 * scale;
+  const float tableH = static_cast<float>(std::min(9, static_cast<int>(savedRanges.size()) + 2)) * ImGui::GetTextLineHeightWithSpacing() + 4 * scale;
   const ImVec2 size(std::max(40.0f, ImGui::GetContentRegionAvail().x), std::max(60.0f, ImGui::GetContentRegionAvail().y - statusH - stripH - tableH - 8 * scale));
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton("wave", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
@@ -622,8 +622,6 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
     const int digits = std::max(5, static_cast<int>(std::to_string(frames).size()));
     ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + size.y + stripH + 6 * scale));
     ImGui::BeginChild("rangetable", ImVec2(size.x, tableH), false);
-    ImGui::TextColored(dim, "range %-*s %-*s frames", digits, "start", digits, "end");
-    ImGui::SameLine(0, 18 * scale);
     if (textButton("+ range from selection")) {
       v.rangeKeys = true;
       if (v.selTo - v.selFrom < 2) v.status = "Select some frames on the waveform first.";
@@ -635,21 +633,49 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
     }
     const int pickedNow = rangeNumber(savedRanges, v.pickFrom, v.pickTo);
     int removeAt = -1;
-    for (std::size_t i = 0; i < savedRanges.size(); i++) {
-      ImGui::PushID(static_cast<int>(i));
-      char row[96];
-      std::snprintf(row, sizeof row, "%04X  %0*d %0*d %-*d", static_cast<unsigned>(i), digits, savedRanges[i].first, digits, savedRanges[i].second, digits, savedRanges[i].second - savedRanges[i].first);
-      const float rowW = ImGui::CalcTextSize(row).x + 8 * scale;
-      if (ImGui::Selectable(row, static_cast<int>(i) == pickedNow, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(rowW, 0))) {
-        v.rangeKeys = true;
-        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { v.selFrom = savedRanges[i].first; v.selTo = savedRanges[i].second; }
-        else if (static_cast<int>(i) == pickedNow) v.pickFrom = v.pickTo = -1;
-        else { v.pickFrom = savedRanges[i].first; v.pickTo = savedRanges[i].second; }
+    // a real table: fixed columns, numbers to the right, the cross in a column of its own; no borders
+    const float ch = ImGui::CalcTextSize("0").x, numW = ch * static_cast<float>(digits + 1);
+    if (ImGui::BeginTable("rangecols", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX)) {
+      ImGui::TableSetupColumn("range", ImGuiTableColumnFlags_WidthFixed, ch * 5);
+      ImGui::TableSetupColumn("start", ImGuiTableColumnFlags_WidthFixed, numW);
+      ImGui::TableSetupColumn("end", ImGuiTableColumnFlags_WidthFixed, numW);
+      ImGui::TableSetupColumn("frames", ImGuiTableColumnFlags_WidthFixed, numW);
+      ImGui::TableSetupColumn("x", ImGuiTableColumnFlags_WidthFixed, ch * 2);
+      const auto right = [&](const std::string& text, ImVec4 colour) {   // a number set to the right of its column
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetColumnWidth() - ImGui::CalcTextSize(text.c_str()).x - ch * 0.5f);
+        ImGui::TextColored(colour, "%s", text.c_str());
+      };
+      const ImVec4 ink = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0); ImGui::TextColored(dim, "range");
+      ImGui::TableSetColumnIndex(1); right("start", dim);
+      ImGui::TableSetColumnIndex(2); right("end", dim);
+      ImGui::TableSetColumnIndex(3); right("frames", dim);
+      for (std::size_t i = 0; i < savedRanges.size(); i++) {
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::TableNextRow();
+        if (static_cast<int>(i) == pickedNow) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, withAlpha(kRangeColour, 64));
+        ImGui::TableSetColumnIndex(0);
+        char number[8];
+        std::snprintf(number, sizeof number, "%04X", static_cast<unsigned>(i));
+        if (ImGui::Selectable(number, false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick)) {
+          v.rangeKeys = true;
+          if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { v.selFrom = savedRanges[i].first; v.selTo = savedRanges[i].second; }
+          else if (static_cast<int>(i) == pickedNow) v.pickFrom = v.pickTo = -1;
+          else { v.pickFrom = savedRanges[i].first; v.pickTo = savedRanges[i].second; }
+        }
+        char a[16], b[16];
+        std::snprintf(a, sizeof a, "%0*d", digits, savedRanges[i].first);
+        std::snprintf(b, sizeof b, "%0*d", digits, savedRanges[i].second);
+        ImGui::TableSetColumnIndex(1); right(a, ink);
+        ImGui::TableSetColumnIndex(2); right(b, ink);
+        ImGui::TableSetColumnIndex(3); right(std::to_string(savedRanges[i].second - savedRanges[i].first), ink);
+        ImGui::TableSetColumnIndex(4);
+        if (textButton("x")) removeAt = static_cast<int>(i);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove this range");
+        ImGui::PopID();
       }
-      ImGui::SameLine(0, 6 * scale);
-      if (textButton("x")) removeAt = static_cast<int>(i);
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove this range");
-      ImGui::PopID();
+      ImGui::EndTable();
     }
     ImGui::EndChild();
     const auto removeRange = [&](int at) {
