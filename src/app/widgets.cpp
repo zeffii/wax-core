@@ -60,11 +60,7 @@ SliderResult slider(const char* id, const char* label, double& value, const Slid
     const double wanted = fromUnit((ImGui::GetIO().MousePos.x - track.x) / width, spec);
     if (wanted != value) { value = wanted; result.changed = true; }
   }
-  if (hovered && !active && ImGui::GetIO().MouseWheel != 0) {
-    const double nudge = ImGui::GetIO().MouseWheel * (ImGui::GetIO().KeyShift ? 0.002 : 0.02);
-    const double wanted = spec.isInt ? std::clamp(std::round(value) + (ImGui::GetIO().MouseWheel > 0 ? 1 : -1), spec.min, spec.max) : fromUnit(toUnit(value, spec) + nudge, spec);
-    if (wanted != value) { value = wanted; result.changed = true; }
-  }
+  // (no wheel: scrolling a panel must never change a parameter it passes over)
   if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
     if (value != spec.def) { value = spec.def; result.changed = true; }
   }

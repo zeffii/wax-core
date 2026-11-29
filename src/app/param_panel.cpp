@@ -156,12 +156,11 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
       const float x = (ImGui::GetIO().MousePos.x - barMin.x) / std::max(1.0f, barMax.x - barMin.x);
       next = fromPos(spec, x);
       set = std::fabs(next - value) > 1e-12;
-    } else if ((hovered && ImGui::GetIO().MouseWheel != 0) || (keys && (keys->dir != 0 || keys->toStart || keys->toEnd))) {   // the wheel, or the keys on the chosen row
-      const bool keyed = keys && (keys->dir != 0 || keys->toStart || keys->toEnd) && !(hovered && ImGui::GetIO().MouseWheel != 0);
-      const int way = keyed ? keys->dir : ImGui::GetIO().MouseWheel > 0 ? 1 : -1;
-      const double step = 0.01 * (keyed ? keys->amount : 1.0);
-      if (keyed && keys->toStart) next = spec.min;
-      else if (keyed && keys->toEnd) next = spec.max;
+    } else if (keys && (keys->dir != 0 || keys->toStart || keys->toEnd)) {   // the keys on the chosen row (the wheel only scrolls: a parameter never changes under it)
+      const int way = keys->dir;
+      const double step = 0.01 * keys->amount;
+      if (keys->toStart) next = spec.min;
+      else if (keys->toEnd) next = spec.max;
       else {
         next = fromPos(spec, toPos(spec, value) + way * step);
         if (spec.isInt && next == std::round(value)) next = value + way;
