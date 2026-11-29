@@ -44,4 +44,37 @@ private:
   std::vector<float> input_, output_;
 };
 
+// Where each sounding voice of a sampler channel is in its sample, for the playheads of its window: the audio thread publishes now and then
+// (while someone is watching), the window thread reads. The same give-and-take as the spectrum probe.
+struct PlayheadVoice {
+  int uid = 0;        // a number for each note, so a playhead keeps its colour
+  int slot = 0;       // the sample slot it plays
+  double frame = 0;   // where it is, in frames of the bank sample
+  float level = 1;    // the volume its envelope and fadeout give it, 0 to 1
+};
+
+class PlayheadProbe {
+public:
+  void watch() { until_.store(nowMs() + kWatchMs, std::memory_order_relaxed); }
+  bool watched() const { return nowMs() < until_.load(std::memory_order_relaxed); }
+  void publish(const std::vector<PlayheadVoice>& voices) {
+    std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);   // never wait: a report can be skipped
+    if (!lock.owns_lock()) return;
+    voices_ = voices;
+  }
+  std::vector<PlayheadVoice> read() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return voices_;
+  }
+
+private:
+  static constexpr std::int64_t kWatchMs = 3000;
+  static std::int64_t nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  }
+  std::atomic<std::int64_t> until_{0};
+  std::mutex mutex_;
+  std::vector<PlayheadVoice> voices_;
+};
+
 }  // namespace wax

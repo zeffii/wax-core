@@ -110,6 +110,7 @@ struct Bank {
   const std::vector<float>* right = nullptr;
   double volume = 1, globalVolume = 1, pan = 0, tune = 0;
   bool panSet = false, pp = false, spp = false;
+  double offset = 0;         // where the stretch starts in the bank sample, for the playhead
   bool loop = false, sus = false;
   double ls = 0, le = 0, ss = 0, se = 0, xf = 0, sxf = 0;
   int strackMode = 0;        // the sustain loop follows the note's pitch (see trackedSustain)
@@ -119,6 +120,7 @@ struct Bank {
 // One sounding voice: the host voice of the channel, or one that plays on in the background.
 struct Voice {
   bool active = false;
+  int uid = 0;            // a number for each note (the playhead's colour)
   int slot = -1;
   double pos = 0;
   int dir = 1, note = kC5, ins = -1;
@@ -168,7 +170,7 @@ std::optional<Envelope> envelopeOf(const Json& j, const char* key) {
 
 class ItChan final : public Node {
 public:
-  explicit ItChan(const NodeContext& context) : sampleRate_(context.sampleRate), clock_(context.clock) {
+  explicit ItChan(const NodeContext& context) : sampleRate_(context.sampleRate), clock_(context.clock), heads_(context.heads) {
     if (context.data) readData(*context.data);
     host_.pan = chanPan_;   // a note takes the channel's panning unless its sample or instrument has one of its own
     host_.period = host_.outPeriod = host_.target = periodOf(kC5, linear_);
@@ -196,6 +198,7 @@ public:
     const bool cut = a > 0 || b < whole;
     auto S = std::make_unique<Bank>();
     S->msg = message;
+    S->offset = a;
     S->left = &message->data;
     S->right = &message->right;
     if (cut) {
@@ -274,6 +277,20 @@ public:
     const bool interpolate = params[slots[kInterp]] >= 0.5;
     mixVoice(host_, true, n, outL, outR, level, interpolate);
     for (Voice& b : back_) mixVoice(b, false, n, outL, outR, level, interpolate);
+    if (heads_ && heads_->watched()) {   // about every 23 ms: where each sounding voice is in its bank sample, and the level its envelope and fadeout give it
+      sinceReport_ += n;
+      if (sinceReport_ >= 1024) {
+        sinceReport_ = 0;
+        reported_.clear();
+        const auto add = [&](const Voice& v) {
+          const Bank* S = bankAt(v.slot);
+          if (v.active && !v.cutting && v.uid && S) reported_.push_back({v.uid, v.slot, v.pos + S->offset, static_cast<float>(v.envVol / 64 * v.fadeVol / kFadeFull)});
+        };
+        add(host_);
+        for (const Voice& b : back_) add(b);
+        heads_->publish(reported_);
+      }
+    }
   }
 
 private:
@@ -426,7 +443,7 @@ private:
       }
     }
     Voice v;
-    v.slot = slot; v.ins = insNo; v.note = played; v.active = true;
+    v.slot = slot; v.ins = insNo; v.note = played; v.active = true; v.uid = ++uidCounter_;
     v.vol = host_.vol; v.pan = host_.pan; v.cut = cut_; v.res = res_;
     v.period = v.outPeriod = v.target = clampPeriod(periodOf(played + tuneOf(slot), linear_));
     v.pos = offset;
@@ -849,6 +866,9 @@ private:
 
   double sampleRate_;
   const Clock* clock_;
+  std::shared_ptr<PlayheadProbe> heads_;
+  std::vector<PlayheadVoice> reported_;
+  int uidCounter_ = 0, sinceReport_ = 0;
   bool it3_ = false, linear_ = true, oldEffects_ = false, compatG_ = true, hasInstruments_ = false;
   std::vector<std::optional<Instrument>> instruments_;
   std::vector<Extra> extras_;

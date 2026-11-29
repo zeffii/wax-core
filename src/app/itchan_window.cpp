@@ -60,7 +60,7 @@ void showItChan(ItChanWindow& window, const std::string& instrument, const std::
   window.instrument = instrument; window.node = node; window.open = true; window.dragKind = 0;
 }
 
-bool drawItChanWindow(ItChanWindow& w, Document& doc, const Engine&) {
+bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
   if (!w.open) return false;
   const GraphNode* node = findNode(doc.project(), w.instrument, w.node);
   const Instrument* instrument = findInstrument(doc.project(), w.instrument);
@@ -161,6 +161,22 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, const Engine&) {
       if (range.start != 0 || range.end != length) std::snprintf(tag, sizeof tag, "%d-%d of %d", range.start, range.end, length); else std::snprintf(tag, sizeof tag, "whole, %d frames", length);
       const ImVec2 tagSize = ImGui::CalcTextSize(tag);
       draw->AddText(ImVec2(origin.x + canvasW - pad - tagSize.x, origin.y + canvasH - 14 * scale), withAlpha(kTagColour, 191), tag);
+
+      // the playheads of the notes sounding from this slot, each its own colour; the marker's height is the volume the note has now
+      if (const std::shared_ptr<PlayheadProbe> probe = engine.runtime().playheads(w.instrument, w.node)) {
+        probe->watch();
+        for (const PlayheadVoice& head : probe->read()) {
+          if (head.slot != w.slot || head.frame < from || head.frame > to) continue;
+          const float x = std::round(xOf(head.frame));
+          const float level = std::max(0.0f, std::min(1.0f, head.level)), topY = origin.y + canvasH - std::max(2.0f * scale, level * canvasH);
+          float r = 0, g = 0, b = 0;
+          ImGui::ColorConvertHSVtoRGB(std::fmod(head.uid * 137.508f, 360.0f) / 360.0f, 0.62f, 0.98f, r, g, b);   // the golden angle round the hue wheel: far from the colour before it
+          const ImU32 colour = IM_COL32(static_cast<int>(r * 255), static_cast<int>(g * 255), static_cast<int>(b * 255), 255);
+          draw->AddRectFilled(ImVec2(x, origin.y), ImVec2(x + 1, origin.y + canvasH), withAlpha(colour, 64));
+          draw->AddRectFilled(ImVec2(x - 1, topY), ImVec2(x + 1, origin.y + canvasH), colour);
+          draw->AddTriangleFilled(ImVec2(x - 5 * scale, topY), ImVec2(x + 5 * scale, topY), ImVec2(x, topY + 7 * scale), colour);
+        }
+      }
 
       // the mouse
       const float grab = 7 * scale;

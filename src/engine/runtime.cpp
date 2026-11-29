@@ -182,6 +182,7 @@ std::unique_ptr<GraphRuntime::RunNode> GraphRuntime::makeNode(const CompiledNode
     takes_.push_back({instrument, nodeId, message});
   };
   if (compiled.type == "kaleidoscope" || compiled.type == "pogue" || compiled.type == "ringmod" || compiled.type == "notepan" || compiled.type == "sympathy" || compiled.type == "filterpro") context.probe = probe(instrument, compiled.id);
+  if (compiled.type == "itchan") context.heads = playheads(instrument, compiled.id);
   context.nextInstance = [this](const std::string& kind) { return ++instancesMade_[kind]; };
   if (!compiled.source.empty()) {
     const std::string source = compiled.source;
@@ -732,6 +733,13 @@ std::shared_ptr<SpectrumProbe> GraphRuntime::probe(const std::string& instrument
   std::lock_guard<std::mutex> lock(probeMutex_);
   auto& slot = probes_[instrument + "/" + nodeId];
   if (!slot) slot = std::make_shared<SpectrumProbe>();
+  return slot;
+}
+
+std::shared_ptr<PlayheadProbe> GraphRuntime::playheads(const std::string& instrument, const std::string& nodeId) {
+  std::lock_guard<std::mutex> lock(probeMutex_);
+  auto& slot = playheads_[instrument + "/" + nodeId];
+  if (!slot) slot = std::make_shared<PlayheadProbe>();
   return slot;
 }
 

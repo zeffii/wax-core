@@ -128,6 +128,8 @@ struct NodeContext {
   std::function<void(const TakeMessage&)> emit;
   // Where a node with a live picture publishes it (shared with the window); null when the node has none.
   std::shared_ptr<SpectrumProbe> probe;
+  // Where a sampler channel publishes its playheads (shared with its window); null when the node has none.
+  std::shared_ptr<PlayheadProbe> heads;
 };
 
 // One running copy of a node. All memory is taken in the constructor: process() never allocates.

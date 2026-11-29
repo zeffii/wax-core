@@ -90,6 +90,7 @@ public:
 
   // The live picture of a node (made on the first ask by either thread).
   std::shared_ptr<SpectrumProbe> probe(const std::string& instrument, const std::string& nodeId);
+  std::shared_ptr<PlayheadProbe> playheads(const std::string& instrument, const std::string& nodeId);   // a sampler channel's playheads, for its window
 
   // How many threads render the instruments of a block (the calling thread counts). 1: all on this one. The sound is the
   // same whatever the number: an instrument waits for the ones it hears through a sidechain, and the mix is added up in order.
@@ -181,6 +182,7 @@ private:
   std::atomic<long long> workNanoseconds_{0};
   std::mutex probeMutex_;
   std::map<std::string, std::shared_ptr<SpectrumProbe>> probes_;   // by "instrument/node"
+  std::map<std::string, std::shared_ptr<PlayheadProbe>> playheads_;   // by "instrument/node"
   std::mutex takeMutex_;
   std::vector<TakeEvent> takes_;                                  // what the tap nodes have sent, until the host drains it
   std::mutex mixMutex_;                                           // the added-together sound of a meta machine is made once per block, by whoever asks first

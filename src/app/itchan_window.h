@@ -1,6 +1,7 @@
 // The IT channel's window: the samples the channel plays (its slots) and, for the chosen slot, the waveform of the bank sample with the stretch
 // it plays, its loop and its sustain loop, edited with the mouse like the web's panel (src/graph/itchanview.js, the sample side). Kept in the
-// node's data (data.smp[slot].proxy: see itchan_model.h); a drag is one undo step.
+// node's data (data.smp[slot].proxy: see itchan_model.h); a drag is one undo step. While notes sound, each voice has a playhead in its own
+// colour on the waveform, and the height of its marker is the volume the voice has (its envelope and fadeout) at that moment.
 //
 //   drag a dark edge        use a stretch of the sample          drag a loop marker     move that end of the loop
 //   drag the loop's band    slide the loop                       drag across the wave   make a loop (Shift: the sustain loop)
@@ -46,6 +47,6 @@ struct ItChanWindow {
 void showItChan(ItChanWindow& window, const std::string& instrument, const std::string& node);
 
 // Draws the window when open. True when the node's data changed (the caller then runs syncData).
-bool drawItChanWindow(ItChanWindow& window, Document& doc, const Engine& engine);
+bool drawItChanWindow(ItChanWindow& window, Document& doc, Engine& engine);
 
 }  // namespace wax::app
