@@ -367,6 +367,8 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   if (app::drawShapeWindow(session->shape, doc)) syncData(doc, player.engine());
   if (!session->panel.tableNode.empty()) { app::showWavetable(session->table, laneInstrument, session->panel.tableNode); session->panel.tableNode.clear(); }
   if (app::drawWavetableWindow(session->table, doc, player.engine())) syncData(doc, player.engine());
+  if (!session->panel.itNode.empty()) { app::showItChan(session->itchan, laneInstrument, session->panel.itNode); session->panel.itNode.clear(); }
+  if (app::drawItChanWindow(session->itchan, doc, player.engine())) syncData(doc, player.engine());
   if (!session->panel.chordNode.empty()) { app::showChords(session->chords, laneInstrument, session->panel.chordNode); session->panel.chordNode.clear(); }
   if (app::drawChordWindow(session->chords, doc, player.engine())) syncData(doc, player.engine());
   if (!session->panel.gateNode.empty()) { app::showGate(session->gate, laneInstrument, session->panel.gateNode); session->panel.gateNode.clear(); }
@@ -593,6 +595,7 @@ bool parse(int argc, char** argv, Options& o) {
     else if (a == "--dx" && more) o.dxnode = argv[++i];
     else if (a == "--vector" && more) o.vectornode = argv[++i];
     else if (a == "--genexpr" && more) o.genexprnode = argv[++i];
+    else if (a == "--itchan" && more) o.itnode = argv[++i];
     else if (a == "--screen" && more) o.screen = argv[++i];
     else if (a == "--stats") o.stats = true;
     else if (a == "--theme" && more) o.theme = argv[++i];
@@ -721,6 +724,10 @@ int main(int argc, char** argv) {
     if (!options.dxnode.empty() && frame == 3 && session) {
       const std::size_t dot = options.dxnode.find('.');
       app::showDx(session->dx, options.dxnode.substr(0, dot), options.dxnode.substr(dot + 1));
+    }
+    if (!options.itnode.empty() && frame == 3 && session) {
+      const std::size_t dot = options.itnode.find('.');
+      app::showItChan(session->itchan, options.itnode.substr(0, dot), options.itnode.substr(dot + 1));
     }
     if (!options.genexprnode.empty() && frame == 3 && session) {
       const std::size_t dot = options.genexprnode.find('.');

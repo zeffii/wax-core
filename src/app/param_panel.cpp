@@ -259,6 +259,7 @@ void drawEditorButtons(ParamPanelState& state, const GraphNode& picked) {
   if (hasVectorWindow(picked.type) && textButton(picked.type == "waveseq" ? "edit waves" : picked.type == "compass" ? "edit pad and waves" : "edit pad")) state.vectorNode = picked.id;
   if (picked.type == "genexpr" && textButton("edit code")) state.genexprNode = picked.id;
   if (picked.type == "chord" && textButton("edit chords")) state.chordNode = picked.id;
+  if (picked.type == "itchan" && textButton("edit samples")) state.itNode = picked.id;
   if (picked.type == "wavetable" && textButton("edit table")) state.tableNode = picked.id;
   if (hasShape(picked.type) && textButton(picked.type == "osc" || picked.type == "westcoast" || picked.type == "fmsynth" ? "draw wave" : picked.type == "addsynth" ? "draw spectrum" : picked.type == "shiva" ? "edit taps" : "draw curve")) state.shapeNode = picked.id;
 }

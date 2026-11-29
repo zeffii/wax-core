@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "app/itchan_model.h"
 #include "app/it_import.h"
 #include "app/xm_import.h"
 #include "core/node_registry.h"
@@ -852,4 +853,32 @@ WAX_TEST("document", testNodeSamples) {
   doc.undo(); doc.undo();
   check(samplesOf("Snaree") == first, "undo brings the first choice back");
   std::printf("ok: node samples\n");
+}
+
+// The IT channel panel's model: a stretch of a bank sample, loops of the slot's own, and back to the bank's.
+WAX_TEST("document", testItChanModel) {
+  namespace im = wax::app::itmodel;
+  wax::EditableSample bank;
+  bank.left.assign(1000, 0.0f);
+  bank.props = {{"loopOn", true}, {"loopStart", 100}, {"loopEnd", 400}};
+  wax::Json data = wax::Json::object();
+  check(im::rangeOf(data, 0, 1000).start == 0 && im::rangeOf(data, 0, 1000).end == 1000, "a slot with no proxy plays the whole sample");
+  im::Loops loops = im::loopsOf(bank, data, 0);
+  check(loops.loop.active && !loops.loop.own && loops.loop.start == 100 && loops.loop.end == 400, "the bank's loop is the slot's until it has its own");
+  data = im::moveRangeEdge(data, 0, "start", 150, 1000);
+  check(im::rangeOf(data, 0, 1000).start == 150, "the start of the stretch moves");
+  check(!im::loopsOf(bank, data, 0).loop.active, "a bank loop that starts before the stretch is dropped");
+  im::LoopChange c;
+  c.on = true; c.start = 200; c.end = 500;
+  data = im::setLoop(data, 0, "loop", bank, c);
+  loops = im::loopsOf(bank, data, 0);
+  check(loops.loop.active && loops.loop.own && loops.loop.start == 200 && loops.loop.end == 500, "a loop of the slot's own, inside the stretch");
+  data = im::moveLoop(data, 0, "loop", bank, 900);
+  loops = im::loopsOf(bank, data, 0);
+  check(loops.loop.end == 1000 && loops.loop.end - loops.loop.start == 300, "a slid loop keeps its length and stays in the stretch");
+  data = im::moveRangeEdge(data, 0, "start", 0, 1000);
+  check(im::rangeOf(data, 0, 1000).start == 0, "the stretch back to the start");
+  data = im::clearProxy(data, 0);
+  check(!data["smp"][0].is_object() && im::loopsOf(bank, data, 0).loop.start == 100, "bank gives the sample's own loops back");
+  std::printf("ok: IT channel model\n");
 }

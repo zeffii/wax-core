@@ -45,6 +45,7 @@
 #include "app/curve_view.h"
 #include "app/dx_window.h"
 #include "app/chord_window.h"
+#include "app/itchan_window.h"
 #include "app/wavetable_window.h"
 #include "app/gate_window.h"
 #include "app/fonts.h"
@@ -105,7 +106,7 @@ inline std::string gOpenBackup;   // a snapshot the File menu asked to open (the
 inline DialogRequest gRequest = DialogRequest::None;   // set by the keys, carried out by the main loop (it has the window)
 
 struct Options {
-  std::string path, screenshot, press, clicks, drag, envelope, dxnode, vectornode, genexprnode, screen, theme;   // clicks: "x,y;x,y" mouse clicks, one every 6 frames; envelope: "instrument.node" opens its envelope window   // press: keys to press one after another (for checking the window without a keyboard)
+  std::string path, screenshot, press, clicks, drag, envelope, dxnode, vectornode, genexprnode, itnode, screen, theme;   // clicks: "x,y;x,y" mouse clicks, one every 6 frames; envelope: "instrument.node" opens its envelope window   // press: keys to press one after another (for checking the window without a keyboard)
   double rate = 48000;
   int threads = 0, midiPort = 0, frames = 3, playFrom = -1, buffer = 0;
   bool useNull = false;
@@ -190,6 +191,7 @@ struct Session {
   app::VectorWindow vector;
   app::GenExprWindow genexpr;
   app::ChordWindow chords;
+  app::ItChanWindow itchan;
   app::WavetableWindow table;
   app::ShapeWindow shape;
   app::PatternListState patternList;     // the Song screen's pattern list
