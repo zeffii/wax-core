@@ -172,6 +172,60 @@ Lane blankLane(const std::string& laneId, const std::string& instrumentId) {
   return readLane(data);
 }
 
+// IT channels saved before the Off column (web build 847) get it after Vol, the cells of their patterns moved to match, and the block count
+// commands (FF, F0) where their ids are free. Port of the web's upgradeItLayout (src/project/file.js).
+void upgradeItLayout(Json& data) {
+  if (!data.contains("instruments") || !data["instruments"].is_object()) return;
+  for (auto& [id, def] : data["instruments"].items()) {
+    if (!def.is_object() || !def.contains("graph") || !def["exposed"].is_array()) continue;
+    std::string node;
+    for (const Json& n : def["graph"].value("nodes", Json::array())) if (n.value("type", std::string()) == "itchan") { node = n.value("id", std::string()); break; }
+    if (node.empty()) continue;
+    Json& exposed = def["exposed"];
+    bool has = false;
+    int vcol = -1;
+    for (std::size_t i = 0; i < exposed.size(); i++) {
+      if (exposed[i].value("node", std::string()) != node) continue;
+      if (exposed[i].value("param", std::string()) == "offset") has = true;
+      if (exposed[i].value("param", std::string()) == "vcol") vcol = static_cast<int>(i);
+    }
+    if (has) continue;
+    const int where = vcol >= 0 ? vcol + 1 : static_cast<int>(exposed.size());
+    const int noteColumns = std::max(1, std::min(8, def.value("noteColumns", 1)));
+    const int noteCells = noteColumns * (def.value("noVel", false) ? 1 : 2) + static_cast<int>(def.value("triggers", Json::array()).size());
+    exposed.insert(exposed.begin() + where, Json{{"node", node}, {"param", "offset"}, {"label", "Off"}, {"long", "Sample offset"}, {"bits", 16}});
+    if (data.contains("lanes") && data["lanes"].is_array()) {
+      for (Json& lane : data["lanes"]) {
+        if (lane.value("instrument", std::string()) != id || !lane.contains("patterns") || !lane["patterns"].is_object()) continue;
+        for (auto& [pid, pattern] : lane["patterns"].items()) {
+          if (!pattern.contains("rows") || !pattern["rows"].is_array()) continue;
+          for (Json& row : pattern["rows"]) {
+            if (!row.is_string()) continue;
+            std::istringstream words(row.get<std::string>());
+            std::vector<std::string> cells;
+            for (std::string w; words >> w;) cells.push_back(w);
+            if (static_cast<int>(cells.size()) < noteCells + where) continue;   // a short row: its missing cells are blank anyway
+            cells.insert(cells.begin() + noteCells + where, "....");
+            std::string line;
+            for (std::size_t k = 0; k < cells.size(); k++) line += (k ? " " : "") + cells[k];
+            row = line;
+          }
+        }
+      }
+    }
+    if (def.contains("commands") && def["commands"].is_array()) {
+      for (const int cid : {0xFF, 0xF0}) {
+        bool taken = false;
+        for (const Json& c : def["commands"]) if (c.value("id", -1) == cid) taken = true;
+        if (taken) continue;
+        Json command = {{"id", cid}, {"node", node}, {"param", "blockCount"}};
+        if (cid == 0xF0) command["fixed"] = 65535;
+        def["commands"].push_back(command);
+      }
+    }
+  }
+}
+
 Project parseProject(const std::string& fileText) {
   Json data;
   try {
@@ -188,6 +242,7 @@ Project parseProject(const std::string& fileText) {
   try {
     if (!data.contains("instruments")) data["instruments"] = Json::object();
     ensureMaster(data);
+    upgradeItLayout(data);
     project.song = readSong(data.at("song"));
     const Json& instruments = data.at("instruments");
     for (const auto& [id, def] : instruments.items()) project.instruments.push_back(readInstrument(id, def));

@@ -1761,6 +1761,8 @@ const ParamHint kParamHints[] = {
   {"itchan", "fx", "The effect word of the row, as in an IT cell: effect number (A is 01, D is 04, Z is 1A) then the parameter (010404 is D04, 011A80 is Z80). Written by Cmd 01."},
   {"itchan", "level", "Level of the channel."},
   {"itchan", "interp", "1: smooth interpolation between samples. 0: nearest sample."},
+  {"itchan", "offset", "Where a note starts in its sample, as the sampler's Off column: 0000 the start, FFFF the end. With the block count (Cmd FF) below FFFF it is an exact frame instead. The effect O wins on its own row."},
+  {"itchan", "blockCount", "Below 65535 the Off column holds the low four hex digits of a frame and this the blocks of 65536 frames before it (Cmd FF 0002 with Off 0300 is frame 2:0300). Cmd F0 puts Off back to a fraction."},
   {"tempo", "bpm", "Beats per minute. A pattern can change it as the song plays."},
   {"tempo", "swing", "Percent: 50 is straight, 75 the most."},
   {"tempo", "tpb", "Ticks per beat."},

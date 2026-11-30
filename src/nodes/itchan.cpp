@@ -23,7 +23,7 @@
 namespace wax {
 namespace {
 
-enum Param { kIns = 0, kVcol, kFx, kLevel, kInterp };
+enum Param { kIns = 0, kVcol, kFx, kLevel, kInterp, kOffset, kBlockCount };
 
 const int kSine[32] = {0, 24, 49, 74, 97, 120, 141, 161, 180, 197, 212, 224, 235, 244, 250, 253, 255, 253, 250, 244, 235, 224, 212, 197, 180, 161, 141, 120, 97, 74, 49, 24};
 constexpr int kMidiC0 = 12;            // a note's MIDI number for C-0
@@ -257,13 +257,15 @@ public:
     float* outR = outputs[1];
     const bool playing = clock_ && clock_->playing;
     const int id = clock_ ? clock_->tickId : 0;
+    colOff_ = std::isfinite(params[slots[kOffset]]) ? params[slots[kOffset]] : 0;   // the Off column and its block count, as the row wrote them
+    colBlock_ = std::isfinite(params[slots[kBlockCount]]) ? params[slots[kBlockCount]] : 65535;
     if (playing && id != lastTick_) { lastTick_ = id; tick(params, slots); }
     else if (!playing) {
       lastTick_ = id;
       if (pendingNote_ >= 0) {   // not playing: a note from the keyboard sounds at once, with the Ins column's instrument
         curIns_ = std::max(0, jsRoundInt(params[slots[kIns]]));
         cmd_ = par_ = 0; vcol_ = -1;
-        if (newNote(pendingNote_, curIns_, 0)) takeDefaults(host_, curIns_);
+        if (newNote(pendingNote_, curIns_, std::nullopt)) takeDefaults(host_, curIns_);
         host_.outPeriod = host_.period; host_.outVol = host_.vol; pendingNote_ = -1; pendingOff_ = false;
         idleSamples_ = 0; allTick();
       }
@@ -411,7 +413,14 @@ private:
   }
 
   // A note arrives on the channel: the duplicate check, the note action of the voice that was playing, and the new host voice.
-  bool newNote(int n, int insNo, double offset) {
+  // The Off column (as the sampler's): a fraction of the slot's sample, or, with a block count below FFFF, an exact frame (blocks of 65536
+  // frames, then Off's four hex digits).
+  double columnOffset(const Bank& S) const {
+    const double last = static_cast<double>(S.left->size()) - 1, off = std::max(0.0, std::min(1.0, colOff_)), block = std::floor(colBlock_);
+    return block < 65535 ? block * 65536 + jsRound(off * 65535) : off * last;
+  }
+
+  bool newNote(int n, int insNo, std::optional<double> offset) {
     int slot = -1, played = n;
     slotFor(insNo, n, slot, played);
     const Instrument* I = hasInstruments_ ? instrumentAt(insNo) : nullptr;
@@ -446,7 +455,7 @@ private:
     v.slot = slot; v.ins = insNo; v.note = played; v.active = true; v.uid = ++uidCounter_;
     v.vol = host_.vol; v.pan = host_.pan; v.cut = cut_; v.res = res_;
     v.period = v.outPeriod = v.target = clampPeriod(periodOf(played + tuneOf(slot), linear_));
-    v.pos = offset;
+    v.pos = offset ? *offset : columnOffset(*S);   // the effect O, else the Off column
     v.active = v.pos < static_cast<double>(S->left->size());
     host_ = v;
     return true;
@@ -481,7 +490,7 @@ private:
         if (row.insWritten) { takeDefaults(host_, curIns_); resetVoiceEnvelopes(host_); }
       } else {
         if (cmd_ == 15 && par_) memO_ = par_;
-        const double offset = cmd_ == 15 ? (memO_ + memHigh_ * 256) * 256 : 0;
+        const std::optional<double> offset = cmd_ == 15 ? std::optional<double>((memO_ + memHigh_ * 256) * 256) : std::nullopt;
         if (newNote(row.note, curIns_, offset)) {
           if (row.insWritten) takeDefaults(host_, curIns_);
           else if (hasInstruments_) {
@@ -869,6 +878,7 @@ private:
 
   double sampleRate_;
   const Clock* clock_;
+  double colOff_ = 0, colBlock_ = 65535;
   std::shared_ptr<PlayheadProbe> heads_;
   std::vector<PlayheadVoice> reported_;
   int uidCounter_ = 0, sinceReport_ = 0;
@@ -909,7 +919,9 @@ void registerItChan(NodeRegistry& registry) {
   type.outputs = {"out"};
   type.kinds = {{"out", PortKind::Stereo}};
   type.shared = true;
-  type.params = {{"ins", 0, 255, 0, true}, {"vcol", 0, 255, 0, true}, {"fx", 0, 0x1aff, 0, true}, {"level", 0, 1, 0.45}, {"interp", 0, 1, 1, true}};
+  type.params = {{"ins", 0, 255, 0, true}, {"vcol", 0, 255, 0, true}, {"fx", 0, 0x1aff, 0, true}, {"level", 0, 1, 0.45}, {"interp", 0, 1, 1, true},
+                 {"offset", 0, 1, 0},                     // the Off column: where a note starts, as a fraction of the sample (0000 start, FFFF end)
+                 {"blockCount", 0, 65535, 65535, true}};  // below 65535, Off holds the low four hex digits of a frame and this the blocks of 65536 frames before it
   type.create = [](const NodeContext& context) { return std::make_unique<ItChan>(context); };
   registry.add(std::move(type));
 }

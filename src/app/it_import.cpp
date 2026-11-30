@@ -95,7 +95,7 @@ std::string cellText(const ItCell& cell) {
   const std::string ins = cell.ins >= 1 ? hex(cell.ins - 1, 2) : "..";
   const std::string vol = cell.vol >= 0 ? hex(cell.vol, 2) : "..";
   const int word = cell.effect >= 1 && cell.effect <= 26 ? (cell.effect << 8) | cell.param : 0;
-  return note + " " + ins + " " + vol + " 01" + hex(word, 4);
+  return note + " " + ins + " " + vol + " .... 01" + hex(word, 4);   // (Off blank) and the Cmd cell on every row
 }
 
 bool isEmptyCell(const ItCell& c) { return c.note < 0 && !c.ins && c.vol < 0 && !c.effect; }
@@ -410,7 +410,7 @@ Json itToProjectFile(const ItModule& it, const std::string& name) {
         Json rows = Json::array();
         for (int r = run.start; r < run.start + run.count; r++) {
           rows.push_back(cellText(it.patterns[static_cast<std::size_t>(run.pattern)][static_cast<std::size_t>(r)][static_cast<std::size_t>(channelsUsed[lane])]));
-          for (int t = 1; t < run.ticks; t++) rows.push_back("... .. .. ......");
+          for (int t = 1; t < run.ticks; t++) rows.push_back("... .. .. .... ......");
         }
         const int index = static_cast<int>(target["patterns"].size());
         target["patterns"][puid] = {{"name", puid}, {"index", index}, {"rows", rows}};
