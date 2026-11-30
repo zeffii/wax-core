@@ -79,6 +79,7 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
   const ImGuiIO& io = ImGui::GetIO();
   if (io.KeyCtrl || io.KeyAlt) return;
   if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { editing = false; state.selecting = false; return; }
+  if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_V, false)) { settings().minimapOn = !settings().minimapOn; saveSettings(); status = settings().minimapOn ? "Pattern minimaps on." : "Pattern minimaps off."; }   // V: the pattern minimaps in the cells (as the web)
   if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_H, false)) { settings().seqNames = !settings().seqNames; saveSettings(); status = settings().seqNames ? "Pattern names shown." : "Pattern names hidden."; }
   {   // the sequence's cursor: a row is `cell` ticks, the lanes run across
     const int cell = sequenceRowTicks(song), rows = std::max(1, (song.length + cell - 1) / cell);
@@ -259,6 +260,11 @@ void songBlockKeys(SongEdit& state, SongKeysEnv& env) {
     }
     seq::Context context;
     context.length = kMaxSongTicks;
+    if (ImGui::IsKeyPressed(ImGuiKey_1, false)) {   // Ctrl+1: a note-off marker here, or away again (the same as O), as the web
+      Lane copy = all[static_cast<std::size_t>(laneAt)];
+      if (seq::toggleOff(copy, context, rowStart)) { doc.apply(std::make_unique<SetLaneSequence>(copy, "mark a note off")); edited = true; status = "Note-off marker flipped here."; }
+      else status = "Cannot mark a note off here.";
+    }
     const auto count = [](int n) { return std::to_string(n) + (n == 1 ? " pattern" : " patterns"); };
     const auto putCursor = [&](int lane, int tick) {   // the cursor moves; the lane tab follows
       const std::string id = all[static_cast<std::size_t>(lane)].id;

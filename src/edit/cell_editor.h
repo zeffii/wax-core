@@ -71,6 +71,7 @@ public:
   // Copy: the cells of the selection (or the cursor's cell) as text, rows on lines and cells split by tabs; also kept for paste.
   std::string copy();
   bool cut();                         // copy, then blank the cells
+  bool blankSelection();              // blank the selected cells (or the cursor's), the clipboard left alone
   bool paste();                       // the kept cells, with their top left at the cursor (rows where no pattern plays are skipped)
   bool paste(const std::string& text);   // text as copy() makes it
   bool hasClipboard() const { return !clipboard_.empty(); }

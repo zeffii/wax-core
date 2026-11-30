@@ -1,17 +1,57 @@
 #include "app/shortcut_sheet.h"
 
+#include <array>
+#include <cctype>
+#include <map>
+#include <string>
+
 #include "imgui.h"
 
 #include "app/theme.h"
 
 namespace wax::app {
 
+namespace {
+
+std::string lower(std::string text) {
+  for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return text;
+}
+
+// The words of the find box, in lower case.
+std::vector<std::string> wordsOf(const char* text) {
+  std::vector<std::string> words;
+  std::string word;
+  for (const char* c = text; ; c++) {
+    if (*c == 0 || std::isspace(static_cast<unsigned char>(*c))) { if (!word.empty()) words.push_back(lower(word)); word.clear(); if (*c == 0) break; }
+    else word += *c;
+  }
+  return words;
+}
+
+}  // namespace
+
 void drawShortcutSheet(const char* id, const std::vector<Shortcut>& entries, float width, float height) {
   const float scale = ImGui::GetStyle().FontScaleDpi;
+  static std::map<std::string, std::array<char, 96>> finds;   // the find box of each sheet, kept while the program runs
+  std::array<char, 96>& find = finds[id];
   ImGui::BeginChild(id, ImVec2(width, height), false, ImGuiWindowFlags_NoNav);
   ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kText), "Shortcuts");
+  // the find box: a shortcut stays when its keys and its text together hold every word typed (whole or part words), as in the web app
+  ImGui::SetNextItemWidth(-1);
+  ImGui::InputTextWithHint("##find", "find a shortcut", find.data(), find.size());
+  if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { find[0] = 0; ImGui::SetWindowFocus(nullptr); }
+  const std::vector<std::string> words = wordsOf(find.data());
   ImGui::Dummy(ImVec2(1, 3 * scale));
+  int shown = 0;
   for (const Shortcut& s : entries) {
+    if (!words.empty()) {
+      const std::string text = lower(std::string(s.keys) + " " + s.what);
+      bool keep = true;
+      for (const std::string& w : words) if (text.find(w) == std::string::npos) { keep = false; break; }
+      if (!keep) continue;
+    }
+    shown++;
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarm), "%s", s.keys);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kDimText));
     ImGui::PushTextWrapPos(0);
@@ -22,6 +62,7 @@ void drawShortcutSheet(const char* id, const std::vector<Shortcut>& entries, flo
     ImGui::PopStyleColor();
     ImGui::Dummy(ImVec2(1, 3 * scale));
   }
+  if (!words.empty() && shown == 0) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "No shortcut has all of those words.");
   ImGui::EndChild();
 }
 
@@ -31,7 +72,10 @@ const std::vector<Shortcut>& patternShortcuts() {
       {"Click", "click a cell to put the cursor there; click a row number to play from it"},
       {"Up / Down", "move a row"},
       {"Left / Right", "move a cell; past the last column it goes on into the next lane (All lanes view)"},
-      {"PgUp / PgDn", "a bar of rows up or down"},
+      {"PgUp / PgDn", "sixteen rows up or down"},
+      {"Home / End", "the first or last row (Shift: select to it)"},
+      {"Tab, Shift+Tab", "the next or previous lane (in solo-edit: see below)"},
+      {"Ctrl+Shift+Left, Ctrl+Shift+Right", "the previous or next lane"},
       {"Shift+arrows", "select cells; Esc drops the selection"},
       {"Ctrl+Delete, Ctrl+Insert", "the selection (or cell) goes and the rows below move up; the rows from it down move down (within one pattern)"},
       {"Ctrl+Alt+Up, Ctrl+Alt+Down", "rotate the selected rows by one; with nothing selected, add or remove a Note + Vol column (also on the Instrument screen)"},
@@ -49,14 +93,17 @@ const std::vector<Shortcut>& patternShortcuts() {
       {"Ctrl+B, Ctrl+E, Ctrl+L", "start the loop at this row, end it with this row; Ctrl+L switches it off and on"},
       {"Z-M, Q-P", "play notes (and type them while editing)"},
       {"[ ]", "octave down / up"},
-      {"Space", "on a parameter column: write the parameter's live value into the cell and move down (Shift+Space: every parameter column of the row)"},
-      {"=", "note off"},
+      {"Space", "on a parameter column: write the parameter's live value into the cell and move down"},
+      {"Ctrl+Space", "the live values of every parameter column of the row"},
+      {"1", "note off"},
+      {"\\", "note preview on or off"},
       {"`", "note cut"},
       {"0-9, A-F", "overwrite the character under the cursor (an empty cell fills with zeros)"},
-      {"Delete, Backspace", "clear the cell"},
-      {"Shift+Delete", "delete the row and pull the rows below up"},
-      {"Insert", "push the rows below down from the cursor"},
-      {"F5, F6, F7, F8, Space", "play from the start (or the loop); play from the cursor; play just this row once; stop; play or stop"},
+      {"Delete, Backspace", "clear the cell, or the selected cells; the cursor stays"},
+      {"Ctrl+Shift+Delete", "take the pattern under the cursor out of the arrangement (it stays in the list)"},
+      {"Alt+T", "tint the patterns by colour, or not"},
+      {"Ctrl + / Ctrl - / Ctrl+0", "the grid's text bigger, smaller, normal"},
+      {"F5, F6, F7, F8", "play from the start (or the loop); play from the cursor; play just this row once; stop"},
       {"F9", "follow the song: the grid scrolls with the playing row"},
       {"F1, F2, F3", "Song, Pattern and Instrument screens"},
       {"Ctrl+O, S, Shift+S", "open, save, save as"},
@@ -74,6 +121,9 @@ const std::vector<Shortcut>& songShortcuts() {
       {"PgUp / PgDn", "sixteen rows up or down"},
       {"Home / End", "the first or last row"},
       {"Space", "place the outlined pattern from the list here and move on to where it ends"},
+      {"0-9, A-F", "two hex digits: place the lane's pattern with that number here"},
+      {"V", "the pattern minimaps in the cells on or off"},
+      {"Ctrl+Shift+Left / Right", "move the lane (and its machine) one place left or right"},
       {"I", "insert a new empty pattern here, over any that plays (Enter makes one only on empty ground)"},
       {"N", "clone: this placement gets its own copy of the pattern; where none is, a new 16-row pattern"},
       {"S", "slice the pattern in two at the cursor"},
@@ -93,7 +143,7 @@ const std::vector<Shortcut>& songShortcuts() {
       {"W", "set a waypoint: remember the arrangement as it is"},
       {"Shift+W", "go back to the waypoint (one undo step)"},
       {"Insert", "push the patterns from here down sixteen ticks"},
-      {"M, O", "put a mute marker here (the lane is silent from the first until the next), or a note-off marker; again takes it away"},
+      {"M, O, Ctrl+1", "put a mute marker here (the lane is silent from the first until the next), or a note-off marker; again takes it away"},
       {"K, Shift+K", "step the pattern's colour forward or back"},
       {"Ctrl+Up / Down", "step through the pattern list"},
       {"H", "(while editing) show or hide the pattern names in the cells (the number stays; the status bar has the name)"},

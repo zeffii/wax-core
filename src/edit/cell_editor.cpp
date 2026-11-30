@@ -543,9 +543,13 @@ std::string CellEditor::copy() {
 }
 
 bool CellEditor::cut() {
+  copy();
+  return blankSelection();
+}
+
+bool CellEditor::blankSelection() {
   Selection s = selection();
   if (!s.active) { s.tick0 = s.tick1 = tick_; s.cell0 = s.cell1 = cell_; }
-  copy();
   std::vector<std::unique_ptr<Edit>> parts;
   for (int t = s.tick0; t <= s.tick1; t++) {
     const Place at = placeAt(t);

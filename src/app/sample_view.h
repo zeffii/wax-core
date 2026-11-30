@@ -49,7 +49,8 @@ struct SampleView {
   int pickFrom = -1, pickTo = -1;
   int rangeDrag = 0, rangeIndex = -1, rangeGrab = 0, rangeAnchor = 0, rangeA = 0, rangeB = 0;
   bool rangeMoved = false;
-  bool rangeKeys = false;              // the strip or the table was clicked last: Delete and Esc act on the picked range
+  bool rangeKeys = false;
+  bool waveKeys = false;               // the waveform was clicked last: Left/Right, Home and End move the playhead (as with the mouse over it)              // the strip or the table was clicked last: Delete and Esc act on the picked range
 
   int heldKey = -1;                    // the piano key playing the sample (ImGuiKey), -1 for none
 };

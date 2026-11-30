@@ -93,10 +93,6 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
     if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) player.ring().push({LiveCommand::Row, editor.tick(), 1});   // the row under the cursor, once, all lanes together
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) { player.ring().push({LiveCommand::Stop, 0, 1}); session->pausedAt = -1; }
     if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) follow = !follow;
-    if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && session->screen != Screen::Sample && session->screen != Screen::Song && !focusNow().gridCaret) {   // (on the Song screen Space places a pattern, editing or not, as the web; editing the Pattern screen it writes the live value)
-      if (playing) player.ring().push({LiveCommand::Stop, 0, 1});
-      else player.ring().push({LiveCommand::Play, 0, 1});
-    }
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
       if (ctrl && !io.KeyShift && !io.KeyAlt) {   // Ctrl+Enter in the sequence: the pattern under the cursor on its own (solo-edit); where none is: "No pattern here."
         if (session->screen == Screen::Song) {
@@ -146,6 +142,10 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
     }
     if (session->screen == Screen::Song || session->screen == Screen::Pattern) app::laneSoloKeys(songEnv);   // Alt+S solo, Alt+M silence the cursor lane
     if (io.KeyAlt && !ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_B, false)) session->showBrowser = !session->showBrowser;   // the browser
+    if (session->screen == Screen::Song && ctrl && io.KeyShift && !io.KeyAlt && !selectedLane.empty()) {   // Ctrl+Shift+Left/Right: the lane (and its machine) one place left or right, as the web
+      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) { doc.apply(std::make_unique<MoveLane>(selectedLane, -1)); edited = true; }
+      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { doc.apply(std::make_unique<MoveLane>(selectedLane, 1)); edited = true; }
+    }
     if (io.KeyShift && !ctrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_I, false)) session->wantTree = true;   // the machine tree
     if (ctrl && !io.KeyShift && !io.KeyAlt && (session->screen == Screen::Pattern || session->screen == Screen::Song)) {   // the song loop: start and end at the cursor row, switch
       const auto setPoint = [&](const char* which, int at) {
@@ -195,6 +195,50 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         editor.clearSelection();
         session->editStatus = "Cloned: this placement now has its own copy.";
       } else session->editStatus = "No pattern here.";
+    }
+    if (ctrl && io.KeyShift && !io.KeyAlt && session->screen == Screen::Pattern && focusNow().gridCaret && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {   // Ctrl+Shift+Delete: the pattern under the cursor leaves the arrangement (it stays in the list), as the web
+      const Lane* current = nullptr;
+      for (const Lane& l : doc.project().lanes) if (l.id == selectedLane) current = &l;
+      Lane copy = current ? *current : Lane{};
+      if (session->solo.on) session->editStatus = "Not in solo-edit: Esc first.";
+      else if (current && seq::removePlacement(copy, editor.tick())) {
+        doc.apply(std::make_unique<SetLaneSequence>(copy, "remove the pattern"));
+        edited = true;
+        session->editStatus = "Pattern removed from the arrangement. It stays in the list.";
+      } else session->editStatus = "No pattern here.";
+    }
+    if (session->screen == Screen::Pattern && io.KeyAlt && !ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_T, false)) {   // Alt+T: tint the patterns by colour, or not (as the web)
+      app::settings().tintPatterns = !app::settings().tintPatterns;
+      app::saveSettings();
+      session->editStatus = app::settings().tintPatterns ? "Pattern tint on." : "Pattern tint off.";
+    }
+    if (session->screen == Screen::Pattern && ctrl && !io.KeyAlt) {   // Ctrl + / - / 0: the grid's text size (as the web)
+      float& size = app::settings().patternText;
+      const float before = size;
+      if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) size = std::min(2.0f, size + 0.1f);
+      if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) size = std::max(0.6f, size - 0.1f);
+      if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) size = 1.0f;
+      if (size != before) { app::saveSettings(); session->editStatus = "Text size " + std::to_string(static_cast<int>(std::lround(size * 100))) + "%."; }
+    }
+    // the next or previous lane in the Pattern screen, the cursor on the same row (Tab, Shift+Tab, Ctrl+Shift+Left/Right, as the web)
+    const auto switchLane = [&](int d) {
+      std::vector<std::string> order;
+      for (const Lane& l : doc.project().lanes) if (l.id != kMaster) order.push_back(l.id);
+      const auto at = std::find(order.begin(), order.end(), editor.lane());
+      if (at == order.end() || order.empty()) return;
+      const std::ptrdiff_t next = std::clamp<std::ptrdiff_t>((at - order.begin()) + d, 0, static_cast<std::ptrdiff_t>(order.size()) - 1);
+      const std::string lane = order[static_cast<std::size_t>(next)];
+      if (lane == editor.lane()) return;
+      const int rowTick = editor.tick();
+      selectedLane = lane;
+      editor.setLane(lane, player.engine().laneColumns(lane));
+      editor.moveTo(rowTick, 0);
+      editor.move(0, 1), editor.move(0, -1);   // (the first cell that is not a spacer)
+      session->handoff.openLane(lane);
+    };
+    if (session->screen == Screen::Pattern && focusNow().gridCaret && ctrl && io.KeyShift && !io.KeyAlt) {
+      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) switchLane(-1);
+      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) switchLane(1);
     }
     bool gluedHere = false;   // (G was this command: it is not also the piano key)
     if (!ctrl && !io.KeyAlt && !io.KeyShift && session->screen == Screen::Pattern && focusNow().gridEditing && !session->solo.on && !editor.patternHere() && ImGui::IsKeyPressed(ImGuiKey_G, false)) {
@@ -254,6 +298,17 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
       };
     if (editing && ctrl) {   // the Ctrl keys of the pattern editor (the web's): by column, transposing, pulling rows up, pushing them down, rotating
       const int before = editor.tick() * 4096 + editor.cell();
+      if (!io.KeyAlt && !io.KeyShift && session->screen == Screen::Pattern && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {   // Ctrl+Space: the live values of every parameter column of the row (as the web)
+        std::string instrumentId;
+        for (const Lane& l : doc.project().lanes) if (l.id == editor.lane()) instrumentId = l.instrument;
+        const bool wrote = editor.writeLive([&](const Column& column) -> std::optional<double> {
+          const std::string address = instrumentId + "." + column.node + "." + column.param;
+          if (player.engine().registry().slotOf(address) < 0) return std::nullopt;
+          return player.engine().registry().get(address);
+        }, true);
+        edited |= wrote;
+        session->editStatus = wrote ? std::string() : "This lane has no parameter columns with a live value.";
+      }
       if (!io.KeyAlt && !io.KeyShift) {
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) step(0, -1);    // Ctrl+Left/Right: the first character of the next or previous column
         if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) step(0, 1);
@@ -290,22 +345,30 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         else if (session->solo.on) { session->solo.end(editor); session->editStatus = "Solo-edit ended."; }   // (the web: solo first, then back)
         else if (session->screen == Screen::Pattern) { session->screen = Screen::Song; session->handoff.scrollToCursor(); }
       }
+      if (!session->solo.on && ImGui::IsKeyPressed(ImGuiKey_Tab, false)) switchLane(io.KeyShift ? -1 : 1);   // Tab, Shift+Tab: the next or previous lane (as the web)
+      if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) { if (io.KeyShift) editor.selectTo(0, editor.cell()); else editor.moveTo(0, editor.cell()); }   // Home / End: the first or last row (Shift: select to it), as the web
+      if (ImGui::IsKeyPressed(ImGuiKey_End, false)) { if (io.KeyShift) editor.selectTo(song.length - 1, editor.cell()); else editor.moveTo(song.length - 1, editor.cell()); }
       if (session->solo.on && ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {   // Tab: the pattern on its own, or the whole song with the rest locked
         app::settings().soloHatch = !app::settings().soloHatch;
         app::saveSettings();
         session->handoff.scrollToCursor();
         session->editStatus = app::settings().soloHatch ? "Solo-edit: the song, with the rest locked." : "Solo-edit: the pattern on its own.";
       }
-      const int bar = std::max(1, song.ticksPerBeat) * std::max(1, song.beatsPerBar);
-      if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) editor.move(-bar, 0);
-      if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) editor.move(bar, 0);
-      if (ImGui::IsKeyPressed(ImGuiKey_Delete)) edited |= io.KeyShift ? editor.deleteRow() : editor.clearCell(true);
-      if (ImGui::IsKeyPressed(ImGuiKey_Backspace)) edited |= editor.clearCell(false);
-      if (ImGui::IsKeyPressed(ImGuiKey_Insert)) edited |= editor.insertRow();
+      if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) step(-16, 0);   // sixteen rows, as the web (Shift: select)
+      if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) step(16, 0);
+      if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace)) {   // clears the cell (or the selection); the cursor stays, as the web
+        if (editor.selection().active) edited |= editor.blankSelection();
+        else edited |= editor.clearCell(false);
+      }
+      if (ImGui::IsKeyPressed(ImGuiKey_Backslash, false)) {   // \: note preview on or off, as the web
+        app::settings().notePreview = !app::settings().notePreview;
+        app::saveSettings();
+        session->editStatus = app::settings().notePreview ? "Note preview on: typed notes sound." : "Note preview off.";
+      }
       if (session->screen == Screen::Pattern && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {   // the live value of a parameter column (Ctrl+Space: the whole row's) into the grid
         std::string instrumentId;
         for (const Lane& l : doc.project().lanes) if (l.id == editor.lane()) instrumentId = l.instrument;
-        const bool whole = io.KeyShift;
+        const bool whole = false;   // (Ctrl+Space, above: the whole row)
         const bool wrote = editor.writeLive([&](const Column& column) -> std::optional<double> {
           const std::string address = instrumentId + "." + column.node + "." + column.param;
           if (player.engine().registry().slotOf(address) < 0) return std::nullopt;
@@ -330,7 +393,7 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
           for (int d = 0; d < 6; d++)
             if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_A + d), false)) typed += static_cast<char>('A' + d);
           if (ImGui::IsKeyPressed(ImGuiKey_Minus, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract, false)) typed += '-';
-          if ((io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_3, false)) || ImGui::IsKeyPressed(ImGuiKey_Backslash, false)) typed += '#';   // (the # key of a UK keyboard, or Shift+3)
+          if (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_3, false)) typed += '#';   // (Shift+3; \\ is the note preview switch, as the web)
         }
         for (const char c : typed) edited |= editor.typeCharacter(c);
       }

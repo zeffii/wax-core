@@ -491,6 +491,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
   }
   if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && frames > 0) {
     v.rangeKeys = false;
+    v.waveKeys = true;
     const int f = xToFrame(mouse.x);
     v.dragMoved = false;
     v.dragAnchor = f;
@@ -586,7 +587,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
     const auto frameAt = [&](float x) { return std::clamp(xToFrame(x), 0, frames); };
     if (overStrip && v.rangeDrag == 0) { int i = -1; const int k = hitRange(at, i); ImGui::SetMouseCursor(k == 2 || k == 3 ? ImGuiMouseCursor_ResizeEW : k == 4 ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_Arrow); }
     if (ImGui::IsItemActivated() && frames > 2) {
-      v.rangeKeys = true;
+      v.rangeKeys = true; v.waveKeys = false;
       int i = -1;
       const int k = hitRange(at, i);
       v.rangeMoved = false; v.rangeIndex = i; v.rangeAnchor = frameAt(at.x);
@@ -684,11 +685,39 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
       if (commit(v, document, "Ranges", false, [&](EditableSample& e) { setRanges(e, next); })) { changed = true; v.pickFrom = v.pickTo = -1; }
     };
     if (removeAt >= 0) removeAt < static_cast<int>(savedRanges.size()) ? removeRange(removeAt) : void();
-    if (v.rangeKeys && !io.WantTextInput && pickedNow >= 0 && (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false))) removeRange(pickedNow);
+    if (v.rangeKeys && !hovered && !io.WantTextInput && pickedNow >= 0 && (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false))) removeRange(pickedNow);
     if (v.rangeKeys && !io.WantTextInput && v.pickTo > v.pickFrom && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) v.pickFrom = v.pickTo = -1;
   }
 
   // ---- the keys (the text boxes have the keyboard when one is active) ----
+  if (!io.WantTextInput && !v.sliceOpen && frames > 0) {   // the waveform's own keys, as the web: with the mouse over it, or after a click on it
+    const bool overWave = hovered || v.waveKeys;
+    if (overWave && !io.KeyCtrl && !io.KeyAlt) {   // Left/Right: the playhead a frame (Shift: a pixel of the view); Home/End: the ends
+      const int pixel = std::max(1, static_cast<int>(std::lround((span.to - span.from) / std::max(1.0f, size.x))));
+      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) v.head = std::max(0, v.head - (io.KeyShift ? pixel : 1));
+      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) v.head = std::min(frames - 1, v.head + (io.KeyShift ? pixel : 1));
+      if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) v.head = 0;
+      if (ImGui::IsKeyPressed(ImGuiKey_End, false)) v.head = frames - 1;
+    }
+    if (hovered && !io.KeyCtrl && !io.KeyAlt && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {   // Delete over the waveform: the selected part goes (as Shift+X)
+      if (v.selTo > v.selFrom) changed |= runTool(v, document, "cut", "Cut");
+      else v.status = "Nothing is selected: drag on the waveform to choose what to delete.";
+    }
+    if (hovered && (io.KeyAlt || io.KeyCtrl) && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Space, false)) {   // Alt/Ctrl+Space over the waveform: play from the slice marker left of the mouse
+      const int at = xToFrame(io.MousePos.x);
+      int from = -1, number = -1;
+      for (std::size_t i = 0; i < savedSlices.size(); i++) if (savedSlices[i] <= at && savedSlices[i] > from) { from = savedSlices[i]; number = static_cast<int>(i); }
+      audition(v, preview, kRootNote, std::max(0, from));
+      v.heldKey = ImGuiKey_Space;
+      char text[64];
+      if (from >= 0) std::snprintf(text, sizeof text, "Playing from slice %02X, frame %d.", number, from); else std::snprintf(text, sizeof text, "No slice marker to the left: playing from the start.");
+      v.status = text;
+    }
+    if (io.KeyShift && !io.KeyCtrl && !io.KeyAlt && !savedSlices.empty() && (ImGui::IsKeyPressed(ImGuiKey_Comma, false) || ImGui::IsKeyPressed(ImGuiKey_Period, false))) {   // < and >: the previous or next slice marker
+      const int n = static_cast<int>(savedSlices.size()), next = ImGui::IsKeyPressed(ImGuiKey_Period, false);
+      v.activeSlice = std::clamp((v.activeSlice < 0 ? (next ? -1 : n) : v.activeSlice) + (next ? 1 : -1), 0, n - 1);
+    }
+  }
   if (!io.WantTextInput && !v.sliceOpen) {
     if (io.KeyShift && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_E, false)) v.sliceOpen = true;
     const auto tool = [&](ImGuiKey toolKey, const char* name, const char* label) { if (io.KeyShift && !io.KeyCtrl && ImGui::IsKeyPressed(toolKey, false)) changed |= runTool(v, document, name, label); };

@@ -314,6 +314,22 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     }
     std::string toPlace = listed2.place;
     if (session->screen == Screen::Song && ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().WantTextInput) toPlace = session->patternList.picked;   // Space: the outlined pattern here
+    if (session->screen == Screen::Song && session->edit && !ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyAlt && !ImGui::GetIO().KeyShift && listed) {
+      // two hex digits: place the lane's pattern with that number here (as the web); Esc, Home and End drop a half-typed number
+      for (int d = 0; d < 16; d++) {
+        const ImGuiKey key = d < 10 ? static_cast<ImGuiKey>(ImGuiKey_0 + d) : static_cast<ImGuiKey>(ImGuiKey_A + d - 10);
+        if (!ImGui::IsKeyPressed(key, false)) continue;
+        session->seqTyped += "0123456789ABCDEF"[d];
+        if (session->seqTyped.size() == 2) {
+          const int number = std::stoi(session->seqTyped, nullptr, 16);
+          session->seqTyped.clear();
+          bool found = false;
+          for (const Pattern& pat : listed->patterns) if (pat.index == number) { toPlace = pat.id; found = true; }
+          if (!found) session->editStatus = "No pattern " + std::string(1, "0123456789ABCDEF"[number >> 4]) + "0123456789ABCDEF"[number & 15] + " in this lane.";
+        }
+      }
+      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Home, false) || ImGui::IsKeyPressed(ImGuiKey_End, false)) session->seqTyped.clear();
+    }
     if (!toPlace.empty()) {
       const int before = editor.tick();
       if (editor.placePatternHere(toPlace)) {

@@ -174,6 +174,7 @@ struct Session {
     void end(CellEditor& editor) { on = false; lo = hi = 0; lane.clear(); editor.clearSolo(); }
   } solo;
   bool edit = false;                     // Enter: the keyboard types into cells
+  std::string seqTyped;                 // the sequence: the first hex digit of a pattern number being typed
   bool backupsOpen = false;              // the Backups list is showing
   int backupRevision = 0;                // the revision of `doc` the last snapshot (or the opening) holds
   std::time_t backupAt = 0;              // when the last snapshot was made (or the song opened)
@@ -199,7 +200,7 @@ struct Session {
   std::string laneNameFor;               // the lane that text belongs to
   int silenceTicks = 128;                // the length of silence Insert puts in
   bool wantTree = false;                 // open the machine tree (Shift+I, or the Instrument screen's add button)
-  bool showKeys = false;                  // the shortcut sheet beside the Pattern grid
+  bool showKeys = std::getenv("WAX_SHOW_KEYS") != nullptr;   // the shortcut sheet beside the Pattern grid (WAX_SHOW_KEYS: shown from the start, for screenshots)
   std::future<std::string> exporting;     // a render to a WAV file in the background: its answer is the message to show
   std::vector<char> infoText = std::vector<char>(65536, 0);   // the Info screen's text while it is being edited (up to 64 KB)
   bool infoFocused = false;
