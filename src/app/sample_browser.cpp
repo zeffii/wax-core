@@ -144,21 +144,8 @@ SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& previe
   }
   const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(kDimText);
 
-  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);
-  ImGui::TextColored(dim, "%s", state.folder.string().c_str());
-  ImGui::PopFont();
-  if (state.folder.has_parent_path() && state.folder.parent_path() != state.folder && textButton("Up")) {
-    preview.stop();
-    state.folder = state.folder.parent_path();
-    list(state);
-  }
-
-  ImGui::SameLine(0, 10 * scale);
-  if (bookmarkButton("##markhere", bookmarkIndex(state.folder.string()) >= 0, "Bookmark this folder")) toggleBookmark(state.folder.string());
-
-  const float listHeight = std::max(60.0f * scale, ImGui::GetContentRegionAvail().y - 150 * scale);
-  ImGui::BeginChild("samplelist", ImVec2(0, listHeight), false, ImGuiWindowFlags_NoNav);
-  // the marked folders first: a folder icon, the name, and the bookmark at the right edge (which takes the mark off); then a line and the folders
+  // the marked folders first, above the folder on show and its Up: a folder icon, the name, and the bookmark at the right edge (which takes the
+  // mark off); then a line, and the folder with its Up right on top of its own list
   const std::vector<std::string> marks = settings().sampleBookmarks;
   if (!marks.empty()) {
     ImGui::TextColored(dim, "bookmarks");
@@ -186,8 +173,21 @@ SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& previe
       ImGui::PopID();
     }
     ImGui::Separator();
-    ImGui::TextColored(dim, "folders");
   }
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);
+  ImGui::TextColored(dim, "%s", state.folder.string().c_str());
+  ImGui::PopFont();
+  if (state.folder.has_parent_path() && state.folder.parent_path() != state.folder && textButton("Up")) {
+    preview.stop();
+    state.folder = state.folder.parent_path();
+    list(state);
+  }
+
+  ImGui::SameLine(0, 10 * scale);
+  if (bookmarkButton("##markhere", bookmarkIndex(state.folder.string()) >= 0, "Bookmark this folder")) toggleBookmark(state.folder.string());
+
+  const float listHeight = std::max(60.0f * scale, ImGui::GetContentRegionAvail().y - 150 * scale);
+  ImGui::BeginChild("samplelist", ImVec2(0, listHeight), false, ImGuiWindowFlags_NoNav);
   for (int i = 0; i < static_cast<int>(state.entries.size()); i++) {
     const SampleBrowserState::Entry& e = state.entries[static_cast<std::size_t>(i)];
     const std::string label = (e.folder ? "[" + e.name + "]" : e.name) + "##e" + std::to_string(i);
