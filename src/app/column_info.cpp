@@ -146,4 +146,33 @@ std::string describeColumn(const Project& project, const Lane& lane, const std::
   return out;
 }
 
+std::string columnNote(const Project& project, const Lane& lane, const Column& c) {
+  if (c.kind == ColumnKind::Note) return c.rel ? "80 is the root note, 81 a semitone above, 7F one below; 00 ends the note" : "a note; === ends it";
+  if (c.kind == ColumnKind::Vel) return "00 to FF, FF full volume; keeps its value until changed";
+  if (c.kind == ColumnKind::Trig) return "1 to F: how hard it hits";
+  if (c.kind == ColumnKind::Cmd) return "a command (two digits) and its value (four)";
+  if (c.kind != ColumnKind::Param) return std::string();
+  const Instrument* instrument = instrumentOf(project, c.target.empty() ? lane.instrument : c.target);
+  if (!instrument) return std::string();
+  std::string type;
+  const GraphNode* node = nullptr;
+  const ParamSpec* spec = specOf(*instrument, c.node, c.param, type, node);
+  return spec ? rangeText(type, *spec, c.min, c.max, c.log) : std::string();
+}
+
+std::string commandRange(const Project& project, const Lane& lane, const Column& cmdColumn, const CommandTarget& target) {
+  if (target.reset || target.setting) return std::string();
+  const Instrument* instrument = instrumentOf(project, cmdColumn.target.empty() ? lane.instrument : cmdColumn.target);
+  if (!instrument) return std::string();
+  const Command* command = nullptr;
+  for (const Command& k : instrument->commands) if (k.id == target.id) command = &k;
+  if (!command) return std::string();
+  std::string type;
+  const GraphNode* node = nullptr;
+  const ParamSpec* spec = specOf(*instrument, command->node, command->param, type, node);
+  if (!spec) return std::string();
+  if (target.fixed) return "sets " + displayValue(type, *spec, *target.fixed);
+  return rangeText(type, *spec, target.min, target.max, target.log);
+}
+
 }  // namespace wax::app

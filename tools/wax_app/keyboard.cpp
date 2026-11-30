@@ -142,6 +142,7 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
     }
     if (session->screen == Screen::Song || session->screen == Screen::Pattern) app::laneSoloKeys(songEnv);   // Alt+S solo, Alt+M silence the cursor lane
     if (io.KeyAlt && !ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_B, false)) session->showBrowser = !session->showBrowser;   // the browser
+    if (io.KeyAlt && ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_H, false)) session->machineHelp.open = !session->machineHelp.open;   // Ctrl+Alt+H: the machine help
     if (session->screen == Screen::Song && ctrl && io.KeyShift && !io.KeyAlt && !selectedLane.empty()) {   // Ctrl+Shift+Left/Right: the lane (and its machine) one place left or right, as the web
       if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) { doc.apply(std::make_unique<MoveLane>(selectedLane, -1)); edited = true; }
       if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { doc.apply(std::make_unique<MoveLane>(selectedLane, 1)); edited = true; }

@@ -95,6 +95,9 @@ public:
   int noteOffColumns() const { return noteOffColumns_; }   // how many columns the last typeNoteOffRow reached
   bool typeNoteCut();               // "^^^"
   bool typeHexDigit(int digit);     // 0..15
+  // The Cmd cell under the cursor gets command `id`, its value kept (0000 in an empty cell). False when the cursor is not on a Cmd cell or no
+  // pattern plays here. (The machine help's click.)
+  bool writeCommand(int id);
   // A parameter's live value written back as the cell that would give it (the inverse of how the sequencer reads a cell), then down a row.
   // `live` gives a column's current value (nullopt: none). The cursor's cell only, or (whole: Shift+Space) every parameter column of the row, as one undo step.
   bool writeLive(const std::function<std::optional<double>(const Column&)>& live, bool whole);

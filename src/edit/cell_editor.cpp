@@ -322,6 +322,17 @@ bool CellEditor::typeNoteCut() {
   return true;
 }
 
+bool CellEditor::writeCommand(int id) {
+  if (cell_ >= static_cast<int>(columns_.size()) || columns_[static_cast<std::size_t>(cell_)].kind != ColumnKind::Cmd) return false;
+  const Place at = place();
+  if (!at.pattern) return false;
+  const std::string old = cellsOf(at.pattern->rows[static_cast<std::size_t>(at.row)])[static_cast<std::size_t>(cell_)];
+  const std::string value = old.size() == 6 && old != tokenBlank(columns_[static_cast<std::size_t>(cell_)].token) ? old.substr(2) : "0000";
+  char hex[4];
+  std::snprintf(hex, sizeof hex, "%02X", id & 255);
+  return setCell(std::string(hex) + value, false);
+}
+
 bool CellEditor::typeHexDigit(int digit) {
   if (!onHexCell() || digit < 0 || digit > 15) return false;
   return typeCharacter("0123456789ABCDEF"[digit]);

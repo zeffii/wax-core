@@ -15,4 +15,10 @@ namespace wax::app {
 std::string describeColumn(const Project& project, const Lane& lane, const std::vector<Column>& columns,
                            const std::vector<std::vector<std::string>>& rows, int tick, int column);
 
+// What a column holds, in a few words (the machine help's column notes; the web's columnNote).
+std::string columnNote(const Project& project, const Lane& lane, const Column& column);
+
+// The range of the parameter a command writes, as the parameter is shown ("20 Hz to 20 kHz (log)"); empty when it writes none.
+std::string commandRange(const Project& project, const Lane& lane, const Column& cmdColumn, const CommandTarget& command);
+
 }  // namespace wax::app

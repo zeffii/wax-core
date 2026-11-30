@@ -154,7 +154,7 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
   ImGui::Separator();
   const int at = editor.cell();
   if (at >= 0 && at < static_cast<int>(columns.size()) && columns[static_cast<std::size_t>(at)].kind == ColumnKind::Cmd && app::menuRow("What does this command do?", "", width)) stub("Command help");
-  if (app::menuRow("Machine help", "Ctrl+Alt+H", width)) stub("Machine help");
+  if (app::menuRow("Machine help", "Ctrl+Alt+H", width)) { session->machineHelp.open = !session->machineHelp.open; ImGui::CloseCurrentPopup(); }
   ImGui::EndPopup();
   if (changed) {
     const std::vector<std::string> problems = syncLanes(doc, player.engine());
@@ -379,6 +379,17 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   }
   if (app::drawEnvelopeWindow(session->envelopes, doc, player.engine())) syncData(doc, player.engine());
   app::drawNodeHelp(session->nodeHelp);
+  {   // the machine help: the cursor's lane, its columns and commands; a click writes a command into the Cmd cell under the cursor
+    CellEditor& editor = *session->editor;
+    const Lane* helpLane = nullptr;
+    for (const Lane& l : doc.project().lanes) if (l.id == editor.lane()) helpLane = &l;
+    const std::vector<Column> helpColumns = helpLane ? player.engine().laneColumns(helpLane->id) : std::vector<Column>();
+    const int command = app::drawMachineHelp(session->machineHelp, doc.project(), helpLane, helpColumns, -1);
+    if (command >= 0) {
+      if (editor.writeCommand(command)) { char text[40]; std::snprintf(text, sizeof text, "Command %02X written.", command); session->editStatus = text; syncLanes(doc, player.engine()); }
+      else session->editStatus = "Move to the Cmd column first (in a pattern).";
+    }
+  }
   if (!session->panel.shapeNode.empty()) { app::showShape(session->shape, laneInstrument, session->panel.shapeNode); session->panel.shapeNode.clear(); }
   if (app::drawShapeWindow(session->shape, doc)) syncData(doc, player.engine());
   if (!session->panel.tableNode.empty()) { app::showWavetable(session->table, laneInstrument, session->panel.tableNode); session->panel.tableNode.clear(); }
@@ -612,6 +623,7 @@ bool parse(int argc, char** argv, Options& o) {
     else if (a == "--vector" && more) o.vectornode = argv[++i];
     else if (a == "--genexpr" && more) o.genexprnode = argv[++i];
     else if (a == "--itchan" && more) o.itnode = argv[++i];
+    else if (a == "--machine-help") o.machineHelp = true;
     else if (a == "--screen" && more) o.screen = argv[++i];
     else if (a == "--stats") o.stats = true;
     else if (a == "--theme" && more) o.theme = argv[++i];
@@ -741,6 +753,7 @@ int main(int argc, char** argv) {
       const std::size_t dot = options.dxnode.find('.');
       app::showDx(session->dx, options.dxnode.substr(0, dot), options.dxnode.substr(dot + 1));
     }
+    if (options.machineHelp && frame == 3 && session) session->machineHelp.open = true;
     if (!options.itnode.empty() && frame == 3 && session) {
       const std::size_t dot = options.itnode.find('.');
       app::showItChan(session->itchan, options.itnode.substr(0, dot), options.itnode.substr(dot + 1));
