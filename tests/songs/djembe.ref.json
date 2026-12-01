@@ -1,0 +1,18 @@
+{
+  "song": "djembe",
+  "version": "0.847.0",
+  "sampleRate": 44100,
+  "frames": 374912,
+  "seconds": 8.501,
+  "peak": 0.280081,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "8d73dce350116cc958a6d60ab62b56546f9df6fc0a97b877ca2bf03a50fd815b",
+  "nodeTypes": [
+    "bus-in",
+    "djembe",
+    "out",
+    "tempo",
+    "voices"
+  ]
+}

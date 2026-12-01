@@ -225,6 +225,21 @@ const NodeHelp kNodeHelp[] = {
 };
 
 const ParamHint kParamHints[] = {
+  {"djembe", "stroke", "How the head is hit. 0 is a bass (the palm in the middle: the goblet booms, the head hardly rings), 0.5 an open tone (flat fingers at the edge), 1 a slap (fingertips cracking at the edge). Points between mix the neighbours."},
+  {"djembe", "decay", "How long an open tone rings, in ms. The stroke scales it: a bass rings for 70% of this, a slap for under half."},
+  {"djembe", "skin", "How much faster the high modes die than the low ones: higher is a duller, wetter skin."},
+  {"djembe", "bend", "The skin tightens as it swings: a hard hit starts sharp and falls to its pitch as it dies away."},
+  {"djembe", "goblet", "The boom of the goblet body under the head: strongest on a bass stroke."},
+  {"djembe", "bodyhz", "The pitch of the goblet's boom, in Hz. A big drum is low."},
+  {"djembe", "rattle", "Metal jingles laced to the rim: they buzz while the head moves."},
+  {"djembe", "chaos", "The eccentric part: the head's main mode pulls on the pitch of all the others, so a loud hit growls and chirps."},
+  {"djembe", "crack", "The noise of the hand on the skin. It follows the stroke: slaps crack, bass hits barely do."},
+  {"djembe", "human", "Every hit a little different: its pitch, level and brightness."},
+  {"djembe", "draw", "How far the drawn pitch curve reaches, in semitones either way: the middle of the drawing is no change, the top this many up, the bottom this many down."},
+  {"djembe", "drawms", "How long the drawn pitch curve lasts from the hit, in ms. After it the last value holds."},
+  {"djembe", "tune", "Moves the pitch in semitones. The note is the pitch of the head's main tone."},
+  {"djembe", "vel", "How much the velocity changes level and brightness."},
+  {"djembe", "level", "Overall level."},
   {"bus-in", "level", "How loud the whole mix goes into the master effects."},
   {"padsynth", "bandwidth", "How far the first harmonic is smeared, in cents. Narrow is a clear tone, wide is a choir or a wash."},
   {"padsynth", "spread", "How much more the higher harmonics are smeared than the first: 0 the same, 1 in proportion to the harmonic number."},

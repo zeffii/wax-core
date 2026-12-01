@@ -188,6 +188,7 @@ add_library(waxcore
   src/nodes/cardinal.cpp
   src/nodes/membrane.cpp
   src/nodes/bongo.cpp
+  src/nodes/djembe.cpp
   src/nodes/drumsynth.cpp
   src/nodes/saturator.cpp
   src/nodes/waveshaper.cpp

@@ -80,6 +80,7 @@ void registerExciter(NodeRegistry& registry);
 void registerCardinal(NodeRegistry& registry);
 void registerMembrane(NodeRegistry& registry);
 void registerBongo(NodeRegistry& registry);
+void registerDjembe(NodeRegistry& registry);
 void registerDrumSynth(NodeRegistry& registry);
 void registerSaturator(NodeRegistry& registry);
 void registerWaveShaper(NodeRegistry& registry);

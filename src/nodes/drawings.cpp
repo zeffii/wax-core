@@ -13,6 +13,7 @@ const std::vector<DrawingInfo>& drawingsOf(const std::string& nodeType) {
       {"khufu", {{"amp", "volume", "atime", true}}},
       {"pulsar", {{"sweep", "sweep", "sweepms", false}}},
       {"piano2", {{"curve", "curve", "", false, true}, {"fade", "fade", "shapems", false, false}}},
+      {"djembe", {{"pitch", "pitch", "drawms", false, false}}},
       {"twin", {{"a", "envelope 1", "time1", true}, {"b", "envelope 2", "time2", true}}},
   };
   static const std::vector<DrawingInfo> none;
@@ -46,6 +47,9 @@ bezier::Spline defaultDrawing(const std::string& nodeType, const std::string& na
     }
     const double zero[2] = {0, 0};   // fade: full from the first sample
     return {makeAnchor(0, 1, nullptr, zero), makeAnchor(1, 1, zero, nullptr)};
+  } else if (nodeType == "djembe") {   // flat in the middle: no change to the pitch
+    const double zero[2] = {0, 0};
+    return {makeAnchor(0, 0.5, nullptr, zero), makeAnchor(1, 0.5, zero, nullptr)};
   } else if (nodeType == "compass") {
     if (name == "amp") {
       const double r0[2] = {0, 0}, l1[2] = {0, 0}, r1[2] = {0.1, 0}, l2[2] = {-0.5, 0};
@@ -61,10 +65,28 @@ bezier::Spline defaultDrawing(const std::string& nodeType, const std::string& na
   return bezier::shapeOf(bezier::Shape::Fall);
 }
 
+namespace {
+
+// The starting shapes of the djembe's pitch drawing, as webtracker's djembe.js PITCH_PRESETS
+std::vector<DrawingPreset> djembePresets() {
+  using bezier::makeAnchor;
+  const double dropR[2] = {0.08, -0.25}, dropL[2] = {-0.5, 0};
+  const double riseR[2] = {0.4, 0}, riseL[2] = {-0.3, 0};
+  const double w0[2] = {0.08, 0.15}, wl[2] = {-0.06, 0}, wr[2] = {0.06, 0}, wEnd[2] = {-0.08, 0};
+  return {{"flat", defaultDrawing("djembe", "pitch")},
+          {"drop", {makeAnchor(0, 0.8, nullptr, dropR), makeAnchor(1, 0.5, dropL, nullptr)}},
+          {"rise", {makeAnchor(0, 0.5, nullptr, riseR), makeAnchor(1, 0.62, riseL, nullptr)}},
+          {"wobble", {makeAnchor(0, 0.5, nullptr, w0), makeAnchor(0.25, 0.6, wl, wr), makeAnchor(0.5, 0.42, wl, wr),
+                      makeAnchor(0.75, 0.55, wl, wr), makeAnchor(1, 0.5, wEnd, nullptr)}}};
+}
+
+}  // namespace
+
 std::vector<DrawingPreset> presetsOf(const std::string& nodeType, const std::string& name) {
   using bezier::makeAnchor;
-  if (nodeType != "piano2") return {};
   const double zero[2] = {0, 0};
+  if (nodeType == "djembe") return djembePresets();
+  if (nodeType != "piano2") return {};
   if (name == "curve") {
     const double lineR[2] = {0.3, 0.3}, lineL[2] = {-0.3, -0.3};
     const double h1[2] = {0.03, 0.2}, hl[2] = {-0.02, -0.04}, hr[2] = {0.2, 0}, he[2] = {-0.2, 0};

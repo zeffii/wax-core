@@ -77,6 +77,7 @@ const NodeRegistry& builtinNodes() {
     registerCardinal(r);
     registerMembrane(r);
     registerBongo(r);
+    registerDjembe(r);
     registerDrumSynth(r);
     registerSaturator(r);
     registerWaveShaper(r);
