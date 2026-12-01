@@ -367,3 +367,5 @@ Gaps against the web's graph rail:
 - IT channel Off column (web build 847): `offset` (a 4-hex Off column after Vol, a fraction of the slot's sample) and `blockCount` (Cmd FF; below FFFF, Off is an exact frame: blocks of 65536 frames plus Off's four hex digits; F0 back to a fraction), as the sampler's. The effect O wins on its row. Older songs get the column (and FF, F0) on loading, on both sides (project.cpp upgradeItLayout, the web's file.js); the importers write the blank Off cell. Bit-exact (tests/songs/itchanoffset).
 
 - Djembe (web 848): ported bit-exact (tests/songs/djembe.wax). Pitch drawing in the envelope window with flat/drop/rise/wobble presets. Building blocks (goblet body, jingle rattle) not split out as separate nodes yet.
+
+- Multi-track IT3 (wanted eventually, parked 2026-12-01): a Tracks setting adds internal lanes to one IT channel, each its own note/Ins/Vol/Off and (proposed) its own Cmd, the cells grouped per track (`C-5 01 40 0000 010404 · D-5 ...`). Needs the pattern format to group cells per track; to be agreed before any code.
