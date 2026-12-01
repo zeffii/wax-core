@@ -1789,6 +1789,7 @@ const ParamHint kParamHints[] = {
   {"itchan", "vibWave", "Vibrato wave: 0 sine, 1 triangle, 2 square, 3 saw."},
   {"itchan", "vibPhase", "Every new note starts its vibrato at this phase, XXYY of a turn; FFFF lets it run free."},
   {"itchan", "vibSync", "Sets the vibrato phase of every sounding note now, XXYY of a turn (4000 is a quarter)."},
+  {"itchan", "range", "Plays one of the sample's ranges (drawn on the Samples screen): 0000 the first, by start then end. It wins over the Off column, the effect O wins over it. No loops; the end fades out in 2 ms. FFFF switches it off."},
   {"tempo", "bpm", "Beats per minute. A pattern can change it as the song plays."},
   {"tempo", "swing", "Percent: 50 is straight, 75 the most."},
   {"tempo", "tpb", "Ticks per beat."},

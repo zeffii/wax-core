@@ -1,0 +1,17 @@
+{
+  "song": "itchanranges",
+  "version": "0.849.0",
+  "sampleRate": 44100,
+  "frames": 642688,
+  "seconds": 14.573,
+  "peak": 1.639789,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "246a3d937276e8f28ec90c859b3d2a9026a7ccb1749c17b64cee9132aaf499f0",
+  "nodeTypes": [
+    "bus-in",
+    "itchan",
+    "out",
+    "tempo"
+  ]
+}

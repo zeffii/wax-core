@@ -26,8 +26,10 @@ namespace {
 enum Param {
   kIns = 0, kVcol, kFx, kLevel, kInterp, kOffset, kBlockCount,
   // the sampler's pitch commands (times in subticks)
-  kSubdivide, kPortDown, kPortUp, kPortFineDown, kPortFineUp, kPortTo, kVibSpeed, kVibDepth, kVibWave, kVibPhase, kVibSync
+  kSubdivide, kPortDown, kPortUp, kPortFineDown, kPortFineUp, kPortTo, kVibSpeed, kVibDepth, kVibWave, kVibPhase, kVibSync,
+  kRange   // one of the sample's ranges (the sampler's F1), 65535 off
 };
+constexpr double kRangeFade = 0.002;   // seconds: a range's end fades out over this, finishing at the end
 constexpr int kPortKinds = 4;   // kPortDown to kPortFineUp
 
 const int kSine[32] = {0, 24, 49, 74, 97, 120, 141, 161, 180, 197, 212, 224, 235, 244, 250, 253, 255, 253, 250, 244, 235, 224, 212, 197, 180, 161, 141, 120, 97, 74, 49, 24};
@@ -124,6 +126,8 @@ struct Bank {
   double ls = 0, le = 0, ss = 0, se = 0, xf = 0, sxf = 0;
   int strackMode = 0;        // the sustain loop follows the note's pitch (see trackedSustain)
   double strackAmount = 0;
+  // the sample's ranges in the slot's frames, in the bank's numbering; one that lies outside the stretch is empty (start >= end)
+  std::vector<std::pair<double, double>> ranges;
 };
 
 // One sounding voice: the host voice of the channel, or one that plays on in the background.
@@ -150,6 +154,7 @@ struct Voice {
   double bend = 1, portMul = 1, vibPh = 0;
   int portLeft = 0;
   bool fresh = false;
+  double rangeStart = 0, rangeEnd = -1;   // playing a range: where it starts and ends (frames of the slot); rangeEnd -1 when not
 };
 
 // What a row's first tick is told: the note, key off or cut that came with it, the instrument and the volume column byte.
@@ -229,6 +234,10 @@ public:
     S->pp = message->pingpong;
     S->spp = message->susPingpong;
     S->tune = 12 * js::log2(std::max(1.0, message->rate) / 8363);   // semitones from IT's C-5 (8363 Hz): the sample's own speed
+    for (const auto& [from, to] : message->ranges) {   // moved to the stretch's start and kept where they lie inside it
+      const double lo = std::max(0.0, from - a), hi = std::min(b - a, to - a);
+      S->ranges.push_back(hi - lo >= 2 ? std::make_pair(lo, hi) : std::make_pair(0.0, 0.0));
+    }
     const double size = static_cast<double>(S->left->size());
     struct Placed { bool ok = false; double start = 0, end = 0, xfade = 0; bool ping = false; };
     auto place = [&](const ProxyLoop* own, bool bankOn, double bankStart, double bankEnd, double bankXfade, bool bankPing) {
@@ -270,6 +279,7 @@ public:
     float* outR = outputs[1];
     const bool playing = clock_ && clock_->playing;
     const int id = clock_ ? clock_->tickId : 0;
+    colRange_ = std::isfinite(params[slots[kRange]]) ? params[slots[kRange]] : 65535;
     colOff_ = std::isfinite(params[slots[kOffset]]) ? params[slots[kOffset]] : 0;   // the Off column and its block count, as the row wrote them
     colBlock_ = std::isfinite(params[slots[kBlockCount]]) ? params[slots[kBlockCount]] : 65535;
     readPitchSettings(params, slots);
@@ -471,7 +481,14 @@ private:
     v.slot = slot; v.ins = insNo; v.note = played; v.active = true; v.uid = ++uidCounter_; v.fresh = true;
     v.vol = host_.vol; v.pan = host_.pan; v.cut = cut_; v.res = res_;
     v.period = v.outPeriod = v.target = clampPeriod(periodOf(played + tuneOf(slot), linear_));
-    v.pos = offset ? *offset : columnOffset(*S);   // the effect O, else the Off column
+    // the effect O, else a range the range command picked, else the Off column
+    const double rangeIndex = std::floor(colRange_);
+    const bool picked = !offset && rangeIndex >= 0 && rangeIndex < static_cast<double>(S->ranges.size()) &&
+                        S->ranges[static_cast<std::size_t>(rangeIndex)].second > S->ranges[static_cast<std::size_t>(rangeIndex)].first;
+    if (picked) {
+      const auto& range = S->ranges[static_cast<std::size_t>(rangeIndex)];
+      v.pos = v.rangeStart = range.first; v.rangeEnd = range.second;
+    } else v.pos = offset ? *offset : columnOffset(*S);
     v.active = v.pos < static_cast<double>(S->left->size());
     host_ = v;
     return true;
@@ -702,7 +719,7 @@ private:
         const int rate = memQ_ & 15;
         if (rate && ++retrigCount_ >= rate) {
           retrigCount_ = 0;
-          host_.pos = 0; host_.dir = 1;
+          host_.pos = host_.rangeEnd >= 0 ? host_.rangeStart : 0; host_.dir = 1;
           if (bankAt(host_.slot)) host_.active = true;
           host_.vol = clampVol(retriggerVolume(memQ_ >> 4, host_.vol));
         }
@@ -833,6 +850,7 @@ private:
     const double pitch = clampPeriod(v.outPeriod - v.pitchOff + (v.autoDelta ? (linear_ ? -v.autoDelta : v.autoDelta) : 0));
     const double inc = rateOf(pitch, linear_) / sampleRate_;
     double bend = v.bend, vibPh = v.vibPh;
+    const double fadeSamples = kRangeFade * sampleRate_;
     int portLeft = v.portLeft;
     const double portMul = v.portMul;
     double pan = v.pan + (I ? (v.note - I->ppc) * I->pps / 8 : 0);
@@ -842,7 +860,8 @@ private:
     const int outVol = isHost ? v.outVol : v.vol;
     const double goal = v.cutting || (isHost && !tremorOn_) ? 0
         : outVol / 64.0 * chanVol_ / 64 * S->globalVolume * (I ? I->gbv / 128 : 1.0) * v.envVol / 64 * v.fadeVol / kFadeFull * level;
-    const bool useSus = v.keyOn && S->sus, mainLoop = S->loop;
+    const bool ranged = v.rangeEnd >= 0;
+    const bool useSus = v.keyOn && S->sus && !ranged, mainLoop = S->loop && !ranged;
     const bool tracked = useSus && S->strackMode != 0;   // the sustain loop as this note's pitch makes it
     double trackedStart = 0, trackedEnd = 0, trackedXfade = 0;
     if (tracked) {
@@ -879,7 +898,7 @@ private:
         }
       } else if (looping) {
         if (p >= le) p = ls + std::fmod(p - ls, span);
-      } else if (p >= len) { v.active = false; break; }
+      } else if (p >= len || (ranged && p >= v.rangeEnd)) { v.active = false; break; }
       double sl = readLeft(p), sr = stereo ? readRight(p) : sl;
       if (xf > 0 && p >= le - xf) {   // inside the crossfade the loop's tail blends into the audio before its start
         const double t = (p - (le - xf)) / xf, wa = js::cos(t * kPi / 2), wb = js::sin(t * kPi / 2);
@@ -889,6 +908,10 @@ private:
       v.gain += (goal - v.gain) * 0.02;
       if (v.cutting && v.gain < kCutQuiet) { v.active = false; break; }
       double l = sl * v.gain * gl, r = sr * v.gain * gr;
+      if (ranged) {   // the range's end: a short fade that finishes on it
+        const double fade = std::min(1.0, (v.rangeEnd - p) / std::max(1e-9, inc * bend * fadeSamples));
+        l *= fade; r *= fade;
+      }
       if (filterOn) {
         const double fl = l * fg + y[0] * fb0 + y[1] * fb1; y[1] = y[0]; y[0] = fl; l = fl;
         const double fr = r * fg + y[2] * fb0 + y[3] * fb1; y[3] = y[2]; y[2] = fr; r = fr;
@@ -956,7 +979,7 @@ private:
 
   double sampleRate_;
   const Clock* clock_;
-  double colOff_ = 0, colBlock_ = 65535;
+  double colOff_ = 0, colBlock_ = 65535, colRange_ = 65535;
   // the pitch commands (read at the start of every block)
   int subdivide_ = 6, cmdVibWave_ = 0;
   double glideTime_ = 0, vibInc_ = 0, cmdVibDepth_ = 0, vibFree_ = 0, lastVibSync_ = kNaN;
@@ -1011,7 +1034,8 @@ void registerItChan(NodeRegistry& registry) {
                  {"vibDepth", 0, 65535.0 / 256, 0},       // semitones
                  {"vibWave", 0, 3, 0, true},
                  {"vibPhase", 0, 65535, 65535, true},     // every note starts its vibrato here (FFFF: free running)
-                 {"vibSync", 0, 65535, 0, true}};         // sets the vibrato phase now
+                 {"vibSync", 0, 65535, 0, true},          // sets the vibrato phase now
+                 {"range", 0, 65535, 65535, true}};       // one of the sample's ranges (F1); 65535 off
   type.create = [](const NodeContext& context) { return std::make_unique<ItChan>(context); };
   registry.add(std::move(type));
 }
