@@ -266,9 +266,8 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
           w.dragStepped = ImGui::IsItemActive(); changed = true;
         }
       }
-      ImGui::PushStyleColor(ImGuiCol_Text, dim);
-      ImGui::TextWrapped("drag a dark edge: play a stretch - drag a marker or a band: move a loop - drag across the wave: make a loop (Shift: sustain)");
-      ImGui::PopStyleColor();
+      ImGui::SameLine();
+      helpMark("Drag a dark edge: play a stretch.\nDrag a marker or a band: move a loop.\nDrag across the wave: make a loop (Shift: sustain).");
     } else if (!bankId.empty()) ImGui::TextColored(dim, "this sample cannot be read");
 
     // ---- the instrument side: the instrument, its note actions and its envelopes ----
@@ -393,10 +392,10 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { Json reset = *env; reset["rate"] = 1.0; patchIns({{kKinds[w.envKind], reset}}, "IT envelope rate"); }
       }
       // the envelope graph
-      const float graphH = 150 * scale, graphW = std::max(200.0f * scale, ImGui::GetContentRegionAvail().x);
+      const float graphH = 162 * scale, graphW = std::max(200.0f * scale, ImGui::GetContentRegionAvail().x);
       const ImVec2 eo = ImGui::GetCursorScreenPos();
       ImGui::InvisibleButton("##itenv", ImVec2(graphW, graphH));
-      const float pl = 6 * scale, top = 14 * scale, bottom = 18 * scale, ew = graphW - 2 * pl, tall = graphH - top - bottom;
+      const float pl = 6 * scale, top = 14 * scale, bottom = 30 * scale, ew = graphW - 2 * pl, tall = graphH - top - bottom;
       ImDrawList* dl = ImGui::GetWindowDrawList();
       dl->AddRectFilled(eo, ImVec2(eo.x + graphW, eo.y + graphH), withAlpha(kText, 13));
       int span = 64;
@@ -413,12 +412,24 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
       for (int s : kSteps) if (s * perTick >= 7 * scale) { minor = s; break; }
       for (int s : kSteps) if (s * perTick >= 46 * scale) { major = s; break; }
       for (int t = 0; t <= span; t += minor) dl->AddLine(ImVec2(std::round(X(t)), eo.y + top), ImVec2(std::round(X(t)), eo.y + graphH - bottom), withAlpha(kText, 18));
+      // under each labelled tick, the time it is at (the song's tempo and the envelope's rate): milliseconds while the picture is short
+      const Song& song = doc.project().song;
+      const double tickMs = 60000 / (song.bpm * song.ticksPerBeat), rate = env && env->contains("rate") ? std::max(0.05, (*env)["rate"].get<double>()) : 1.0;
+      const bool inMs = span / rate * tickMs < 2000;
+      const auto clockText = [&](double ms) {
+        char text[24];
+        if (inMs) std::snprintf(text, sizeof text, "%dms", static_cast<int>(std::round(ms)));
+        else std::snprintf(text, sizeof text, ms < 10000 ? "%.2fs" : "%.1fs", ms / 1000);
+        return std::string(text);
+      };
       for (int t = 0; t <= span; t += major) {
         dl->AddLine(ImVec2(std::round(X(t)), eo.y + top), ImVec2(std::round(X(t)), eo.y + graphH - bottom + 4 * scale), withAlpha(kText, 41));
-        if (X(t) < eo.x + graphW - 34 * scale) dl->AddText(ImVec2(X(t) + 2 * scale, eo.y + graphH - bottom + 4 * scale), withAlpha(kText, 150), std::to_string(t).c_str());
+        if (X(t) >= eo.x + graphW - 34 * scale) break;
+        dl->AddText(ImVec2(X(t) + 2 * scale, eo.y + graphH - bottom + 4 * scale), withAlpha(kText, 150), std::to_string(t).c_str());
+        dl->AddText(ImVec2(X(t) + 2 * scale, eo.y + graphH - bottom + 15 * scale), withAlpha(kText, 150), clockText(t / rate * tickMs).c_str());
       }
-      const ImVec2 ticksSize = ImGui::CalcTextSize("ticks");
-      dl->AddText(ImVec2(eo.x + graphW - pl - ticksSize.x, eo.y + 1 * scale), withAlpha(kText, 115), "ticks");
+      const ImVec2 ticksSize = ImGui::CalcTextSize("ticks / time");
+      dl->AddText(ImVec2(eo.x + graphW - pl - ticksSize.x, eo.y + 1 * scale), withAlpha(kText, 115), "ticks / time");
       dl->AddLine(ImVec2(eo.x + pl, Y(32)), ImVec2(eo.x + pl + ew, Y(32)), withAlpha(kText, 30));
       if (!env) {
         dl->AddText(ImVec2(eo.x + pl, eo.y + graphH / 2), withAlpha(kText, 165), "off: tick its box above to draw one");
