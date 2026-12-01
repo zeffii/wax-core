@@ -368,4 +368,4 @@ Gaps against the web's graph rail:
 
 - Djembe (web 848): ported bit-exact (tests/songs/djembe.wax). Pitch drawing in the envelope window with flat/drop/rise/wobble presets. Building blocks (goblet body, jingle rattle) not split out as separate nodes yet.
 
-- Multi-track IT3 (wanted eventually, parked 2026-12-01): a Tracks setting adds internal lanes to one IT channel, each its own note/Ins/Vol/Off and (proposed) its own Cmd, the cells grouped per track (`C-5 01 40 0000 010404 · D-5 ...`). Needs the pattern format to group cells per track; to be agreed before any code.
+- Multi-track IT3 (wanted eventually, parked 2026-12-01): a Tracks setting adds internal lanes to one IT channel, each its own note/Ins/Vol/Off and its own Cmd (agreed 2026-12-01), the cells grouped per track (`C-5 01 40 0000 010404 · D-5 ...`). Needs the pattern format to group cells per track; to be agreed before any code.
