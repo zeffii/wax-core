@@ -23,7 +23,12 @@
 namespace wax {
 namespace {
 
-enum Param { kIns = 0, kVcol, kFx, kLevel, kInterp, kOffset, kBlockCount };
+enum Param {
+  kIns = 0, kVcol, kFx, kLevel, kInterp, kOffset, kBlockCount,
+  // the sampler's pitch commands (times in subticks)
+  kSubdivide, kPortDown, kPortUp, kPortFineDown, kPortFineUp, kPortTo, kVibSpeed, kVibDepth, kVibWave, kVibPhase, kVibSync
+};
+constexpr int kPortKinds = 4;   // kPortDown to kPortFineUp
 
 const int kSine[32] = {0, 24, 49, 74, 97, 120, 141, 161, 180, 197, 212, 224, 235, 244, 250, 253, 255, 253, 250, 244, 235, 224, 212, 197, 180, 161, 141, 120, 97, 74, 49, 24};
 constexpr int kMidiC0 = 12;            // a note's MIDI number for C-0
@@ -38,6 +43,10 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 // Pitch is kept as a "period": linear (64 to a semitone, higher notes have smaller periods) or Amiga (the classic table, times four).
 double periodOf(double note, bool linear) { return linear ? 7680 - (note - 12) * 64 : 1712 * js::pow(2, (60 - note) / 12); }
 double rateOf(double period, bool linear) { return linear ? 8363 * js::pow(2, (4608 - period) / 768) : 8363 * 1712 / period; }
+// The pitch commands' vibrato wave, -1..1 over a turn (0..1): sine, triangle, square, saw (the sampler's)
+double vibShape(int w, double ph) {
+  return w == 1 ? 4 * std::abs(ph - 0.5) - 1 : w == 2 ? (ph < 0.5 ? 1 : -1) : w == 3 ? 2 * ph - 1 : js::sin(ph * 2 * kPi);
+}
 
 int waveOf(int kind, int pos) {   // -64..64 for a position 0..63 of the cycle: sine, ramp down, square (random is left to the caller)
   const int w = kind & 3, p = pos & 63;
@@ -137,6 +146,10 @@ struct Voice {
   double fg = 1, fb0 = 0, fb1 = 0;
   bool filterOn = false;
   double y[4] = {0, 0, 0, 0};
+  // the pitch commands: a pitch factor, its slide, the vibrato's phase, a note not yet seen by them
+  double bend = 1, portMul = 1, vibPh = 0;
+  int portLeft = 0;
+  bool fresh = false;
 };
 
 // What a row's first tick is told: the note, key off or cut that came with it, the instrument and the volume column byte.
@@ -259,6 +272,7 @@ public:
     const int id = clock_ ? clock_->tickId : 0;
     colOff_ = std::isfinite(params[slots[kOffset]]) ? params[slots[kOffset]] : 0;   // the Off column and its block count, as the row wrote them
     colBlock_ = std::isfinite(params[slots[kBlockCount]]) ? params[slots[kBlockCount]] : 65535;
+    readPitchSettings(params, slots);
     if (playing && id != lastTick_) { lastTick_ = id; tick(params, slots); }
     else if (!playing) {
       lastTick_ = id;
@@ -273,12 +287,14 @@ public:
       const double tickSamples = clock_ && clock_->tickSamples != 0 ? clock_->tickSamples : sampleRate_ / 50;
       while (idleSamples_ >= tickSamples) { idleSamples_ -= tickSamples; allTick(); }
     }
+    pitchCommands(params, slots);
     std::fill(outL, outL + n, 0.0f);
     std::fill(outR, outR + n, 0.0f);
     const double level = params[slots[kLevel]];
     const bool interpolate = params[slots[kInterp]] >= 0.5;
     mixVoice(host_, true, n, outL, outR, level, interpolate);
     for (Voice& b : back_) mixVoice(b, false, n, outL, outR, level, interpolate);
+    vibFree_ = std::fmod(vibFree_ + vibInc_ * n, 1.0);
     if (heads_ && heads_->watched()) {   // about every 23 ms: where each sounding voice is in its bank sample, and the level its envelope and fadeout give it
       sinceReport_ += n;
       if (sinceReport_ >= 1024) {
@@ -452,7 +468,7 @@ private:
       }
     }
     Voice v;
-    v.slot = slot; v.ins = insNo; v.note = played; v.active = true; v.uid = ++uidCounter_;
+    v.slot = slot; v.ins = insNo; v.note = played; v.active = true; v.uid = ++uidCounter_; v.fresh = true;
     v.vol = host_.vol; v.pan = host_.pan; v.cut = cut_; v.res = res_;
     v.period = v.outPeriod = v.target = clampPeriod(periodOf(played + tuneOf(slot), linear_));
     v.pos = offset ? *offset : columnOffset(*S);   // the effect O, else the Off column
@@ -483,11 +499,16 @@ private:
     if (row.cutNote) silence(host_);
     else if (row.off) keyOffVoice(host_);
     else if (row.note >= 0) {
+      int glideSlot = -1, glidePlayed = row.note;
+      slotFor(curIns_, row.note, glideSlot, glidePlayed);
       if (porta && host_.active) {
         int slot = -1, played = row.note;
         slotFor(curIns_, row.note, slot, played);
         host_.target = clampPeriod(periodOf(played + tuneOf(host_.slot), linear_));
         if (row.insWritten) { takeDefaults(host_, curIns_); resetVoiceEnvelopes(host_); }
+      } else if (glideTime_ > 0 && host_.active && !host_.cutting && host_.keyOn && glidePlayed != host_.note) {
+        glideTo(glidePlayed);
+        if (row.insWritten) takeDefaults(host_, curIns_);
       } else {
         if (cmd_ == 15 && par_) memO_ = par_;
         const std::optional<double> offset = cmd_ == 15 ? std::optional<double>((memO_ + memHigh_ * 256) * 256) : std::nullopt;
@@ -811,6 +832,9 @@ private:
     const Instrument* I = instrumentOf(v);
     const double pitch = clampPeriod(v.outPeriod - v.pitchOff + (v.autoDelta ? (linear_ ? -v.autoDelta : v.autoDelta) : 0));
     const double inc = rateOf(pitch, linear_) / sampleRate_;
+    double bend = v.bend, vibPh = v.vibPh;
+    int portLeft = v.portLeft;
+    const double portMul = v.portMul;
     double pan = v.pan + (I ? (v.note - I->ppc) * I->pps / 8 : 0);
     pan += panbrelloOut_ * (isHost ? 1 : 0);
     const int panned = clampPan(pan + (v.envPan - 32) * (32 - std::abs(pan - 32)) / 32);
@@ -871,14 +895,72 @@ private:
       }
       outL[i] = static_cast<float>(static_cast<double>(outL[i]) + l);
       outR[i] = static_cast<float>(static_cast<double>(outR[i]) + r);
-      p += inc * v.dir;
+      double step = inc * bend;
+      if (vibInc_ > 0) { step *= js::pow(2, cmdVibDepth_ * vibShape(cmdVibWave_, vibPh) / 12); vibPh += vibInc_; if (vibPh >= 1) vibPh -= 1; }
+      p += step * v.dir;
+      if (portLeft > 0) { bend *= portMul; portLeft--; }
     }
-    v.pos = p;
+    v.pos = p; v.bend = bend; v.portLeft = portLeft; v.vibPh = vibPh;
+  }
+
+  // The pitch commands. A pitch slide on voice v: kind 0 to 3 (down, up, fine down, fine up), value XXYY (XX semitones, or XX/256
+  // for the fine ones, over YY subticks)
+  double tickSamples() const { return clock_ ? clock_->tickSamples : 0; }
+  void startPort(Voice& v, int kind, int value) const {
+    const int a = (value >> 8) & 255, t = value & 255;
+    const double semis = kind == 0 ? -a : kind == 1 ? a : kind == 2 ? -a / 256.0 : a / 256.0;
+    v.portLeft = std::max(1, jsRoundInt(t / static_cast<double>(subdivide_) * tickSamples()));
+    v.portMul = js::pow(2, semis / 12 / v.portLeft);
+  }
+  // portTo: the host voice keeps sounding and bends from where it is to the new note's pitch over the glide time
+  void glideTo(int played) {
+    const double period = clampPeriod(periodOf(played + tuneOf(host_.slot), linear_));
+    const double ratio = rateOf(period, linear_) / rateOf(host_.period, linear_);
+    host_.bend /= ratio;
+    host_.period = host_.outPeriod = host_.target = period;
+    host_.note = played;
+    host_.portLeft = std::max(1, jsRoundInt(glideTime_ / subdivide_ * tickSamples()));
+    host_.portMul = js::pow(ratio, 1.0 / host_.portLeft);
+  }
+  // After the tick: a new note takes the slide that is set and its vibrato phase; a slide written while a note plays slides it
+  void pitchCommands(const float* params, const int* slots) {
+    int values[kPortKinds];
+    for (int k = 0; k < kPortKinds; k++) {
+      const double x = std::floor(static_cast<double>(params[slots[kPortDown + k]]));
+      values[k] = std::isfinite(x) ? static_cast<int>(x) : 0;
+    }
+    if (host_.fresh) {
+      host_.fresh = false;
+      for (int k = 0; k < kPortKinds; k++) if (values[k] > 0) { startPort(host_, k, values[k]); break; }
+      const double ph = std::floor(static_cast<double>(params[slots[kVibPhase]]));
+      host_.vibPh = std::isfinite(ph) && ph < 65535 ? ph / 65536 : vibFree_;
+    } else if (host_.active) {
+      for (int k = 0; k < kPortKinds; k++) if (values[k] != lastPort_[k] && values[k] > 0) startPort(host_, k, values[k]);
+    }
+    for (int k = 0; k < kPortKinds; k++) lastPort_[k] = values[k];
+  }
+  void readPitchSettings(const float* params, const int* slots) {
+    auto get = [&](int i, double def) { const double x = params[slots[i]]; return std::isfinite(x) ? x : def; };
+    subdivide_ = std::max(1, static_cast<int>(std::floor(get(kSubdivide, 6))));
+    glideTime_ = get(kPortTo, 0);
+    const double subSamples = tickSamples() / subdivide_, speed = get(kVibSpeed, 0);
+    vibInc_ = speed > 0 && subSamples > 0 ? 1 / (speed * subSamples) : 0;
+    cmdVibDepth_ = get(kVibDepth, 0);
+    cmdVibWave_ = static_cast<int>(std::floor(get(kVibWave, 0)));
+    const double sync = params[slots[kVibSync]];
+    if (std::isfinite(sync) && sync != lastVibSync_) {
+      if (std::isfinite(lastVibSync_)) { vibFree_ = sync / 65536; host_.vibPh = vibFree_; for (Voice& b : back_) b.vibPh = vibFree_; }
+      lastVibSync_ = sync;
+    }
   }
 
   double sampleRate_;
   const Clock* clock_;
   double colOff_ = 0, colBlock_ = 65535;
+  // the pitch commands (read at the start of every block)
+  int subdivide_ = 6, cmdVibWave_ = 0;
+  double glideTime_ = 0, vibInc_ = 0, cmdVibDepth_ = 0, vibFree_ = 0, lastVibSync_ = kNaN;
+  int lastPort_[kPortKinds] = {0, 0, 0, 0};
   std::shared_ptr<PlayheadProbe> heads_;
   std::vector<PlayheadVoice> reported_;
   int uidCounter_ = 0, sinceReport_ = 0;
@@ -921,7 +1003,15 @@ void registerItChan(NodeRegistry& registry) {
   type.shared = true;
   type.params = {{"ins", 0, 255, 0, true}, {"vcol", 0, 255, 0, true}, {"fx", 0, 0x1aff, 0, true}, {"level", 0, 1, 0.45}, {"interp", 0, 1, 1, true},
                  {"offset", 0, 1, 0},                     // the Off column: where a note starts, as a fraction of the sample (0000 start, FFFF end)
-                 {"blockCount", 0, 65535, 65535, true}};  // below 65535, Off holds the low four hex digits of a frame and this the blocks of 65536 frames before it
+                 {"blockCount", 0, 65535, 65535, true},   // below 65535, Off holds the low four hex digits of a frame and this the blocks of 65536 frames before it
+                 {"subdivide", 1, 255, 6, true},          // the sampler's pitch commands: subticks in a tick
+                 {"portDown", 0, 65535, 0, true},  {"portUp", 0, 65535, 0, true}, {"portFineDown", 0, 65535, 0, true}, {"portFineUp", 0, 65535, 0, true},
+                 {"portTo", 0, 65535.0 / 16, 0},          // glide time in subticks
+                 {"vibSpeed", 0, 65535.0 / 16, 0},        // vibrato period in subticks
+                 {"vibDepth", 0, 65535.0 / 256, 0},       // semitones
+                 {"vibWave", 0, 3, 0, true},
+                 {"vibPhase", 0, 65535, 65535, true},     // every note starts its vibrato here (FFFF: free running)
+                 {"vibSync", 0, 65535, 0, true}};         // sets the vibrato phase now
   type.create = [](const NodeContext& context) { return std::make_unique<ItChan>(context); };
   registry.add(std::move(type));
 }

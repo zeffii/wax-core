@@ -176,6 +176,20 @@ Lane blankLane(const std::string& laneId, const std::string& instrumentId) {
 // commands (FF, F0) where their ids are free. Port of the web's upgradeItLayout (src/project/file.js).
 void upgradeItLayout(Json& data) {
   if (!data.contains("instruments") || !data["instruments"].is_object()) return;
+  // IT channels saved before build 849 get the sampler's pitch commands where their id is free (the web's IT_PITCH_COMMANDS)
+  static const std::pair<int, const char*> kItPitchCommands[] = {{0x1E, "subdivide"}, {0x20, "portDown"}, {0x21, "portUp"}, {0x22, "portFineDown"},
+      {0x23, "portFineUp"}, {0x24, "portTo"}, {0x40, "vibSpeed"}, {0x41, "vibDepth"}, {0x42, "vibWave"}, {0x50, "vibSync"}, {0x51, "vibPhase"}};
+  for (auto& [pid, def] : data["instruments"].items()) {
+    if (!def.is_object() || !def.contains("graph") || !def.contains("commands") || !def["commands"].is_array()) continue;
+    std::string node;
+    for (const Json& n : def["graph"].value("nodes", Json::array())) if (n.value("type", std::string()) == "itchan") { node = n.value("id", std::string()); break; }
+    if (node.empty()) continue;
+    Json& commands = def["commands"];
+    for (const auto& [cid, param] : kItPitchCommands) {
+      const bool taken = std::any_of(commands.begin(), commands.end(), [cid = cid](const Json& c) { return c.value("id", -1) == cid; });
+      if (!taken) commands.push_back(Json{{"id", cid}, {"node", node}, {"param", param}});
+    }
+  }
   for (auto& [id, def] : data["instruments"].items()) {
     if (!def.is_object() || !def.contains("graph") || !def["exposed"].is_array()) continue;
     std::string node;

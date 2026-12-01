@@ -1,0 +1,17 @@
+{
+  "song": "itchanpitch",
+  "version": "0.848.0",
+  "sampleRate": 44100,
+  "frames": 642688,
+  "seconds": 14.573,
+  "peak": 1.914988,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "cc580173f35a5acf45a680e0544584261b0451c993fc9326d8948e8ab72d0480",
+  "nodeTypes": [
+    "bus-in",
+    "itchan",
+    "out",
+    "tempo"
+  ]
+}
