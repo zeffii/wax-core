@@ -378,7 +378,7 @@ void drawOverview(ImDrawList* draw, const Geometry& g, const Strip& strip, const
   if (state.playTick >= 0) draw->AddLine(ImVec2(strip.min.x, yOf(state.playTick)), ImVec2(strip.max.x, yOf(state.playTick)), kText);
   draw->PopClipRect();
   static bool dragging = false;
-  if (strip.over && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) dragging = true;
+  if (strip.over && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) dragging = true;
   if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) dragging = false;
   if (dragging) {   // the box centres on the pointer
     const float share = std::clamp((ImGui::GetIO().MousePos.y - strip.min.y - inner) / height, 0.0f, 1.0f);

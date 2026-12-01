@@ -26,6 +26,7 @@ Column paramColumn(int slot, const ParamRegistry& registry, int bits, bool log, 
   column.slot = slot;
   column.min = meta.min;
   column.max = meta.max;
+  column.dflt = registry.values()[slot];
   column.isInt = meta.isInt;
   column.denom = denomOf(column.token);
   column.log = log;

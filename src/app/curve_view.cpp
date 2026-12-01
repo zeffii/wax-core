@@ -42,6 +42,10 @@ double CurveView::valueOf(const LaneBox& box, float x) const {
   return std::clamp(static_cast<double>((x - box.left - pad) / std::max(1.0f, box.width - 2 * pad)), 0.0, 1.0);
 }
 
+// The pointer is over the sequence. The sheet under the curves is one big button that becomes the active item on the very click that
+// should grab an anchor, so the active item must not count against the hover.
+static bool sheetHovered() { return ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem); }
+
 void CurveView::frame(const Project& project, std::vector<LaneBox> boxes, float top, float rowHeight, int cell, int firstTick, int lastTick, float scale) {
   project_ = &project;
   boxes_ = std::move(boxes);
@@ -52,7 +56,7 @@ void CurveView::frame(const Project& project, std::vector<LaneBox> boxes, float 
   lastTick_ = lastTick;
   scale_ = scale;
   hover_ = Hit();
-  if (!drag_.active && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) hover_ = hitTest(ImGui::GetIO().MousePos);
+  if (!drag_.active && sheetHovered()) hover_ = hitTest(ImGui::GetIO().MousePos);
 }
 
 int CurveView::laneUnder(ImVec2 mouse) const {
@@ -151,7 +155,7 @@ CurveEditRequest CurveView::interact(const Targets& targets) {
   CurveEditRequest request;
   if (!project_) return request;
   const ImGuiIO& io = ImGui::GetIO();
-  const bool inside = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+  const bool inside = sheetHovered();
   const int length = project_->song.length;
   const int reach = std::max(1, static_cast<int>(6 * scale_ / rowHeight_ * cell_));   // 6 pixels, in ticks
 
@@ -299,9 +303,19 @@ CurveEditRequest CurveView::menu(const Targets& targets) {
       bool taken = false;
       for (const Json& c : curves) if (c.value("target", std::string()) == t.id) taken = true;
       if (!ImGui::MenuItem(t.label.c_str(), nullptr, false, !taken)) continue;
-      const CurveSnap snap = snapTick(lane, menu_.tick, true, cell_, reach, length);
-      LaneCurve made = newLaneCurve(t.id, snap.t, menu_.value);
-      made.pts[0].pin = snap.pin;
+      // as the web: over the pattern under the pointer, pinned to both its edges; else four rows from the row there
+      const int row = static_cast<int>(std::floor(menu_.tick / cell_)) * cell_;
+      const CurveSpan* span = nullptr;
+      const std::vector<CurveSpan> spans = curveSpans(lane);
+      for (const CurveSpan& s : spans) if (row >= s.start && row < s.start + s.length) span = &s;
+      const double v = t.id == "out.gain" ? 0.8 : 0.5;
+      const double t0 = span ? span->start : row, t1 = span ? span->start + span->length : std::min(length, row + 4 * cell_);
+      LaneCurve made = newLaneCurve(t.id, t0, v);
+      made.raw["rest"] = curveNormalise(t, t.dflt);
+      made.pts.push_back({t1, v, CurvePin::None});
+      made.kinds.push_back('c');
+      if (span) { made.pts[0].pin = CurvePin::Start; made.pts[1].pin = CurvePin::End; }
+      selected_ = {Hit::Anchor, menu_.lane, 1};
       request.any = true;
       request.lane = lane.id;
       request.curves = curves.is_array() ? curves : Json::array();

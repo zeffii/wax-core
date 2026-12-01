@@ -39,6 +39,7 @@ struct CurveTarget {
   bool log = false;
   double taper = 1;
   bool amp = false;
+  double dflt = 0;     // the parameter's own value: a new curve rests there outside its anchors
 };
 std::vector<CurveTarget> curveTargets(const std::vector<Column>& columns, const std::string& instrument, const ParamRegistry& registry);
 

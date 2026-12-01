@@ -59,6 +59,7 @@ struct Column {
   std::string node, param;      // Param: which node and parameter (what a lane curve calls it)
   double min = 0;
   double max = 1;
+  double dflt = 0;              // Param: what it is when the lane writes nothing (the instrument's own value)
   bool isInt = false;
   double denom = 255;           // Param: the largest number the cell can hold
   bool log = false;

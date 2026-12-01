@@ -84,13 +84,13 @@ std::vector<CurveTarget> curveTargets(const std::vector<Column>& columns, const 
   for (const Column& c : columns) {
     if (c.kind != ColumnKind::Param || c.slot < 0) continue;
     targets.push_back({c.node + "." + c.param, c.longName.empty() ? c.label : c.longName, c.slot, c.min, c.max, c.log || (c.min > 0 && c.max / c.min >= 50),
-                       (c.node == "out" && c.param == "gain") ? 2.0 : 1.0, false});
+                       (c.node == "out" && c.param == "gain") ? 2.0 : 1.0, false, c.dflt});
   }
   // Volume is the machine's channel stage (after its output node): a 0..1 level, 1 being the machine as it is set.
   const int amp = registry.slotOf(instrument + ".mix.amp");
   if (amp >= 0) {
     targets.erase(std::remove_if(targets.begin(), targets.end(), [](const CurveTarget& t) { return t.id == "out.gain"; }), targets.end());
-    targets.insert(targets.begin(), {"out.gain", "Volume", amp, 0, 1, false, 2.0, true});
+    targets.insert(targets.begin(), {"out.gain", "Volume", amp, 0, 1, false, 2.0, true, 1});
   }
   return targets;
 }
