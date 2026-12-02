@@ -13,6 +13,7 @@
 #include "app/gate_window.h"
 #include "app/vector_window.h"
 #include "app/shape_window.h"
+#include "app/slider_ticks.h"
 #include "app/node_help.h"
 #include "app/theme.h"
 #include "app/units.h"
@@ -36,7 +37,7 @@ const Instrument* findInstrument(const Project& project, const std::string& id) 
 
 ImVec4 colour(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
 
-bool isLog(const ParamSpec& spec) { return spec.min > 0 && spec.max / spec.min >= 100; }
+bool isLog(const ParamSpec& spec) { return spec.min > 0 && spec.max / spec.min >= 50; }
 
 double toPos(const ParamSpec& spec, double value) {
   if (spec.max <= spec.min) return 0;
@@ -130,8 +131,18 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     const Exposed* shownAs = nullptr;   // the pattern column this parameter is, if any
     for (const Exposed& e : instrument->exposed) if (e.node == picked->id && e.param == spec.name) shownAs = &e;
     const bool hasPort = std::find(picked->ports.begin(), picked->ports.end(), spec.name) != picked->ports.end();
-    dl->AddText(ImVec2(p.x + 2 * scale + gap + (hasPort ? 7 * scale : 0), p.y + 1.5f * scale), kDimText, name.c_str());
-    if (hasPort) dl->AddCircleFilled(ImVec2(p.x + 4 * scale + gap, p.y + rowH * 0.5f), 2.5f * scale, kAccent);   // a dot: it has a port
+    const Command* writtenBy = nullptr;   // the Cmd column command that writes it from a pattern, if any
+    for (const Command& c : instrument->commands) if (c.node == picked->id && c.param == spec.name) { writtenBy = &c; break; }
+    if (writtenBy) {   // as the web: a blue stripe and tint on the name
+      dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + nameW - 2 * scale, p.y + rowH - 1), withAlpha(kInfo, 41));
+      dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + 5 * scale, p.y + rowH - 1), kInfo);
+    }
+    // small dots before the name: red, it is a pattern column; accent, it has a port
+    float nameX = p.x + 2 * scale + gap + (writtenBy ? 3 * scale : 0);
+    if (shownAs) { dl->AddCircleFilled(ImVec2(nameX + 2 * scale, p.y + rowH * 0.5f), 2 * scale, kRec); nameX += 6 * scale; }
+    if (hasPort) { dl->AddCircleFilled(ImVec2(nameX + 2 * scale, p.y + rowH * 0.5f), 2.5f * scale, kAccent); nameX += 7 * scale; }
+    while (name.size() > 1 && nameX + ImGui::CalcTextSize(name.c_str()).x > p.x + nameW - 4 * scale) name.pop_back();   // the dots took room
+    dl->AddText(ImVec2(nameX, p.y + 1.5f * scale), kDimText, name.c_str());
 
     if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, ImVec2(p.x + nameW, p.y + rowH)) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {   // the web's "?" hint: on the name
       const std::string hint = paramHint(picked->type, spec.name);
@@ -150,10 +161,21 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     ImGui::SetCursorScreenPos(barMin);
     ImGui::InvisibleButton("bar", ImVec2(barMax.x - barMin.x, barMax.y - barMin.y));
     const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
+    // a time or rate slider: the song's ticks, as lines on the bar and the value in ticks (the web's ticks.js)
+    const TimeKind kind = spec.isInt ? TimeKind::None : timeKind(picked->type, spec.name);
+    const Song& song = doc.project().song;
+    const double tickMs = 60000 / (std::max(1.0, song.bpm) * std::max(1, song.ticksPerBeat));
+    const float barW = std::max(1.0f, barMax.x - barMin.x);
+    std::vector<TickMark> marks;
+    if (kind != TimeKind::None && settings().tickLines)
+      marks = tickMarks(kind, spec.min, spec.max, isLog(spec), [&](double v) { return toPos(spec, v); }, tickMs, song.ticksPerBeat, std::round(barW));
     double next = value;
     bool set = false;
     if (active) {
-      const float x = (ImGui::GetIO().MousePos.x - barMin.x) / std::max(1.0f, barMax.x - barMin.x);
+      double x = (ImGui::GetIO().MousePos.x - barMin.x) / barW;
+      if (settings().tickSnap && !marks.empty() && !ImGui::GetIO().KeyAlt) {   // a drag lands on a tick line when it is close; Alt drags freely
+        if (const auto mark = snapTo(marks, x, std::round(barW))) x = mark->pos;
+      }
       next = fromPos(spec, x);
       set = std::fabs(next - value) > 1e-12;
     } else if (keys && (keys->dir != 0 || keys->toStart || keys->toEnd)) {   // the keys on the chosen row (the wheel only scrolls: a parameter never changes under it)
@@ -182,8 +204,34 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     dl->AddRectFilled(barMin, barMax, textAlpha(hovered ? 14 : 8));
     const float x = barMin.x + static_cast<float>(toPos(spec, shown)) * (barMax.x - barMin.x);
     dl->AddRectFilled(barMin, ImVec2(x, barMax.y), accentAlpha(dim ? 20 : 48));
+    // the tick lines: faint, the beat stronger, the one the value sits on lit
+    const double at = toPos(spec, shown);
+    for (const TickMark& m : marks) {
+      const float lx = std::round(barMin.x + static_cast<float>(m.pos) * barW);
+      const bool near = std::fabs(m.pos - at) * barW < 3;
+      dl->AddRectFilled(ImVec2(lx - (near ? 0.5f * scale : 0), barMin.y), ImVec2(lx + (near ? 1.5f : 1.0f) * scale, barMax.y),
+                        withAlpha(kTickLine, dim ? 40 : near ? 255 : m.beat ? 179 : 89));
+    }
     dl->AddRectFilled(ImVec2(std::min(x, barMax.x - 2 * scale), barMin.y), ImVec2(std::min(x, barMax.x - 2 * scale) + 2 * scale, barMax.y), dim ? kDimText : kAccent);
     dl->AddText(ImVec2(barMin.x + 4 * scale, p.y + 1.5f * scale), dim ? kDimText : kText, displayValue(picked->type, spec, shown).c_str());
+    // at the bar's right end, as the web: the command's id (blue), the value in ticks and the pattern cell's hex (red); the ticks go on
+    // a narrow panel, the hex on a narrower one
+    {
+      struct Tail { std::string text; ImU32 colour; };
+      std::vector<Tail> tail;
+      if (writtenBy) { char id[8]; std::snprintf(id, sizeof id, "%02X", writtenBy->id & 0xFF); tail.push_back({id, kInfo}); }
+      if (kind != TimeKind::None && total >= 190 * scale) tail.push_back({tickText(toTicks(kind, shown, tickMs)), withAlpha(kRec, 217)});
+      if (shownAs && total >= 160 * scale) tail.push_back({cellHex(spec, shownAs->log, shown, shownAs->bits == 16 ? 4 : shownAs->bits == 4 ? 1 : 2), kRec});
+      const float space = ImGui::CalcTextSize("0").x * 0.8f;
+      float right = barMax.x - 4 * scale;
+      for (auto it = tail.rbegin(); it != tail.rend(); ++it) {
+        if (it->text.empty()) continue;
+        const float w = ImGui::CalcTextSize(it->text.c_str()).x;
+        dl->AddRectFilled(ImVec2(right - w - 2, barMin.y + 1), ImVec2(right + 2, barMax.y - 1), withAlpha(kBg, 215));   // readable over the lines
+        dl->AddText(ImVec2(right - w, p.y + 1.5f * scale), dim ? withAlpha(it->colour, 115) : it->colour, it->text.c_str());
+        right -= w + space;
+      }
+    }
     if (keys && keys->menu) ImGui::OpenPopup("rowmenu");   // Enter on the chosen row
     if (marked) dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + 2 * scale, p.y + rowH - 1), kAccent);   // the row the keys act on
     if (ImGui::BeginPopupContextItem("rowmenu")) {

@@ -46,6 +46,8 @@ struct Settings {
   bool graphSnap = true;       // a node moved lands on a dot (Ctrl while dragging moves freely)
   int wireStraight = 60;       // wires between nodes closer than this (pixels) lose their S-curve, easing in up to twice it; 0 keeps every wire curved
   bool pvHideCc = false;       // the parameter view leaves out the parameters a command writes from a pattern
+  bool tickLines = true;       // time and rate sliders: faint lines where song ticks fall (the web's tickLines)
+  bool tickSnap = true;        // and a drag lands on a line when it is close; Alt drags freely (the web's tickSnap)
   bool graphPullOut = false;   // the web's graphPullOut: dragging a node far out of its chain takes it out (Shift+drag always does)
   // the Sample screen (the web's sliceSensitivity, sliceMinGap, sliceReplace, sliceWhole, waveHide*, hexMode, sampleAskMB)
   int sliceSensitivity = 50, sliceMinGap = 30;
