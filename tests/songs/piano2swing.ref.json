@@ -1,0 +1,18 @@
+{
+  "song": "piano2swing",
+  "version": "0.850.0",
+  "sampleRate": 44100,
+  "frames": 441088,
+  "seconds": 10.002,
+  "peak": 0.607862,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "7195811a3b1d544a38491d4bbab443001198abc4595a3af42e10bdf13e41f1c7",
+  "nodeTypes": [
+    "bus-in",
+    "out",
+    "piano2",
+    "tempo",
+    "voices"
+  ]
+}

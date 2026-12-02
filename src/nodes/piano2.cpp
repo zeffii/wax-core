@@ -29,9 +29,12 @@
 namespace wax {
 namespace {
 
-enum Param { kDecay = 0, kHard, kPos, kBright, kInharm, kDetune, kBoard, kPhantom, kSympathy, kUna, kVariance, kThump, kKnock, kWidth, kPedal, kRelease, kTune, kVel, kLevel, kQuality, kSing, kShape, kShapeAt, kShapeDrive, kShapeBias, kShapeMs, kPosKey };
+enum Param { kDecay = 0, kHard, kPos, kBright, kInharm, kDetune, kBoard, kPhantom, kSympathy, kUna, kVariance, kThump, kKnock, kWidth, kPedal, kRelease, kTune, kVel, kLevel, kQuality, kSing, kShape, kShapeAt, kShapeDrive, kShapeBias, kShapeMs, kPosKey, kSwing };
 
-constexpr int kSize = 1 << 14, kMask = kSize - 1, kSections = 3, kMaxStr = 6;
+constexpr int kSize = 1 << 14, kMask = kSize - 1, kSections = 3, kMaxStr = 9;   // three struck strings, three sympathetic, three second directions
+// the second swing direction: how strongly it meets the bridge (sideways, where the bridge hardly moves), how far it is tuned from its
+// string (cents), and how much longer it rings
+constexpr double kSwingCoupling = 0.35, kSwingCents = 0.6, kSwingRing = 2.5;
 constexpr int kModes = 40, kModesEco = 16, kHammerSub = 6;
 // sing: the strings fed by their own bridge (see piano2.js)
 constexpr double kSingGain = 1.6, kSingQ = 40, kSingJumpFrom = 0.6, kSingJumpTo = 0.9, kSingCapSeconds = 0.1;
@@ -128,7 +131,7 @@ public:
   void note(const NoteEvent& event) override {
     if (event.type == NoteType::On) { note_ = event.note; velocity_ = event.vel; pending_ = true; active_ = true; keyUp_ = false; }
     else if (event.type == NoteType::Off || event.type == NoteType::AllOff) keyUp_ = true;
-    else if (event.type == NoteType::Cut) { active_ = false; keyUp_ = false; hamOn_ = false; ns_ = nt_ = 0; for (auto& b : buf_) std::fill(b.begin(), b.end(), 0.0); osIn_.fill(0); osUp_.fill(0); osMid_.fill(0); osDry_.fill(0); }
+    else if (event.type == NoteType::Cut) { active_ = false; keyUp_ = false; hamOn_ = false; ns_ = nt_ = nsym_ = 0; for (auto& b : buf_) std::fill(b.begin(), b.end(), 0.0); osIn_.fill(0); osUp_.fill(0); osMid_.fill(0); osDry_.fill(0); }
   }
 
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
@@ -144,11 +147,14 @@ public:
     const double symWeight = g(kSympathy) * 0.5;
     // the strings' loop gains: struck strings are open, or damped once the key is up; the others are held still without the pedal
     for (int s = 0; s < ns_; s++) loopNow_[s] = damped_ ? loopDamped_[s] : loopOpen_[s];
-    for (int s = ns_; s < nt_; s++) loopNow_[s] = pedalDown ? loopOpen_[s] : loopSym_[s];
+    for (int s = ns_; s < nsym_; s++) loopNow_[s] = pedalDown ? loopOpen_[s] : loopSym_[s];
+    for (int s = nsym_; s < nt_; s++) loopNow_[s] = damped_ ? loopDamped_[s] : loopOpen_[s];
     for (int s = 0; s < ns_; s++) zw_[s] = 1;
-    for (int s = ns_; s < nt_; s++) zw_[s] = symWeight;
+    for (int s = ns_; s < nsym_; s++) zw_[s] = symWeight;
+    for (int s = 0; s < nsym_; s++) feel_[s] = 1;
+    for (int s = nsym_; s < nt_; s++) { zw_[s] = kSwingCoupling; feel_[s] = kSwingCoupling; }
     double zTotal = 0;
-    for (int s = 0; s < nt_; s++) zTotal += zw_[s];
+    for (int s = 0; s < nt_; s++) zTotal += zw_[s] * feel_[s];
     double b0t = 0;
     for (int j = 0; j < modeCount_; j++) b0t += mc_[j] * mb0_[j];
     // shape: where the curve sits, how hard the wave meets it and how it leans (the curve's own units: 1 is its end)
@@ -185,7 +191,13 @@ public:
         const double mean = sum / kHammerSub;
         for (int s = 0; s < ns_; s++) {
           const double inject = mean * share_[s] / (2 * hamZ_);
-          buf_[s][static_cast<std::size_t>((w_ - tap_[s]) & kMask)] += inject; buf_[s][static_cast<std::size_t>((w_ - delay_[s] + tap_[s]) & kMask)] += inject;
+          const double down = inject * tiltV_;
+          buf_[s][static_cast<std::size_t>((w_ - tap_[s]) & kMask)] += down; buf_[s][static_cast<std::size_t>((w_ - delay_[s] + tap_[s]) & kMask)] += down;
+          const int s2 = nsym_ + s;   // the tilted part of the blow starts the second direction
+          if (s2 < nt_) {
+            const double side = inject * tiltH_;
+            buf_[s2][static_cast<std::size_t>((w_ - tap_[s2]) & kMask)] += side; buf_[s2][static_cast<std::size_t>((w_ - delay_[s2] + tap_[s2]) & kMask)] += side;
+          }
         }
         if (++hamAge_ > hamEnd_ || (hamAge_ > 8 && yh_ - ys_ < -2e-3)) hamOn_ = false;
       }
@@ -246,7 +258,7 @@ public:
         const double o = mb0_[j] * drive + mb2_[j] * mx2_[j] - ma1_[j] * my1_[j] - ma2_[j] * my2_[j];
         mx2_[j] = mx1_[j]; mx1_[j] = drive; my2_[j] = my1_[j]; my1_[j] = o;
       }
-      for (int s = 0; s < nt_; s++) buf_[s][static_cast<std::size_t>(w_ & kMask)] = arrive_[s] - v;
+      for (int s = 0; s < nt_; s++) buf_[s][static_cast<std::size_t>(w_ & kMask)] = arrive_[s] - feel_[s] * v;
       w_ = (w_ + 1) & kMask;
       // the key's thud and the damper's tick
       thumpLp_ += 0.35 * (rand() - thumpLp_);
@@ -345,7 +357,12 @@ private:
     if (!quality) {
       for (const double r : {2.0, 3.0, 0.5}) if (f0 * r < 0.4 * fs && f0 * r > 20) tuned[tunedCount++] = r;
     }
-    nt_ = ns_ + tunedCount;
+    nsym_ = ns_ + tunedCount;
+    const double swing = g(kSwing);
+    const int ns2 = swing > 0 ? ns_ : 0;
+    nt_ = nsym_ + ns2;
+    const double tilt = swing * swing * swing * kPi / 4;   // fine at the bottom of the slider: half way is about 6 degrees, the top 45
+    tiltV_ = js::cos(tilt); tiltH_ = js::sin(tilt);
     const double cUser = 0.62 + (0.03 - 0.62) * g(kBright);
     const double t60 = clampTo(g(kDecay) * js::pow(2, -(midi - 60) / 36), 0.3, 40);
     const double spread3[3] = {-1, 0, 1}, spread2[2] = {-1, 1}, spread1[1] = {0};
@@ -368,6 +385,12 @@ private:
       loopSym_[s] = std::min(0.99995, js::pow(10, -3 * (1 / fs2) / 0.8) / mag);   // held nearly still: 0.8 s to fall 60 dB
       loopDamped_[s] = loopSym_[s];
     }
+    for (int i = 0; i < ns2; i++) {   // the second directions: the struck strings' own tuning, a little sharp, ringing longer
+      const int s = nsym_ + i;
+      const double cents = spread[i] * detune * (1 + 0.5 * spreadOf[i]) + 0.6 * spreadOf[i] * detune + kSwingCents;
+      tuneString(s, f0 * js::pow(2, cents / 1200), midi, clampTo(t60 * kSwingRing, 0.3, 60) * (1 + 0.15 * spreadOf[i]), cUser, g(kInharm));
+      loopDamped_[s] = std::min(loopOpen_[s], js::pow(10, -3 * (1 / (f0 * js::pow(2, cents / 1200))) / (g(kRelease) * 0.001)));
+    }
     // the hammer: which way the blow is shared among the strings, where it strikes, how hard
     const double una = g(kUna);
     double total = 0, sq = 0;
@@ -377,6 +400,7 @@ private:
     hamTotal_ = total;
     const double pos = clampTo(g(kPos) * js::pow(2, -g(kPosKey) * (midi - 60) / 24) * (1 + 0.25 * variance * rand()), 0.03, 0.5);
     for (int s = 0; s < ns_; s++) tap_[s] = static_cast<int>(std::max(1.0, jsRound(pos * delay_[s] / 2)));
+    for (int s = nsym_; s < nt_; s++) tap_[s] = static_cast<int>(std::max(1.0, jsRound(pos * delay_[s] / 2)));
     const double vm = 1 - g(kVel) + g(kVel) * velocity_;
     hamMass_ = lookup(kHammerMass, midi);
     hamP_ = 2.5 + 0.8 * pf;
@@ -418,7 +442,12 @@ private:
   double share_[kMaxStr] = {};     // the hammer's share of the blow on each struck string
   double arrive_[kMaxStr] = {};    // the wave reaching the bridge from each string
   double loopNow_[kMaxStr] = {}, zw_[kMaxStr] = {};   // this block's loop gains, and each string's weight on the bridge
+  // how much of the bridge's motion each string feels: 1, but the second swing directions meet it sideways, where it hardly moves; they
+  // push it and feel it by the same ratio, so the junction stays passive
+  double feel_[kMaxStr] = {1, 1, 1, 1, 1, 1, 1, 1, 1};
   int ns_ = 0, nt_ = 0, w_ = 0;
+  int nsym_ = 0;                    // strings [ns_, nsym_) are the sympathetic ones, [nsym_, nt_) the struck strings' second directions
+  double tiltV_ = 1, tiltH_ = 0;    // how the blow is split between the two directions
   int note_ = 60;
   double velocity_ = 1;
   bool active_ = false, keyUp_ = false, damped_ = false, pending_ = false;
@@ -496,6 +525,7 @@ void registerPiano2(NodeRegistry& registry) {
     {"shapebias", -0.5, 0.5, 0},   // leans the curve to one side: even harmonics
     {"shapems", 100, 8000, 2000},  // the length of the fade drawing, from the start of each note
     {"poskey", 0, 1, 0},           // how the strike point follows the note: 0 the same everywhere, 1 halves for every two octaves up
+    {"swing", 0, 1, 0},            // the hammer's tilt (its cube times 45 degrees): how much starts the strings' second swing direction
   };
   type.create = [](const NodeContext& context) { return std::make_unique<Piano2>(context); };
   registry.add(std::move(type));

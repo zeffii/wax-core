@@ -1395,6 +1395,7 @@ const ParamHint kParamHints[] = {
   {"piano2", "shapedrive", "How hard the wave meets the curve. Low stays on its gentle start, high pushes it into the bend. The level is kept: drive changes how much it bends, not how loud it is. A quiet tail meets the curve more softly than the blow, so the bend fades as the note dies away."},
   {"piano2", "shapebias", "Leans the curve to one side: the wave meets it off centre, which adds the even harmonics (a warmer, more reedy colour) instead of only the odd ones."},
   {"piano2", "shapems", "The length of the fade drawing, in ms from the start of each note. The drawing says how much of the shape there is at each moment: draw it rising for a note that starts clean and grows grit, or falling for the opposite."},
+  {"piano2", "swing", "The hammer's tilt. A string swings two ways: across the soundboard (dies fast) and along it (rings on). Tilting the blow starts the second way too: a longer, wavering after sound. Fine at first: half way is about 6 degrees, the top 45. 0 is the piano as before."},
   {"addsynth", "harmonics", "How many partials are used (1 to 32)."},
   {"addsynth", "tilt", "Brightens (+) or darkens (-) the sound by adding dB per octave across the partials."},
   {"addsynth", "evenodd", "-1 silences the even partials (hollow, square-like); +1 silences the odd ones."},
