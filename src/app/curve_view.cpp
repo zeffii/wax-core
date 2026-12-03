@@ -56,7 +56,11 @@ void CurveView::frame(const Project& project, std::vector<LaneBox> boxes, float 
   lastTick_ = lastTick;
   scale_ = scale;
   hover_ = Hit();
-  if (!drag_.active && sheetHovered()) hover_ = hitTest(ImGui::GetIO().MousePos);
+  if (!drag_.active && sheetHovered()) {
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const bool inBox = segBox_.lane >= 0 && mouse.x >= segBox_.min.x && mouse.x < segBox_.max.x && mouse.y >= segBox_.min.y && mouse.y < segBox_.max.y;
+    hover_ = inBox ? Hit{Hit::Segment, segBox_.lane, segBox_.index} : hitTest(mouse);
+  }
 }
 
 int CurveView::laneUnder(ImVec2 mouse) const {
@@ -149,9 +153,47 @@ void CurveView::draw(ImDrawList* draw, const Lane& lane, bool selected) {
       continue;
     }
     const bool picked = selected_.kind == Hit::Segment && selected_.lane == li && selected_.index == static_cast<int>(i);
+    const bool hovered = hover_.kind == Hit::Segment && hover_.lane == li && hover_.index == static_cast<int>(i);
     const std::vector<ImVec2> line = samples(i);
-    if (picked) for (std::size_t k = 1; k < line.size(); k++) draw->AddLine(line[k - 1], line[k], withAlpha(kText, 71), 8 * scale_);
+    if (picked || hovered) for (std::size_t k = 1; k < line.size(); k++) draw->AddLine(line[k - 1], line[k], withAlpha(kText, picked ? 71 : 41), 8 * scale_);
     for (std::size_t k = 1; k < line.size(); k++) draw->AddLine(line[k - 1], line[k], ink, thin);
+  }
+  // the box beside the selected segment (else the hovered one): what it is, a curve, a straight line or a gap; a click goes to the next
+  const Hit boxed = selected_.kind == Hit::Segment && selected_.lane == li ? selected_ : hover_.kind == Hit::Segment && hover_.lane == li ? hover_ : Hit();
+  if (segBox_.lane == li) segBox_.lane = -1;
+  double midT = 0, midV = 0;
+  if (boxed.kind == Hit::Segment && segmentMiddle(curve, static_cast<std::size_t>(boxed.index), midT, midV) && midT >= ticks0 && midT <= ticks1) {
+    const float bx = std::min(xOf(box, midV) + 12 * scale_, box.left + box.width - 24 * scale_), by = yOf(midT) - 8 * scale_;
+    const ImVec2 b0(bx, by), b1(bx + 14 * scale_, by + 16 * scale_);
+    draw->AddRectFilled(b0, b1, kBg);
+    draw->AddRect(b0, b1, withAlpha(kText, 153));
+    const float ox = bx + 2 * scale_;
+    const char kind = curve.kindAt(static_cast<std::size_t>(boxed.index));
+    if (kind == 'c') draw->AddBezierCubic(ImVec2(ox + 3 * scale_, by + 2 * scale_), ImVec2(ox + 3 * scale_, by + 8 * scale_), ImVec2(ox + 11 * scale_, by + 6 * scale_), ImVec2(ox + 11 * scale_, by + 12 * scale_), kText, 1.6f * scale_);
+    else if (kind == 'l') draw->AddLine(ImVec2(ox + 3 * scale_, by + 2 * scale_), ImVec2(ox + 11 * scale_, by + 12 * scale_), kText, 1.6f * scale_);
+    else for (const float dy : {2.5f, 6.0f, 9.5f, 13.0f}) draw->AddCircleFilled(ImVec2(ox + 7 * scale_, by + dy * scale_), 0.9f * scale_, kText);
+    segBox_ = {li, boxed.index, b0, b1};
+  }
+  // dragging onto a pattern edge: a dashed guide across the lane, and a badge naming the edge
+  if (drag_.active && drag_.moved && drag_.lane == li && drag_.point < static_cast<int>(curve.pts.size())) {
+    const CurvePoint& p = curve.pts[static_cast<std::size_t>(drag_.point)];
+    if (p.pin != CurvePin::None) {
+      const float gy = yOf(p.t);
+      for (float gx = box.left; gx < box.left + box.width; gx += 8 * scale_)
+        draw->AddLine(ImVec2(gx, gy), ImVec2(std::min(gx + 5 * scale_, box.left + box.width), gy), kAccent, 1.2f * scale_);
+      for (const CurveSpan& span : curveSpans(lane)) {
+        if ((p.pin == CurvePin::Start ? span.start : span.start + span.length) != static_cast<int>(p.t)) continue;
+        const auto found = std::find_if(lane.patterns.begin(), lane.patterns.end(), [&](const Pattern& q) { return q.id == span.pattern; });
+        if (found == lane.patterns.end()) break;
+        char text[96];
+        std::snprintf(text, sizeof text, "%s of %02d %s \u00b7 %04d", p.pin == CurvePin::Start ? "start" : "end", found->index, found->name.c_str(), static_cast<int>(p.t));
+        const ImVec2 size = ImGui::CalcTextSize(text);
+        const ImVec2 t0(xOf(box, p.v) + 10 * scale_, gy - 9 * scale_);
+        draw->AddRectFilled(t0, ImVec2(t0.x + size.x + 10 * scale_, t0.y + 16 * scale_), kAccent);
+        draw->AddText(ImVec2(t0.x + 5 * scale_, t0.y + (16 * scale_ - size.y) * 0.5f), kHiFg, text);
+        break;
+      }
+    }
   }
   // the anchors, as the web: a diamond when pinned to a pattern edge, a square at an end or a straight line's corner, else a dot;
   // hollow in the background colour, filled with the selection colour when picked or under the pointer
@@ -228,6 +270,19 @@ CurveEditRequest CurveView::interact(const Targets& targets) {
     drag_.from = io.MousePos;
     selected_ = hover_;
     return request;
+  }
+  const bool onBox = segBox_.lane >= 0 && io.MousePos.x >= segBox_.min.x && io.MousePos.x < segBox_.max.x && io.MousePos.y >= segBox_.min.y && io.MousePos.y < segBox_.max.y;
+  if (inside && onBox && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {   // the segment's box: curve, then straight, then a gap, then a curve again
+    const LaneBox& box = boxes_[static_cast<std::size_t>(segBox_.lane)];
+    const int ci = shownIndex(*box.lane);
+    LaneCurve curve = readLaneCurve(curvesOf(*box.lane)[static_cast<std::size_t>(ci)]);
+    const std::size_t i = static_cast<std::size_t>(segBox_.index);
+    if (i + 1 < curve.pts.size()) {
+      if (curve.kinds.size() < curve.pts.size() - 1) curve.kinds.resize(curve.pts.size() - 1, 'c');
+      const char k = curve.kindAt(i);
+      curve.kinds[i] = k == 'c' ? 'l' : k == 'l' ? 'g' : 'c';
+      return replaced(segBox_.lane, ci, curve, "Curve segment");
+    }
   }
   if (inside && hover_.kind == Hit::Segment) {
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {   // a new anchor on the line
@@ -389,6 +444,89 @@ CurveEditRequest CurveView::menu(const Targets& targets) {
     ImGui::TextDisabled("This machine has nothing to draw a curve for");
   }
   return request;
+}
+
+// The web's curve keys (curveview.js key()): a selected segment takes C, L, G and Esc; a selected anchor E, Shift+E, C/L/G, B, [ ], Left/Right,
+// Delete and Esc.
+CurveView::KeyResult CurveView::keys(const Targets& targets) {
+  KeyResult out;
+  const ImGuiIO& io = ImGui::GetIO();
+  if (!project_ || selected_.kind == Hit::None || io.KeyCtrl || io.KeyAlt) return out;
+  if (selected_.lane < 0 || selected_.lane >= static_cast<int>(boxes_.size())) { selected_ = Hit(); return out; }
+  const LaneBox& box = boxes_[static_cast<std::size_t>(selected_.lane)];
+  const Lane& lane = *box.lane;
+  const Json* json = shownCurve(lane);
+  if (!json) { selected_ = Hit(); return out; }
+  const int ci = shownIndex(lane);
+  LaneCurve curve = readLaneCurve(*json);
+  const int last = static_cast<int>(curve.pts.size()) - 1;
+  const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, true); };
+  const char kind = pressed(ImGuiKey_C) ? 'c' : pressed(ImGuiKey_L) ? 'l' : pressed(ImGuiKey_G) ? 'g' : 0;
+  const auto setKind = [&](int i, char k) {
+    if (curve.kinds.size() < curve.pts.size() - 1) curve.kinds.resize(curve.pts.size() - 1, 'c');
+    curve.kinds[static_cast<std::size_t>(i)] = k;
+    out.edit = replaced(selected_.lane, ci, curve, "Curve segment");
+  };
+  const auto kindSay = [](char k, bool after) {
+    const std::string what = k == 'c' ? "a bezier." : k == 'l' ? "a straight line." : "a gap: the curve is not there.";
+    return std::string(after ? "The segment after this anchor is " : "That part of the curve is ") + what;
+  };
+  std::string targetLabel = curve.target();
+  for (const CurveTarget& t : targets(lane)) if (t.id == curve.target()) targetLabel = t.label;
+  const auto pick = [&](const LaneCurve& c, int i) {
+    selected_ = {Hit::Anchor, selected_.lane, i};
+    const CurvePoint& p = c.pts[static_cast<std::size_t>(i)];
+    char text[160];
+    std::snprintf(text, sizeof text, "%s anchor %d/%d: %d%% at tick %d%s", targetLabel.c_str(), i + 1, static_cast<int>(c.pts.size()), static_cast<int>(std::lround(p.v * 100)), static_cast<int>(p.t),
+                  p.pin == CurvePin::Start ? " (start of a pattern)" : p.pin == CurvePin::End ? " (end of a pattern)" : "");
+    out.say = text;
+  };
+
+  if (selected_.kind == Hit::Segment) {
+    if (selected_.index >= last) { selected_ = Hit(); return out; }
+    if (kind) { setKind(selected_.index, kind); out.used = true; out.say = kindSay(kind, false); }
+    else if (pressed(ImGuiKey_Escape)) { selected_ = Hit(); out.used = true; }
+    return out;
+  }
+  const int i = selected_.index;
+  if (i < 0 || i > last) { selected_ = Hit(); return out; }
+  const bool nudge = pressed(ImGuiKey_LeftArrow) || pressed(ImGuiKey_RightArrow);
+  if (!nudge) nudged_ = -1;
+  if (pressed(ImGuiKey_E)) {
+    out.used = true;
+    const int made = io.KeyShift ? skipCurve(lane, curve, i, project_->song.length) : extendCurve(lane, curve, i, project_->song.length);
+    if (made < 0) out.say = i != last ? "E works on the last anchor of the curve: ] gets there." : io.KeyShift ? "No pattern further on to start a new section on." : "No pattern end further on.";
+    else {
+      out.edit = replaced(selected_.lane, ci, curve, io.KeyShift ? "Skip a pattern" : "Extend curve");
+      pick(curve, made);
+      out.say = io.KeyShift ? "Skipped a pattern: a gap, then a new section over the next one." : "Extended to the end of the next pattern.";
+    }
+  } else if (kind && i < last) {
+    setKind(i, kind); out.used = true; out.say = kindSay(kind, true);
+  } else if (pressed(ImGuiKey_B)) {
+    out.used = true;
+    if (toggleGap(curve, i)) {
+      out.edit = replaced(selected_.lane, ci, curve, "Curve gap");
+      out.say = curve.kindAt(static_cast<std::size_t>(i)) == 'g' ? "A gap after this anchor: the curve is not there." : "Joined to the next anchor.";
+    } else out.say = "Nothing after this anchor to break.";
+  } else if (pressed(ImGuiKey_RightBracket)) { out.used = true; if (i < last) pick(curve, i + 1); }
+  else if (pressed(ImGuiKey_LeftBracket)) { out.used = true; if (i > 0) pick(curve, i - 1); }
+  else if (nudge) {
+    out.used = true;
+    const double d = (pressed(ImGuiKey_RightArrow) ? 1 : -1) * (io.KeyShift ? 0.1 : 0.02);
+    CurvePoint& p = curve.pts[static_cast<std::size_t>(i)];
+    p.v = std::clamp(p.v + d, 0.0, 1.0);
+    out.edit = replaced(selected_.lane, ci, curve, "Nudge anchor", nudged_ == i);
+    nudged_ = i;
+    pick(curve, i);
+  } else if (pressed(ImGuiKey_Delete) || pressed(ImGuiKey_Backspace)) {
+    out.used = true;
+    if (curve.pts.size() > 1 && removePoint(curve, i)) {
+      out.edit = replaced(selected_.lane, ci, curve, "Delete anchor");
+      selected_.index = std::min(i, static_cast<int>(curve.pts.size()) - 1);
+    }
+  } else if (pressed(ImGuiKey_Escape)) { selected_ = Hit(); out.used = true; }
+  return out;
 }
 
 }  // namespace wax::app

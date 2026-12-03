@@ -81,6 +81,17 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
   const bool menuOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);   // a menu has the keys while it is open
   if ((io.WantTextInput || menuOpen) && (session->screen == Screen::Song || session->screen == Screen::Pattern) && !io.InputQueueCharacters.empty() && !ctrl)
     session->editStatus = menuOpen ? "A menu has the keyboard: Esc closes it." : "A text box has the keyboard: click in the grid, or Esc, to type here.";   // (never a silent refusal)
+  if (!io.WantTextInput && !menuOpen && session->screen == Screen::Song) {   // a selected curve anchor or segment takes its keys first (as the web)
+    const app::CurveView::Targets targetsOf = [&](const Lane& lane) { return curveTargets(player.engine().laneColumns(lane.id), lane.instrument, player.engine().registry()); };
+    const app::CurveView::KeyResult curveKeys = session->curveView.keys(targetsOf);
+    if (curveKeys.edit.any) {
+      doc.apply(std::make_unique<SetCurves>(curveKeys.edit.lane, curveKeys.edit.curves, curveKeys.edit.label), curveKeys.edit.fold);
+      const std::vector<std::string> problems = syncLanes(doc, player.engine());
+      if (!problems.empty()) session->editStatus = problems.front();
+    }
+    if (!curveKeys.say.empty()) session->editStatus = curveKeys.say;
+    if (curveKeys.used) return false;   // (the curve edit is applied and synced already)
+  }
   if (!io.WantTextInput && !menuOpen) {
     if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket, false)) octave = std::max(0, octave - 1);
     if (ImGui::IsKeyPressed(ImGuiKey_RightBracket, false)) octave = std::min(9, octave + 1);

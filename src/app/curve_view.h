@@ -2,7 +2,9 @@
 // the value across. Mouse only, like the sequence:
 //   drag an anchor    moves it; it snaps to pattern edges (and pins there) and to rows; hold Alt to move it freely
 //   double-click the line   a new anchor there
-//   click the line    selects the segment; right-click gives its kind (curve, straight, gap)
+//   click the line    selects the segment: C curve, L straight, G gap, Esc lets go; its box (on hover too) cycles the kind when clicked
+//   a selected anchor E extends over the next pattern, Shift+E skips one and starts a new section, C/L/G the segment after it,
+//                     B breaks or joins it, [ and ] move between anchors, Left/Right its value (Shift: more), Delete removes it, Esc lets go
 //   right-click an anchor   delete, pin or unpin, the kind of the segment after it, extend over the next pattern, skip a pattern
 //   right-click the lane    add a curve for a parameter, show another curve, switch it off, delete it
 // The view changes nothing itself: each frame it may hand back one edit (a lane's curves list replaced), which the window applies.
@@ -46,6 +48,14 @@ public:
   void draw(ImDrawList* draw, const Lane& lane, bool selected);
   // Mouse work (inside the window that shows the sequence). The edit asked for, if any.
   CurveEditRequest interact(const Targets& targets);
+  // The keys for a selected anchor or segment (as the web's curve keys), before any other key handling: `used` when one was taken, and
+  // `say` a line for the status bar.
+  struct KeyResult {
+    CurveEditRequest edit;
+    bool used = false;
+    std::string say;
+  };
+  KeyResult keys(const Targets& targets);
 
 private:
   struct Hit {
@@ -76,6 +86,11 @@ private:
   std::string selectedLane_;   // the selected anchor or segment (drawn stronger)
   int selectedCurve_ = -1;
   Hit selected_;
+  int nudged_ = -1;          // the anchor the last Left/Right nudged (the next one folds into the same undo step)
+  struct SegmentBox {        // the box beside a hovered or selected segment that shows its kind; a click cycles it
+    int lane = -1, index = 0;
+    ImVec2 min, max;
+  } segBox_;
 
   int shownIndex(const Lane& lane) const;
   const Json* shownCurve(const Lane& lane) const;
