@@ -100,42 +100,83 @@ void CurveView::draw(ImDrawList* draw, const Lane& lane, bool selected) {
   const int li = static_cast<int>(at - boxes_.begin());
   const LaneBox& box = *at;
   const LaneCurve curve = readLaneCurve(*json);
+  if (curve.pts.empty()) return;
   const bool on = !(json->contains("on") && (*json)["on"].is_boolean() && !(*json)["on"].get<bool>());
-  const ImU32 ink = withAlpha(selected ? kAccent : kText, (selected ? 235 : 150) * (on ? 1 : 0) + (on ? 0 : 60));
-  const float thin = 1.2f * scale_;
+  // as the web: a hairline in the text colour (the accent on the lane being edited), a faint veil between it and the lane's 0
+  const ImU32 ink = selected ? withAlpha(kAccent, 235) : withAlpha(kText, 128);
+  const float thin = 1.4f * scale_;
   const int ticks0 = std::max(0, firstTick_), ticks1 = std::min(static_cast<int>(project_->song.length), lastTick_);
+  const auto pointAt = [&](std::size_t i, double tick) { return ImVec2(xOf(box, curveSegmentValue(curve.pts[i].t, curve.pts[i].v, curve.pts[i + 1].t, curve.pts[i + 1].v, curve.kindAt(i), tick)), yOf(tick)); };
+  const auto dotted = [&](ImVec2 p, ImVec2 q, ImU32 colour) {
+    const int dots = std::max(2, static_cast<int>(distance(p, q) / (5 * scale_)));
+    for (int d = 0; d < dots; d += 2) draw->AddLine(ImVec2(p.x + (q.x - p.x) * d / dots, p.y + (q.y - p.y) * d / dots), ImVec2(p.x + (q.x - p.x) * (d + 1) / dots, p.y + (q.y - p.y) * (d + 1) / dots), colour, 1.2f * scale_);
+  };
+  // the samples of segment i inside the view, at four a row
+  const auto samples = [&](std::size_t i) {
+    std::vector<ImVec2> out;
+    const double from = std::max<double>(curve.pts[i].t, ticks0), to = std::min<double>(curve.pts[i + 1].t, ticks1);
+    if (to <= from) return out;
+    const int steps = std::max(2, static_cast<int>((to - from) / cell_ * 4));
+    for (int k = 0; k <= steps; k++) out.push_back(pointAt(i, from + (to - from) * k / steps));
+    return out;
+  };
+
+  if (!on) {   // switched off: a dotted line only
+    for (std::size_t i = 0; i + 1 < curve.pts.size(); i++) {
+      const std::vector<ImVec2> line = samples(i);
+      for (std::size_t k = 1; k < line.size(); k++) dotted(line[k - 1], line[k], withAlpha(kText, 77));
+    }
+    return;
+  }
+  // the veil, one per section (a run of anchors without a gap): trapezoids down to the lane's 0, without edge smoothing so they meet cleanly
+  const ImDrawListFlags flags = draw->Flags;
+  draw->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+  const float zeroX = xOf(box, 0);
+  for (const auto& [a, b] : curveSections(curve)) {
+    for (int i = a; i < b; i++) {
+      if (curve.kindAt(static_cast<std::size_t>(i)) == 'g') continue;
+      const std::vector<ImVec2> line = samples(static_cast<std::size_t>(i));
+      for (std::size_t k = 1; k < line.size(); k++)
+        draw->AddQuadFilled(line[k - 1], line[k], ImVec2(zeroX, line[k].y), ImVec2(zeroX, line[k - 1].y), withAlpha(kText, 18));
+    }
+  }
+  draw->Flags = flags;
   for (std::size_t i = 0; i + 1 < curve.pts.size(); i++) {
     const CurvePoint &a = curve.pts[i], &b = curve.pts[i + 1];
     if (b.t < ticks0 || a.t > ticks1) continue;
-    const bool picked = selected_.kind == Hit::Segment && selected_.lane == li && selected_.index == static_cast<int>(i);
     if (curve.kindAt(i) == 'g') {   // a gap: the curve is not there; a faint dotted chord shows where it would go
-      const ImVec2 p = ImVec2(xOf(box, a.v), yOf(a.t)), q = ImVec2(xOf(box, b.v), yOf(b.t));
-      const int dots = std::max(2, static_cast<int>(distance(p, q) / (5 * scale_)));
-      for (int d = 0; d < dots; d += 2) draw->AddLine(ImVec2(p.x + (q.x - p.x) * d / dots, p.y + (q.y - p.y) * d / dots), ImVec2(p.x + (q.x - p.x) * (d + 1) / dots, p.y + (q.y - p.y) * (d + 1) / dots), withAlpha(kDimText, 120), thin);
+      dotted(ImVec2(xOf(box, a.v), yOf(a.t)), ImVec2(xOf(box, b.v), yOf(b.t)), withAlpha(kText, 90));
       continue;
     }
-    const double from = std::max<double>(a.t, ticks0), to = std::min<double>(b.t, ticks1);
-    if (to <= from) continue;
-    const int steps = std::max(2, static_cast<int>((to - from) / cell_ * 4));
-    ImVec2 before;
-    for (int s = 0; s <= steps; s++) {
-      const double tick = from + (to - from) * s / steps;
-      const double v = curveSegmentValue(a.t, a.v, b.t, b.v, curve.kindAt(i), tick);
-      const ImVec2 now(xOf(box, v), yOf(tick));
-      if (s > 0) draw->AddLine(before, now, ink, picked ? thin * 2 : thin);
-      before = now;
-    }
+    const bool picked = selected_.kind == Hit::Segment && selected_.lane == li && selected_.index == static_cast<int>(i);
+    const std::vector<ImVec2> line = samples(i);
+    if (picked) for (std::size_t k = 1; k < line.size(); k++) draw->AddLine(line[k - 1], line[k], withAlpha(kText, 71), 8 * scale_);
+    for (std::size_t k = 1; k < line.size(); k++) draw->AddLine(line[k - 1], line[k], ink, thin);
   }
+  // the anchors, as the web: a diamond when pinned to a pattern edge, a square at an end or a straight line's corner, else a dot;
+  // hollow in the background colour, filled with the selection colour when picked or under the pointer
   for (std::size_t i = 0; i < curve.pts.size(); i++) {
     const CurvePoint& p = curve.pts[i];
     if (p.t < ticks0 || p.t > ticks1) continue;
-    const ImVec2 at2(xOf(box, p.v), yOf(p.t));
+    const ImVec2 c(xOf(box, p.v), yOf(p.t));
     const bool hot = (hover_.kind == Hit::Anchor && hover_.lane == li && hover_.index == static_cast<int>(i)) || (drag_.active && drag_.lane == li && drag_.point == static_cast<int>(i));
     const bool picked = selected_.kind == Hit::Anchor && selected_.lane == li && selected_.index == static_cast<int>(i);
-    const float r = (hot || picked ? 4.0f : 2.8f) * scale_;
-    if (p.pin != CurvePin::None) draw->AddRectFilled(ImVec2(at2.x - r, at2.y - r), ImVec2(at2.x + r, at2.y + r), ink);   // pinned to a pattern edge: a square
-    else draw->AddCircleFilled(at2, r, ink);
-    if (hot || picked) draw->AddCircle(at2, r + 2 * scale_, kText, 0, 1.0f);
+    const bool corner = i == 0 || i + 1 == curve.pts.size() || (i > 0 && curve.kindAt(i - 1) == 'l') || (i + 1 < curve.pts.size() && curve.kindAt(i) == 'l');
+    const ImU32 fill = hot || picked ? kAccent : p.pin != CurvePin::None ? kText : kBg;
+    const ImU32 edge = hot || picked ? kAccent : p.pin != CurvePin::None ? kBg : withAlpha(kText, 204);
+    const float w = 1.3f * scale_;
+    if (p.pin != CurvePin::None) {
+      const float r = 5.5f * scale_;
+      draw->AddQuadFilled(ImVec2(c.x, c.y - r), ImVec2(c.x + r, c.y), ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y), fill);
+      draw->AddQuad(ImVec2(c.x, c.y - r), ImVec2(c.x + r, c.y), ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y), edge, w);
+    } else if (corner) {
+      const float r = 3.6f * scale_;
+      draw->AddRectFilled(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), fill);
+      draw->AddRect(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), edge, 0, 0, w);
+    } else {
+      draw->AddCircleFilled(c, 3.6f * scale_, fill);
+      draw->AddCircle(c, 3.6f * scale_, edge, 0, w);
+    }
   }
 }
 
