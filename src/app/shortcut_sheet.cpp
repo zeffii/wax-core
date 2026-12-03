@@ -152,6 +152,22 @@ const std::vector<Shortcut>& songShortcuts() {
       {"F9", "follow the song: the sequence scrolls with the playing row"},
       {"F1, F2, F3", "Song, Pattern and Instrument screens"},
       {"Ctrl+O, S, Shift+S", "open, save, save as"},
+      // the lane curves (automation): as the web sheet's Curves group; every line says "curve" so the find box gathers them
+      {"Right-click a lane", "curve: add one for a parameter (it spans the pattern under the pointer, pinned to its edges), show another of the lane's curves, switch it on or off, delete it"},
+      {"Drag an anchor", "curve: move it; it snaps to rows and to pattern edges (and pins there, a diamond); Alt drags freely"},
+      {"Double-click the line", "curve: a new anchor there"},
+      {"Click the line", "curve: select that segment; then C curve, L straight, G gap, Esc lets go"},
+      {"Click the segment box", "curve: the little box beside a hovered or selected segment cycles it: curve, straight, gap"},
+      {"Right-click an anchor", "curve: pin or unpin it, delete it, the kind of the segment after it, extend or skip"},
+      {"Click an anchor, then", "curve anchor keys below (they come before the other keys until Esc)"},
+      {"E", "curve anchor: on the last anchor, extend over the next pattern"},
+      {"Shift+E", "curve anchor: on the last anchor, skip a pattern (a gap) and start a new section over the next"},
+      {"C, L, G", "curve anchor: the segment after it is a curve, a straight line or a gap"},
+      {"B", "curve anchor: break the segment after it (a gap), or join it again"},
+      {"[ and ]", "curve anchor: the previous or next anchor"},
+      {"Left / Right", "curve anchor: its value down or up (Shift: bigger steps); a run of nudges is one undo"},
+      {"Delete", "curve anchor: remove it"},
+      {"Esc", "curve: let go of the selected anchor or segment"},
   };
   return list;
 }
