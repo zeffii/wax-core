@@ -58,6 +58,7 @@ struct Settings {
   // automatic backups (the web's backupOn, backupMinutes, backupKeep)
   bool backupOn = true;
   int backupMinutes = 3, backupKeep = 30;
+  std::string demosFolder;  // File > Demos: the folder of demo songs (empty: looked for next to the app and in a webtracker checkout)
   std::string chordTaste;   // the chord progression builder's learned taste (JSON text: weights and counts), one for every song
   std::vector<std::string> sampleBookmarks;   // folders the user marked in the sample browser, shown first there, in the order they were marked
   std::vector<std::string> recentFiles;   // the File menu's recent songs, newest first (at most kRecentMax)

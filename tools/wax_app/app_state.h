@@ -91,7 +91,7 @@ namespace wax::tool {
 using namespace wax;
 
 // File dialogs answer on another thread; the window picks the answer up between frames.
-enum class DialogKind { Open, Save, Export };
+enum class DialogKind { Open, Save, Export, DemosFolder };
 struct DialogAnswer {
   std::mutex mutex;
   std::string path;
@@ -99,7 +99,7 @@ struct DialogAnswer {
   bool ready = false;
 };
 inline DialogAnswer gAnswer;
-enum class DialogRequest { None, Open, SaveAs, Export, New, ClearArrangement, ClearPatterns };
+enum class DialogRequest { None, Open, SaveAs, Export, New, ClearArrangement, ClearPatterns, DemosFolder };
 inline float gFileX = 0;          // the screen x of the File word, as drawn last frame: the browser's tabs start at the same x
 inline float gIconCentre = 0;      // the screen y of the middle of the transport icons, as drawn last frame: the File word is centred on it
 inline constexpr float kFileGap = 18;   // the space either side of the File word, in web pixels: from the rail's line, and to the Play button
@@ -338,6 +338,9 @@ struct HeaderState {
 void SDLCALL dialogDone(void* userdata, const char* const* files, int count);
 void drawMeter(const char* id, float level, ImVec2 size);
 std::filesystem::path backupFolder();
+// The folder of demo songs for File > Demos: the one chosen in the menu, or else a "demos" folder next to the app or a webtracker
+// checkout's src/project/demos found from the app or the working folder upward. Empty when there is none.
+std::filesystem::path demosFolder();
 std::string themeFile();
 void saveTheme();
 void loadTheme();

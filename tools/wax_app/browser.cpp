@@ -389,7 +389,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
       if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) session->browserWidth = 260;
       // always visible, like the mixer's: a thin accent line the height of the panel, with a longer handle in the middle that thickens when hot
       const float lineX = std::floor(edge - 3 * scale) + 0.5f, mid = window.y + height * 0.5f, half = 28 * scale;
-      ImDrawList* draw = ImGui::GetForegroundDrawList();
+      ImDrawList* draw = ImGui::GetWindowDrawList();   // (the grip window's own: menus and floating windows stay above it)
       draw->AddLine(ImVec2(lineX, window.y), ImVec2(lineX, window.y + height), app::kAccent, 1.0f);
       draw->AddLine(ImVec2(lineX, mid - half), ImVec2(lineX, mid + half), app::kAccent, hot ? 6.0f : 4.0f);
     }

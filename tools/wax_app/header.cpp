@@ -29,7 +29,7 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave, float&
     ImGui::SameLine(0, 0); ImGui::SetCursorPosY(lineY);
     if (ImGui::BeginPopup("filemenu")) {
       // Rows in the normal text colour (a grey row would look unavailable), the shortcuts dim and right-aligned.
-      const float menuWidth = app::menuWidth({{"Open...", "Ctrl+O"}, {"New", ""}, {"New From Existing", ""}, {"Save", "Ctrl+S"}, {"Save as...", "Ctrl+Shift+S"}, {"Export WAV...", ""}, {"Backups...", ""}, {"Recent", ""}});
+      const float menuWidth = app::menuWidth({{"Open...", "Ctrl+O"}, {"New", ""}, {"New From Existing", ""}, {"Save", "Ctrl+S"}, {"Save as...", "Ctrl+Shift+S"}, {"Export WAV...", ""}, {"Backups...", ""}, {"Recent", ""}, {"Demos", ""}});
       if (app::menuRow("Open...", "Ctrl+O", menuWidth)) { gRequest = DialogRequest::Open; ImGui::CloseCurrentPopup(); }
       if (app::menuRow("New", "", menuWidth)) { gRequest = DialogRequest::New; ImGui::CloseCurrentPopup(); }
       if (ImGui::BeginMenu("New From Existing")) {   // keep the instruments and samples, clear part of the song (as the web app's)
@@ -55,6 +55,22 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave, float&
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", file.c_str());
           ImGui::PopID();
         }
+        ImGui::EndMenu();
+      }
+      if (ImGui::BeginMenu("Demos")) {   // the demo songs, by name; the folder can be chosen at the bottom
+        const std::filesystem::path folder = demosFolder();
+        std::vector<std::filesystem::path> songs;
+        std::error_code ignored;
+        if (!folder.empty())
+          for (const auto& entry : std::filesystem::directory_iterator(folder, ignored))
+            if (entry.is_regular_file(ignored) && entry.path().extension() == ".wax") songs.push_back(entry.path());
+        std::sort(songs.begin(), songs.end());
+        for (const std::filesystem::path& song : songs)
+          if (ImGui::MenuItem(song.stem().generic_string().c_str())) { gOpenRecent = song.generic_string(); ImGui::CloseCurrentPopup(); }
+        if (songs.empty()) ImGui::TextUnformatted(folder.empty() ? "No demos folder found." : "No songs in the demos folder.");
+        ImGui::Separator();
+        if (ImGui::MenuItem("Choose the folder...")) { gRequest = DialogRequest::DemosFolder; ImGui::CloseCurrentPopup(); }
+        if (ImGui::IsItemHovered() && !folder.empty()) ImGui::SetTooltip("%s", folder.generic_string().c_str());
         ImGui::EndMenu();
       }
       ImGui::EndPopup();

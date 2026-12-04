@@ -35,6 +35,26 @@ std::filesystem::path backupFolder() {
   return path;
 }
 
+std::filesystem::path demosFolder() {
+  namespace fs = std::filesystem;
+  std::error_code ignored;
+  const std::string chosen = app::settings().demosFolder;
+  if (!chosen.empty() && fs::is_directory(pathFromUtf8(chosen), ignored)) return pathFromUtf8(chosen);
+  std::vector<fs::path> starts;
+  if (const char* base = SDL_GetBasePath()) starts.push_back(pathFromUtf8(base));   // (SDL owns this string)
+  starts.push_back(fs::current_path(ignored));
+  for (const fs::path& start : starts) {
+    fs::path at = start;
+    for (int up = 0; up < 6 && !at.empty(); up++) {
+      for (const fs::path& candidate : {at / "demos", at / "webtracker" / "src" / "project" / "demos", at / "src" / "project" / "demos"})
+        if (fs::is_directory(candidate, ignored)) return candidate;
+      if (at == at.parent_path()) break;
+      at = at.parent_path();
+    }
+  }
+  return {};
+}
+
 // The chosen theme is kept between runs in the user's preferences folder.
 std::string themeFile() {
   char* dir = SDL_GetPrefPath("wax", "wax-app");
@@ -833,7 +853,13 @@ int main(int argc, char** argv) {
       static const SDL_DialogFileFilter openFilters[] = {{"Wax songs and tracker modules", "wax;xm;it"}, {"All files", "*"}};
       static const SDL_DialogFileFilter wavFilter[] = {{"WAV audio", "wav"}};
       static DialogKind saveKind = DialogKind::Save, exportKind = DialogKind::Export;
+      static DialogKind demosKind = DialogKind::DemosFolder;
       if (gRequest == DialogRequest::Open) SDL_ShowOpenFileDialog(dialogDone, nullptr, window, openFilters, 2, nullptr, false);
+      else if (gRequest == DialogRequest::DemosFolder) {
+        static std::string startIn;   // (kept alive while the dialog is open)
+        startIn = demosFolder().generic_string();
+        SDL_ShowOpenFolderDialog(dialogDone, &demosKind, window, startIn.empty() ? nullptr : startIn.c_str(), false);
+      }
       else if (session && gRequest == DialogRequest::Export) {
         std::string suggestion = session->path.empty() ? session->project.song.name + ".wav" : session->path;
         if (suggestion.size() > 4 && suggestion.substr(suggestion.size() - 4) == ".wax") suggestion = suggestion.substr(0, suggestion.size() - 4) + ".wav";
@@ -850,6 +876,11 @@ int main(int argc, char** argv) {
       }
       if (!chosen.empty()) {
         if (kind == DialogKind::Open) open(chosen);
+        else if (kind == DialogKind::DemosFolder) {
+          app::settings().demosFolder = chosen;
+          app::saveSettings();
+          if (session) session->editStatus = "Demos folder: " + chosen;
+        }
         else if (kind == DialogKind::Export && session) {
           if (chosen.size() < 4 || chosen.substr(chosen.size() - 4) != ".wav") chosen += ".wav";
           startExport(*session, chosen);
