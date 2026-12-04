@@ -192,10 +192,14 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
         }
       }
       if (!clearing && (pressed(ImGuiKey_Delete) || pressed(ImGuiKey_Backspace))) {
-        if (seq::placementAt(*current, tick)) change("remove the pattern", "Removed. The pattern stays in the list.", [&](Lane& l) { return seq::removePlacement(l, tick); });
+        if (io.KeyShift) change("pull up", "Pulled the patterns from here up 1 tick.", [&](Lane& l) { return seq::shiftPlacements(l, context, rowStart, -1) != 0; });   // Shift: by one tick (as the web)
+        else if (seq::placementAt(*current, tick)) change("remove the pattern", "Removed. The pattern stays in the list.", [&](Lane& l) { return seq::removePlacement(l, tick); });
         else change("pull up", "Pulled the patterns below up.", [&](Lane& l) { return seq::shiftPlacements(l, context, rowStart, -16) != 0; });   // an empty spot: close the gap, 16 ticks at most
       }
-      if (pressed(ImGuiKey_Insert)) change("push down", "Pushed the patterns from here down 16 ticks.", [&](Lane& l) { return seq::shiftPlacements(l, context, rowStart, 16) != 0; });
+      if (pressed(ImGuiKey_Insert)) {   // Shift: by one tick (as the web)
+        const int by = io.KeyShift ? 1 : 16;
+        change("push down", by == 1 ? "Pushed the patterns from here down 1 tick." : "Pushed the patterns from here down 16 ticks.", [&](Lane& l) { return seq::shiftPlacements(l, context, rowStart, by) != 0; });
+      }
       if (!io.KeyShift) {
         if (ImGui::IsKeyPressed(ImGuiKey_I, false)) change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, rowStart, 16, true); });
         if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {   // N: a pattern under the caret gets its own copy; where none is, a new empty one of 16 rows (as the web)
