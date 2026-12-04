@@ -48,6 +48,10 @@ int glueBlock(Document& doc, Engine& engine, const SequenceBlock& block, bool fi
 // The empty row of a lane's columns.
 std::string blankRowOf(const Engine& engine, const std::string& lane);
 
+// The last tick a lane reaches, and an edit applied so the song grows to hold what reaches past its end (one undo step).
+int reachOf(const Lane& lane);
+void applyReaching(Document& doc, std::unique_ptr<Edit> edit, int lastTick);
+
 void songCursorKeys(SongEdit& state, SongKeysEnv& env);   // movement, selection, the edits at the cursor, glue and waypoints
 void songBlockKeys(SongEdit& state, SongKeysEnv& env);    // Ctrl+C, X, V, D
 void laneSoloKeys(SongKeysEnv& env);                      // Alt+S and Alt+M, on the Song and Pattern screens

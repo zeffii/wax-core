@@ -371,3 +371,12 @@ Gaps against the web's graph rail:
 - Multi-track IT3 (wanted eventually, parked 2026-12-01): a Tracks setting adds internal lanes to one IT channel, each its own note/Ins/Vol/Off and its own Cmd (agreed 2026-12-01), the cells grouped per track (`C-5 01 40 0000 010404 · D-5 ...`). Needs the pattern format to group cells per track; to be agreed before any code.
 
 - Param view markers (2026-12-02): native now draws the web's song-tick lines on time/rate sliders (beat stronger, the one under the value lit, drag snaps, Alt frees; settings tickLines/tickSnap), the value in ticks, the Cmd id (blue stripe on the name), the exposed dot and the pattern hex. Log sliders now start at max/min >= 50 as on the web (was 100).
+
+## Chord progression builder (native only, Ctrl+Alt+P)
+
+src/app/chord_fitness.{h,cpp} (logic, tested) and src/app/chord_builder.{h,cpp} (window). Slots on a strip of bars; a slot is set
+(typed chord), or open with optional notes it should hold. Suggestions are every root x 17 chord kinds, scored as a weighted sum of
+18 features (root motion, shared notes, smooth voices, key fit, hint fit, lead into the next chord, chord kind, repeat). Keep / no
+nudges the weights (perceptron step against the mean of what was shown); the taste is one per user, in settings `chordTaste`.
+Write to lane: one pattern per chord, cut where chords start, reused when identical; one undo step.
+Later: a web port if wanted; per-slot "lock" vs "kept"; bass note / inversions as features; more chord kinds.

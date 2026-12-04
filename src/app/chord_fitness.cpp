@@ -1,0 +1,272 @@
+#include "app/chord_fitness.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <numeric>
+#include <set>
+
+#include "seq/chordname.h"
+
+namespace wax::chords {
+namespace {
+
+const char* const kRootNames[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+
+std::set<int> pitchClasses(const Chord& chord) {
+  std::set<int> out;
+  for (const int o : chord.offsets) out.insert((chord.root + o) % 12);
+  return out;
+}
+
+bool has(const Chord& chord, int interval) {
+  return std::any_of(chord.offsets.begin(), chord.offsets.end(), [&](int o) { return o % 12 == interval; });
+}
+
+// How far the voices move from one chord to the next, on average, in semitones (the notes taken low to high, pair by pair).
+double motion(const std::vector<int>& from, const std::vector<int>& to) {
+  if (from.empty() || to.empty()) return 0;
+  const std::size_t n = std::min(from.size(), to.size());
+  double sum = 0;
+  for (std::size_t i = 0; i < n; i++) sum += std::abs(from[i] - to[i]);
+  return sum / static_cast<double>(n);
+}
+
+}  // namespace
+
+std::set<int> keyOf(const Context& context) {
+  if (context.keyPitches.size() != 12 || std::accumulate(context.keyPitches.begin(), context.keyPitches.end(), 0) == 0) return {};
+  static const int kMajor[7] = {0, 2, 4, 5, 7, 9, 11};
+  int best = 0;
+  double bestFit = -1;
+  for (int tonic = 0; tonic < 12; tonic++) {   // the major scale (or its relative minor) that holds most of the notes the chords use
+    double fit = 0;
+    for (const int step : kMajor) fit += context.keyPitches[static_cast<std::size_t>((tonic + step) % 12)];
+    if (context.home >= 0 && (context.home == tonic || context.home == (tonic + 9) % 12)) fit += 0.5;   // ties go to the first chord's key
+    if (fit > bestFit) { bestFit = fit; best = tonic; }
+  }
+  std::set<int> key;
+  for (const int step : kMajor) key.insert((best + step) % 12);
+  return key;
+}
+
+const std::vector<Kind>& kinds() {
+  static const std::vector<Kind> table = {
+      {"", {0, 4, 7}},          {"m", {0, 3, 7}},           {"7", {0, 4, 7, 10}},        {"maj7", {0, 4, 7, 11}},
+      {"m7", {0, 3, 7, 10}},    {"m9", {0, 3, 7, 10, 14}},  {"maj9", {0, 4, 7, 11, 14}}, {"9", {0, 4, 7, 10, 14}},
+      {"sus2", {0, 2, 7}},      {"sus4", {0, 5, 7}},        {"7sus4", {0, 5, 7, 10}},    {"m11", {0, 3, 7, 10, 14, 17}},
+      {"6", {0, 4, 7, 9}},      {"m6", {0, 3, 7, 9}},       {"dim", {0, 3, 6}},          {"m7b5", {0, 3, 6, 10}},
+      {"add9", {0, 4, 7, 14}},
+  };
+  return table;
+}
+
+Chord makeChord(int root, const Kind& kind) { return {root, kind.offsets, std::string(kRootNames[root]) + kind.suffix}; }
+
+std::optional<Chord> chordFromText(const std::string& text) {
+  std::string trimmed = text;
+  while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back()))) trimmed.pop_back();
+  while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front()))) trimmed.erase(trimmed.begin());
+  if (trimmed.empty()) return std::nullopt;
+  const std::optional<ParsedChord> parsed = parseChord(trimmed);
+  if (!parsed) return std::nullopt;
+  Chord chord;
+  chord.name = trimmed;
+  if (!parsed->literal.empty()) {   // plain notes: the lowest is the root
+    const int low = *std::min_element(parsed->literal.begin(), parsed->literal.end());
+    chord.root = ((low % 12) + 12) % 12;
+    for (const int n : parsed->literal) chord.offsets.push_back(n - low);
+    std::sort(chord.offsets.begin(), chord.offsets.end());
+  } else {
+    chord.root = parsed->root;
+    chord.offsets = parsed->offsets;
+  }
+  if (chord.offsets.empty()) return std::nullopt;
+  return chord;
+}
+
+std::vector<int> hintPitches(const std::string& text) {
+  static const int kLetters[7] = {9, 11, 0, 2, 4, 5, 7};   // A B C D E F G
+  std::vector<int> out;
+  for (std::size_t i = 0; i < text.size(); i++) {
+    const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(text[i])));
+    if (c < 'A' || c > 'G' || (i > 0 && std::isalnum(static_cast<unsigned char>(text[i - 1])))) continue;   // a note letter starts a word
+    int pc = kLetters[c - 'A'];
+    if (i + 1 < text.size() && text[i + 1] == '#') pc++;
+    else if (i + 1 < text.size() && text[i + 1] == 'b') pc--;
+    pc = (pc + 12) % 12;
+    if (std::find(out.begin(), out.end(), pc) == out.end()) out.push_back(pc);
+  }
+  return out;
+}
+
+std::vector<int> voice(const Chord& chord, const std::vector<int>& previous, int columns) {
+  std::vector<int> offsets = chord.offsets;
+  if (columns > 0) {   // too many notes for the lane: the fifth goes first, then the highest
+    while (static_cast<int>(offsets.size()) > columns) {
+      const auto fifth = std::find(offsets.begin() + 1, offsets.end(), 7);
+      if (fifth != offsets.end() && offsets.size() > 3) offsets.erase(fifth);
+      else offsets.pop_back();
+    }
+  }
+  std::vector<int> best;
+  double bestCost = 1e9;
+  for (std::size_t inversion = 0; inversion < offsets.size(); inversion++) {
+    for (const int shift : {-12, 0, 12}) {
+      std::vector<int> notes;
+      for (std::size_t i = 0; i < offsets.size(); i++) notes.push_back(48 + chord.root + offsets[i] + shift + (i < inversion ? 12 : 0));
+      std::sort(notes.begin(), notes.end());
+      if (notes.front() < 40 || notes.back() > 86) continue;
+      // with a chord before, the voices move as little as they can; the first chord sits low in root position
+      const double cost = previous.empty() ? std::abs(notes.front() - 50) + (inversion ? 6.0 : 0.0) : motion(previous, notes);
+      if (cost < bestCost) { bestCost = cost; best = notes; }
+    }
+  }
+  return best;
+}
+
+const char* featureName(int feature) {
+  static const char* const kNames[kFeatureCount] = {"fifth down", "fifth up", "step", "third", "tritone", "same root",
+                                                    "shared notes", "smooth voices", "in key", "holds your notes", "leads on",
+                                                    "minor", "major", "dominant", "sus", "diminished", "extended", "repeat"};
+  return feature >= 0 && feature < kFeatureCount ? kNames[feature] : "";
+}
+
+Features featuresOf(const Chord& candidate, const Context& context) {
+  Features f{};
+  const std::set<int> pcs = pitchClasses(candidate);
+  if (context.previous) {
+    const Chord& prev = *context.previous;
+    const int interval = ((candidate.root - prev.root) % 12 + 12) % 12;
+    f[kFifthDown] = interval == 5;
+    f[kFifthUp] = interval == 7;
+    f[kStep] = interval == 1 || interval == 2 || interval == 10 || interval == 11;
+    f[kThird] = interval == 3 || interval == 4 || interval == 8 || interval == 9;
+    f[kTritone] = interval == 6;
+    const std::set<int> before = pitchClasses(prev);
+    int shared = 0;
+    for (const int pc : pcs) shared += before.count(pc) ? 1 : 0;
+    f[kCommon] = static_cast<double>(shared) / static_cast<double>(pcs.size());
+    f[kSameRoot] = interval == 0 && before != pcs;
+    f[kRepeat] = before == pcs;
+    const std::vector<int> from = voice(prev, {}, 4);
+    f[kSmooth] = std::max(0.0, 1 - motion(from, voice(candidate, from, 4)) / 5);
+  }
+  if (const std::set<int> key = keyOf(context); !key.empty()) {
+    int inside = 0;
+    for (const int pc : pcs) inside += key.count(pc) ? 1 : 0;
+    f[kKeyFit] = static_cast<double>(inside) / static_cast<double>(pcs.size());
+  }
+  if (!context.hint.empty()) {
+    int held = 0;
+    for (const int pc : context.hint) held += pcs.count(pc) ? 1 : 0;
+    f[kHintFit] = static_cast<double>(held) / static_cast<double>(context.hint.size());
+  }
+  if (context.next) {   // a strong root move into the next chord, and notes it can keep
+    const int interval = ((context.next->root - candidate.root) % 12 + 12) % 12;
+    const double move = interval == 5 ? 1 : (interval == 1 || interval == 2 || interval == 10 || interval == 11) ? 0.6 : interval == 7 ? 0.5 : 0.2;
+    const std::set<int> after = pitchClasses(*context.next);
+    int shared = 0;
+    for (const int pc : pcs) shared += after.count(pc) ? 1 : 0;
+    f[kIntoNext] = 0.5 * move + 0.5 * static_cast<double>(shared) / static_cast<double>(pcs.size());
+  }
+  const bool minorThird = has(candidate, 3), majorThird = has(candidate, 4);
+  f[kMinor] = minorThird && !majorThird && !has(candidate, 6);
+  f[kMajor] = majorThird && !has(candidate, 10);
+  f[kDominant] = majorThird && has(candidate, 10);
+  f[kSus] = !minorThird && !majorThird && (has(candidate, 2) || has(candidate, 5));
+  f[kDiminished] = minorThird && has(candidate, 6) && !has(candidate, 7);
+  f[kExtended] = std::any_of(candidate.offsets.begin(), candidate.offsets.end(), [](int o) { return o > 12; }) || has(candidate, 9);
+  return f;
+}
+
+Taste defaultTaste() {
+  Taste taste;
+  taste.weights = {0.6, 0.3, 0.4, 0.35, -0.2, 0.1,    // root moves
+                   0.5, 0.6,                          // shared notes, smooth voices
+                   0.8, 1.2, 0.4,                     // in key, holds the asked notes, leads on
+                   0.2, 0.15, 0.1, 0.15, -0.1, 0.25,  // kinds
+                   -1.0};                             // repeat
+  return taste;
+}
+
+Taste tasteFromJson(const Json& json) {
+  Taste taste = defaultTaste();
+  if (!json.is_object()) return taste;
+  if (json.contains("weights") && json["weights"].is_array() && json["weights"].size() == static_cast<std::size_t>(kFeatureCount))
+    for (int i = 0; i < kFeatureCount; i++) if (json["weights"][static_cast<std::size_t>(i)].is_number()) taste.weights[static_cast<std::size_t>(i)] = json["weights"][static_cast<std::size_t>(i)].get<double>();
+  taste.kept = json.value("kept", 0);
+  taste.turnedDown = json.value("turnedDown", 0);
+  return taste;
+}
+
+Json tasteToJson(const Taste& taste) {
+  Json weights = Json::array();
+  for (const double w : taste.weights) weights.push_back(std::round(w * 10000) / 10000);
+  return Json{{"weights", weights}, {"kept", taste.kept}, {"turnedDown", taste.turnedDown}};
+}
+
+double score(const Taste& taste, const Features& features) {
+  double s = 0;
+  for (int i = 0; i < kFeatureCount; i++) s += taste.weights[static_cast<std::size_t>(i)] * features[static_cast<std::size_t>(i)];
+  return s;
+}
+
+std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int count, const std::vector<std::string>& skip) {
+  std::vector<Suggestion> all;
+  for (int root = 0; root < 12; root++) {
+    for (const Kind& kind : kinds()) {
+      Suggestion s;
+      s.chord = makeChord(root, kind);
+      if (std::find(skip.begin(), skip.end(), s.chord.name) != skip.end()) continue;
+      s.features = featuresOf(s.chord, context);
+      s.score = score(taste, s.features);
+      all.push_back(std::move(s));
+    }
+  }
+  std::stable_sort(all.begin(), all.end(), [](const Suggestion& a, const Suggestion& b) { return a.score > b.score; });
+  std::vector<Suggestion> out;
+  std::vector<std::set<int>> seen;
+  int perRoot[12] = {};
+  for (Suggestion& s : all) {
+    if (static_cast<int>(out.size()) >= count) break;
+    const std::set<int> pcs = pitchClasses(s.chord);
+    if (perRoot[s.chord.root] >= 2 || std::find(seen.begin(), seen.end(), pcs) != seen.end()) continue;   // range, and no two of the same notes
+    perRoot[s.chord.root]++;
+    seen.push_back(pcs);
+    std::vector<std::pair<double, int>> parts;   // why: what raised it most
+    for (int i = 0; i < kFeatureCount; i++) parts.push_back({taste.weights[static_cast<std::size_t>(i)] * s.features[static_cast<std::size_t>(i)], i});
+    std::sort(parts.begin(), parts.end(), std::greater<>());
+    for (std::size_t k = 0; k < 3 && parts[k].first > 0.05; k++) s.why += (k ? ", " : "") + std::string(featureName(parts[k].second));
+    out.push_back(std::move(s));
+  }
+  return out;
+}
+
+namespace {
+
+void learn(Taste& taste, const Suggestion& picked, const std::vector<Suggestion>& shown, double rate) {
+  if (shown.empty()) return;
+  Features mean{};
+  for (const Suggestion& s : shown)
+    for (int i = 0; i < kFeatureCount; i++) mean[static_cast<std::size_t>(i)] += s.features[static_cast<std::size_t>(i)] / static_cast<double>(shown.size());
+  for (int i = 0; i < kFeatureCount; i++) {
+    double& w = taste.weights[static_cast<std::size_t>(i)];
+    w = std::clamp(w + rate * (picked.features[static_cast<std::size_t>(i)] - mean[static_cast<std::size_t>(i)]), -3.0, 3.0);
+  }
+}
+
+}  // namespace
+
+void learnKept(Taste& taste, const Suggestion& kept, const std::vector<Suggestion>& shown) {
+  learn(taste, kept, shown, 0.12);
+  taste.kept++;
+}
+
+void learnTurnedDown(Taste& taste, const Suggestion& turnedDown, const std::vector<Suggestion>& shown) {
+  learn(taste, turnedDown, shown, -0.08);
+  taste.turnedDown++;
+}
+
+}  // namespace wax::chords

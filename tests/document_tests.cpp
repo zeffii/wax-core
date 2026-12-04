@@ -1,6 +1,7 @@
 // Tests: document.
 #include "tests/support.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +21,7 @@
 #include "engine/offline.h"
 #include "edit/cell_editor.h"
 #include "app/machines.h"
+#include "app/chord_fitness.h"
 #include "project/samples.h"
 #include "edit/document.h"
 #include "edit/presets.h"
@@ -911,4 +913,34 @@ WAX_TEST("document", testNodeSource) {
   doc.undo();
   check(source().empty(), "undo takes the source away");
   std::printf("ok: node source\n");
+}
+
+WAX_TEST("document", testChordFitness) {
+  namespace ch = wax::chords;
+  const auto dm7 = ch::chordFromText("Dm7");
+  check(dm7 && dm7->root == 2 && dm7->offsets.size() == 4, "a typed chord is read");
+  check(!ch::chordFromText("xyz"), "nonsense is not a chord");
+  check(ch::hintPitches("D F# a") == std::vector<int>({2, 6, 9}), "hint notes are read as pitch classes");
+  ch::Context context;
+  context.previous = dm7;
+  context.next = ch::chordFromText("Cmaj7");
+  ch::Taste taste = ch::defaultTaste();
+  const auto list = ch::suggest(taste, context, 8);
+  check(list.size() == 8, "eight suggestions");
+  check(list.front().chord.name.rfind("G", 0) == 0, "between Dm7 and Cmaj7 a G chord comes first");
+  check(std::none_of(list.begin(), list.end(), [](const ch::Suggestion& s) { return s.chord.name == "Dm7"; }), "the same chord again is not suggested");
+  // keeping a sus chord again and again teaches the taste to like sus chords
+  for (int i = 0; i < 20; i++) {
+    const auto shown = ch::suggest(taste, context, 8);
+    ch::Suggestion sus;
+    sus.chord = *ch::chordFromText(i % 2 ? "Asus4" : "E7sus4");
+    sus.features = ch::featuresOf(sus.chord, context);
+    ch::learnKept(taste, sus, shown);
+  }
+  const auto after = ch::suggest(taste, context, 3);
+  check(std::any_of(after.begin(), after.end(), [](const ch::Suggestion& s) { return s.chord.name.find("sus") != std::string::npos; }), "a kept kind climbs the list");
+  const ch::Taste back = ch::tasteFromJson(ch::tasteToJson(taste));
+  check(back.kept == 20 && std::abs(back.weights[ch::kSus] - taste.weights[ch::kSus]) < 1e-3, "the taste survives the settings file");
+  const auto v = ch::voice(*ch::chordFromText("G7"), ch::voice(*dm7, {}, 4), 4);
+  check(v.size() == 4, "voiced to the lane's columns");
 }

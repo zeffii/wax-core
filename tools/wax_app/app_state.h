@@ -45,6 +45,7 @@
 #include "app/curve_view.h"
 #include "app/dx_window.h"
 #include "app/chord_window.h"
+#include "app/chord_builder.h"
 #include "app/itchan_window.h"
 #include "app/machine_help.h"
 #include "app/wavetable_window.h"
@@ -194,6 +195,7 @@ struct Session {
   app::VectorWindow vector;
   app::GenExprWindow genexpr;
   app::ChordWindow chords;
+  app::ChordBuilder chordBuilder;   // the chord progression builder (native only)
   app::ItChanWindow itchan;
   app::MachineHelp machineHelp;
   app::WavetableWindow table;

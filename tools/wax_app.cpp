@@ -129,7 +129,7 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
   for (int c = from; c <= to && c < static_cast<int>(columns.size()); c++) hasNotes |= columns[static_cast<std::size_t>(c)].kind == ColumnKind::Note;
   const char* up = hasNotes ? "Transpose up" : "Values up";
   const char* down = hasNotes ? "Transpose down" : "Values down";
-  const float width = app::menuWidth({{"Cut", "Ctrl+X"}, {"Paste", "Ctrl+V"}, {"Transpose down", "Ctrl+Up"}, {"Values down", "Ctrl+,"}, {"Down an octave", "Ctrl+Shift+Down"}, {"Interpolate...", "Ctrl+I"}, {"Chord palette...", "Alt+C"}, {"Machine help", "Ctrl+Alt+H"}});
+  const float width = app::menuWidth({{"Cut", "Ctrl+X"}, {"Paste", "Ctrl+V"}, {"Transpose down", "Ctrl+Up"}, {"Values down", "Ctrl+,"}, {"Down an octave", "Ctrl+Shift+Down"}, {"Interpolate...", "Ctrl+I"}, {"Chord palette...", "Alt+C"}, {"Chord progression...", "Ctrl+Alt+P"}, {"Machine help", "Ctrl+Alt+H"}});
   bool changed = false;
   const auto stub = [&](const char* what) { session->editStatus = std::string(what) + " is not in this app yet."; ImGui::CloseCurrentPopup(); };
   if (app::menuRow("Cut", "Ctrl+X", width)) { ImGui::SetClipboardText(editor.copy().c_str()); changed |= editor.cut(); ImGui::CloseCurrentPopup(); }
@@ -151,6 +151,10 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
   if (app::menuRow("Interpolate...", "Ctrl+I", width)) stub("Interpolate");
   if (app::menuRow("Randomize...", "Ctrl+R", width)) stub("Randomize");
   if (hasNotes && app::menuRow("Chord palette...", "Alt+C", width)) stub("The chord palette");
+  if (app::menuRow("Chord progression...", "Ctrl+Alt+P", width)) {
+    app::showChordBuilder(session->chordBuilder, editor.lane(), editor.tick(), std::max(1, doc.project().song.beatsPerBar) * std::max(1, doc.project().song.ticksPerBeat));
+    ImGui::CloseCurrentPopup();
+  }
   ImGui::Separator();
   const int at = editor.cell();
   if (at >= 0 && at < static_cast<int>(columns.size()) && columns[static_cast<std::size_t>(at)].kind == ColumnKind::Cmd && app::menuRow("What does this command do?", "", width)) stub("Command help");
@@ -398,6 +402,16 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   if (app::drawItChanWindow(session->itchan, doc, player.engine())) syncData(doc, player.engine());
   if (!session->panel.chordNode.empty()) { app::showChords(session->chords, laneInstrument, session->panel.chordNode); session->panel.chordNode.clear(); }
   if (app::drawChordWindow(session->chords, doc, player.engine())) syncData(doc, player.engine());
+  {   // the chord progression builder (native only): Ctrl+Alt+P opens it on the cursor's lane
+    if (io.KeyCtrl && io.KeyAlt && !io.KeyShift && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_P, false)) {
+      const Song& current = doc.project().song;
+      app::showChordBuilder(session->chordBuilder, session->editor->lane(), session->editor->tick(), std::max(1, current.beatsPerBar) * std::max(1, current.ticksPerBeat));
+    }
+    if (app::drawChordBuilder(session->chordBuilder, doc, player.engine(), player.ring())) {
+      const std::vector<std::string> problems = syncLanes(doc, player.engine());
+      if (!problems.empty()) session->editStatus = problems.front();
+    }
+  }
   if (!session->panel.gateNode.empty()) { app::showGate(session->gate, laneInstrument, session->panel.gateNode); session->panel.gateNode.clear(); }
   if (app::drawGateWindow(session->gate, doc, player.engine())) syncData(doc, player.engine());
   if (!session->panel.vectorNode.empty()) { app::showVector(session->vector, laneInstrument, session->panel.vectorNode); session->panel.vectorNode.clear(); }

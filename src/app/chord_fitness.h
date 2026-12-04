@@ -1,0 +1,90 @@
+// The chord progression builder's taste: which chord might come next, scored by a small set of musical features, with weights
+// that learn from the chords the user keeps and the ones they turn down.
+//
+// A chord is a root and the semitones above it ("Dm9": D, and 3 7 10 14). For a slot between chords that are already there, every
+// root and every chord kind is a candidate; each gets a feature vector (how its root moves from the chord before, how many notes
+// it shares with it, how smoothly the voices move, whether it fits the key the other chords make and the notes the user asked
+// for, what kind of chord it is...), and its score is the weighted sum. Keeping a suggestion pulls the weights towards its
+// features, turning one down pushes them away (a perceptron step against the average of what was shown), so over time the list
+// leans towards the user's taste. The weights live in the user's settings, one taste for every song.
+#pragma once
+
+#include <array>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "core/node.h"   // Json
+
+namespace wax::chords {
+
+struct Chord {
+  int root = 0;                  // pitch class, 0 (C) to 11 (B)
+  std::vector<int> offsets;      // semitones above the root, low to high ("m9": 0 3 7 10 14)
+  std::string name;              // as shown ("Dm9")
+};
+
+// The chord kinds suggestions are made from, by their name suffix ("", "m", "7", "maj7", "m9", ...).
+struct Kind {
+  const char* suffix;
+  std::vector<int> offsets;
+};
+const std::vector<Kind>& kinds();
+
+Chord makeChord(int root, const Kind& kind);
+// A chord typed by the user ("Dm9", "F#7sus4", "Bb/D"); nothing when it cannot be read.
+std::optional<Chord> chordFromText(const std::string& text);
+// Pitch classes named in a hint ("D F A", "C# E"): the notes the user wants the chord to hold.
+std::vector<int> hintPitches(const std::string& text);
+
+// The chord as note numbers for `columns` note columns, voiced close to `previous` (the last chord's notes) so the voices move as
+// little as they can; the first chord sits with its root round C3-C4.
+std::vector<int> voice(const Chord& chord, const std::vector<int>& previous, int columns);
+
+// What the scoring looks at. Each is 0 to 1.
+enum Feature : int {
+  kFifthDown, kFifthUp, kStep, kThird, kTritone, kSameRoot,   // how the root moves from the chord before
+  kCommon, kSmooth,                                            // notes shared with it; how little the voices move
+  kKeyFit, kHintFit, kIntoNext,                                // fits the key of the progression; holds the asked notes; leads into the next chord
+  kMinor, kMajor, kDominant, kSus, kDiminished, kExtended,     // what kind of chord it is
+  kRepeat,                                                     // the same chord again
+  kFeatureCount
+};
+const char* featureName(int feature);
+using Features = std::array<double, kFeatureCount>;
+
+// Where a candidate would sit: the chords around it and what the user asked of it.
+struct Context {
+  std::optional<Chord> previous, next;
+  std::vector<int> keyPitches;   // how often each pitch class turns up in the progression's chords (12 counts)
+  int home = -1;                 // the root of the progression's first chord: its key wins a tie
+  std::vector<int> hint;         // pitch classes the chord should hold
+};
+// The key the chords make: the seven pitch classes of the major scale (or its relative minor) that holds most of their notes.
+std::set<int> keyOf(const Context& context);
+Features featuresOf(const Chord& candidate, const Context& context);
+
+struct Taste {
+  Features weights{};
+  int kept = 0, turnedDown = 0;
+};
+Taste defaultTaste();   // a reasonable start before anything is learned: fifths and smooth voices good, repeats bad
+Taste tasteFromJson(const Json& json);
+Json tasteToJson(const Taste& taste);
+double score(const Taste& taste, const Features& features);
+
+struct Suggestion {
+  Chord chord;
+  double score = 0;
+  Features features{};
+  std::string why;   // the two or three features that raised it most ("fifth down, smooth voices")
+};
+// The best `count` chords for the context, at most two on any one root so the list has range; chords in `skip` (names) left out.
+std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int count, const std::vector<std::string>& skip = {});
+
+// Learning: the kept (or turned down) suggestion against all those that were shown with it.
+void learnKept(Taste& taste, const Suggestion& kept, const std::vector<Suggestion>& shown);
+void learnTurnedDown(Taste& taste, const Suggestion& turnedDown, const std::vector<Suggestion>& shown);
+
+}  // namespace wax::chords

@@ -1,0 +1,421 @@
+#include "app/chord_builder.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+
+#include "app/config.h"
+#include "app/song_keys.h"
+#include "app/theme.h"
+#include "app/widgets.h"
+#include "edit/sequence_ops.h"
+#include "imgui.h"
+
+namespace wax::app {
+namespace {
+
+namespace ch = chords;
+
+constexpr double kAuditionSeconds = 0.9;
+
+std::string noteCell(int note) {
+  static const char* const kNames[12] = {"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"};
+  return std::string(kNames[note % 12]) + std::to_string(note / 12 - 1);
+}
+
+int ticksPerBar(const Song& song) { return std::max(1, song.beatsPerBar) * std::max(1, song.ticksPerBeat); }
+
+void loadTaste(ChordBuilder& b) {
+  if (b.tasteLoaded) return;
+  b.taste = settings().chordTaste.empty() ? ch::defaultTaste() : ch::tasteFromJson(Json::parse(settings().chordTaste, nullptr, false));
+  b.tasteLoaded = true;
+}
+
+void saveTaste(const ChordBuilder& b) {
+  settings().chordTaste = ch::tasteToJson(b.taste).dump();
+  saveSettings();
+}
+
+std::optional<ch::Chord> chordOf(const ChordSlot& slot) { return ch::chordFromText(slot.chord); }
+
+// The chords around a slot, the key all the set chords make, and the notes asked of it.
+ch::Context contextOf(const ChordBuilder& b, int index) {
+  ch::Context context;
+  context.keyPitches.assign(12, 0);
+  for (const ChordSlot& s : b.slots)
+    if (const auto c = chordOf(s)) for (const int o : c->offsets) context.keyPitches[static_cast<std::size_t>((c->root + o) % 12)]++;
+  for (const ChordSlot& s : b.slots) if (const auto c = chordOf(s); c && context.home < 0) context.home = c->root;
+  for (int i = index - 1; i >= 0 && !context.previous; i--) context.previous = chordOf(b.slots[static_cast<std::size_t>(i)]);
+  for (int i = index + 1; i < static_cast<int>(b.slots.size()) && !context.next; i++) context.next = chordOf(b.slots[static_cast<std::size_t>(i)]);
+  context.hint = ch::hintPitches(b.slots[static_cast<std::size_t>(index)].hint);
+  return context;
+}
+
+void sortSlots(ChordBuilder& b) {
+  const int keep = b.selected >= 0 && b.selected < static_cast<int>(b.slots.size()) ? b.slots[static_cast<std::size_t>(b.selected)].tick : -1;
+  std::stable_sort(b.slots.begin(), b.slots.end(), [](const ChordSlot& x, const ChordSlot& y) { return x.tick < y.tick; });
+  for (std::size_t i = 0; i < b.slots.size(); i++) if (b.slots[i].tick == keep) b.selected = static_cast<int>(i);
+}
+
+void select(ChordBuilder& b, int index) {
+  b.selected = index;
+  b.stale = true;
+  if (index < 0) return;
+  const ChordSlot& s = b.slots[static_cast<std::size_t>(index)];
+  std::snprintf(b.chordBox, sizeof b.chordBox, "%s", s.chord.c_str());
+  std::snprintf(b.hintBox, sizeof b.hintBox, "%s", s.hint.c_str());
+}
+
+void audition(ChordBuilder& b, LiveRing& ring, const std::vector<int>& notes, double from, double length) {
+  for (const int n : notes) {
+    if (from <= 0) ring.push({LiveCommand::NoteOn, n, 0.7});
+    else b.queue.push_back({ImGui::GetTime() + from, true, n});
+    b.queue.push_back({ImGui::GetTime() + from + length, false, n});
+  }
+}
+
+void stopAuditions(ChordBuilder& b, LiveRing& ring) {
+  for (const ChordBuilder::Sound& s : b.queue) if (!s.on) ring.push({LiveCommand::NoteOff, s.note, 0});
+  b.queue.clear();
+}
+
+// Every set chord, voiced one after another so the voices move little.
+std::vector<std::vector<int>> voicings(const ChordBuilder& b, int columns) {
+  std::vector<std::vector<int>> out;
+  std::vector<int> previous;
+  for (const ChordSlot& s : b.slots) {
+    const auto c = chordOf(s);
+    if (!c) { out.emplace_back(); continue; }
+    previous = ch::voice(*c, previous, columns);
+    out.push_back(previous);
+  }
+  return out;
+}
+
+// One pattern per chord, cut where the chords start; a chord that comes back voiced the same and as long reuses its pattern.
+bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine) {
+  const Lane* found = nullptr;
+  for (const Lane& l : doc.project().lanes) if (l.id == b.lane) found = &l;
+  if (!found) { b.status = "The lane is gone."; return false; }
+  const std::vector<Column>& columns = engine.laneColumns(b.lane);
+  std::vector<int> noteCells, velCells;
+  for (std::size_t i = 0; i < columns.size(); i++) {
+    if (columns[i].kind == ColumnKind::Note && columns[i].target.empty()) noteCells.push_back(static_cast<int>(i));
+    if (columns[i].kind == ColumnKind::Vel) velCells.push_back(static_cast<int>(i));
+  }
+  if (noteCells.empty()) { b.status = "This lane's machine plays no notes."; return false; }
+  std::vector<int> set;
+  for (std::size_t i = 0; i < b.slots.size(); i++) if (!b.slots[i].chord.empty() && chordOf(b.slots[i])) set.push_back(static_cast<int>(i));
+  if (set.empty()) { b.status = "No chords to write yet."; return false; }
+
+  std::vector<std::string> blank;
+  {
+    const std::string row = blankRowOf(engine, b.lane);
+    std::size_t at = 0;
+    while (at <= row.size()) {
+      const std::size_t space = row.find(' ', at);
+      blank.push_back(row.substr(at, space == std::string::npos ? std::string::npos : space - at));
+      if (space == std::string::npos) break;
+      at = space + 1;
+    }
+  }
+  const auto join = [](const std::vector<std::string>& cells) {
+    std::string out;
+    for (std::size_t i = 0; i < cells.size(); i++) out += (i ? " " : "") + cells[i];
+    return out;
+  };
+
+  const std::vector<std::vector<int>> voiced = voicings(b, static_cast<int>(noteCells.size()));
+  const int end = b.bars * ticksPerBar(doc.project().song);
+  Lane copy = *found;
+  seq::clearRange(copy, b.start, b.start + end);
+  seq::Context context;
+  context.length = kMaxSongTicks;
+  context.blankRow = join(blank);
+  std::map<std::string, std::string> made;   // voicing and length -> the pattern made for it
+  int lastTick = b.start;
+  for (std::size_t k = 0; k < set.size(); k++) {
+    const ChordSlot& slot = b.slots[static_cast<std::size_t>(set[k])];
+    const int from = slot.tick, to = k + 1 < set.size() ? b.slots[static_cast<std::size_t>(set[k + 1])].tick : end;
+    const int length = to - from;
+    if (length <= 0) continue;
+    const std::vector<int>& notes = voiced[static_cast<std::size_t>(set[k])];
+    const bool last = k + 1 == set.size();
+    std::string signature = std::to_string(length) + (last ? "e" : "");
+    for (const int n : notes) signature += " " + std::to_string(n);
+    const int at = b.start + from;
+    lastTick = std::max(lastTick, at + length - 1);
+    if (const auto it = made.find(signature); it != made.end()) {
+      copy.placements.push_back({it->second, at, length});
+      continue;
+    }
+    if (!seq::insertPattern(copy, context, at, length, true)) continue;
+    const std::string id = copy.placements.back().pattern;
+    Pattern* pattern = seq::patternOf(copy, id);
+    std::vector<std::string> first = blank;
+    for (std::size_t c = 0; c < noteCells.size(); c++) {
+      const std::size_t cell = static_cast<std::size_t>(noteCells[c]);
+      first[cell] = c < notes.size() ? noteCell(notes[c]) : "===";   // a column this chord does not use lets go of the last one's note
+      if (c < notes.size() && c < velCells.size()) first[static_cast<std::size_t>(velCells[c])] = "60";
+    }
+    pattern->rows[0] = join(first);
+    if (last && length > 1) {   // the progression ends: its notes let go
+      std::vector<std::string> off = blank;
+      for (const int cell : noteCells) off[static_cast<std::size_t>(cell)] = "===";
+      pattern->rows.back() = join(off);
+    }
+    pattern->name = slot.chord;
+    made[signature] = id;
+  }
+  applyReaching(doc, std::make_unique<SetLaneSequence>(copy, "write the chord progression"), lastTick);
+  b.status = "Written: " + std::to_string(set.size()) + " chords into " + b.lane + ".";
+  return true;
+}
+
+// The strip of bars: click an empty place for a new chord, drag a chord along, right-click to remove it.
+void drawStrip(ChordBuilder& b, const Song& song, LiveRing& ring) {
+  const float scale = ImGui::GetStyle().FontScaleDpi;
+  const int barTicks = ticksPerBar(song), beat = std::max(1, song.ticksPerBeat), total = b.bars * barTicks;
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const float width = std::max(200.0f, ImGui::GetContentRegionAvail().x), height = 56 * scale;
+  ImGui::InvisibleButton("##strip", ImVec2(width, height), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+  const bool hovered = ImGui::IsItemHovered();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const auto xOf = [&](int tick) { return at.x + width * static_cast<float>(tick) / static_cast<float>(total); };
+  const float base = at.y + height - 4 * scale;
+  for (int t = 0; t <= total; t += beat) {
+    const bool bar = t % barTicks == 0;
+    dl->AddLine(ImVec2(xOf(t), bar ? at.y + 14 * scale : base - 6 * scale), ImVec2(xOf(t), base), bar ? dimAlpha(160) : dimAlpha(60));
+    if (bar && t < total) dl->AddText(ImVec2(xOf(t) + 3 * scale, at.y), kDimText, std::to_string((b.start + t) / barTicks + 1).c_str());
+  }
+  dl->AddLine(ImVec2(at.x, base), ImVec2(at.x + width, base), dimAlpha(120));
+
+  const ImVec2 mouse = ImGui::GetIO().MousePos;
+  int under = -1;
+  for (std::size_t i = 0; i < b.slots.size(); i++) if (std::abs(mouse.x - xOf(b.slots[i].tick)) < 7 * scale) under = static_cast<int>(i);
+  const auto tickAt = [&](float x) {
+    const int raw = static_cast<int>(std::lround((x - at.x) / width * static_cast<float>(total)));
+    const int step = ImGui::GetIO().KeyAlt ? 1 : beat;   // snapped to the beat; Alt frees it
+    return std::clamp(raw / step * step + (raw % step * 2 >= step ? step : 0), 0, total - 1);
+  };
+  if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    if (under >= 0) { select(b, under); b.dragging = under; }
+    else {
+      const int tick = tickAt(mouse.x);
+      if (std::none_of(b.slots.begin(), b.slots.end(), [&](const ChordSlot& s) { return s.tick == tick; })) {
+        b.slots.push_back({tick, "", "", {}});
+        b.selected = static_cast<int>(b.slots.size()) - 1;
+        sortSlots(b);
+        select(b, b.selected);
+      }
+    }
+  }
+  if (b.dragging >= 0 && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    const int tick = tickAt(mouse.x);
+    if (std::none_of(b.slots.begin(), b.slots.end(), [&](const ChordSlot& s) { return s.tick == tick; })) {
+      b.slots[static_cast<std::size_t>(b.dragging)].tick = tick;
+      sortSlots(b);
+      b.dragging = b.selected;
+      b.stale = true;
+    }
+  } else b.dragging = -1;
+  if (hovered && under >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+    stopAuditions(b, ring);
+    b.slots.erase(b.slots.begin() + under);
+    select(b, b.slots.empty() ? -1 : std::min(under, static_cast<int>(b.slots.size()) - 1));
+  }
+
+  for (std::size_t i = 0; i < b.slots.size(); i++) {
+    const ChordSlot& s = b.slots[i];
+    const float x = xOf(s.tick);
+    const bool on = static_cast<int>(i) == b.selected, set = !s.chord.empty();
+    const ImU32 ink = on ? kAccent : set ? kText : kDimText;
+    dl->AddLine(ImVec2(x, at.y + 30 * scale), ImVec2(x, base), ink, on ? 2.0f : 1.0f);
+    if (set) dl->AddCircleFilled(ImVec2(x, base), 3.5f * scale, ink);
+    else dl->AddCircle(ImVec2(x, base), 3.5f * scale, ink);
+    dl->AddText(ImVec2(x + 3 * scale, at.y + 16 * scale), ink, set ? s.chord.c_str() : (s.hint.empty() ? "?" : ("? " + s.hint).c_str()));
+  }
+  if (hovered) ImGui::SetMouseCursor(under >= 0 ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_Hand);
+}
+
+}  // namespace
+
+void showChordBuilder(ChordBuilder& builder, const std::string& lane, int cursorTick, int barTicks) {
+  if (builder.lane != lane) { builder.slots.clear(); builder.selected = -1; }
+  builder.open = true;
+  builder.lane = lane;
+  builder.start = std::max(0, cursorTick) / std::max(1, barTicks) * std::max(1, barTicks);
+  builder.stale = true;
+}
+
+bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, LiveRing& ring) {
+  {   // auditions sound and stop on time, open or not
+    const double now = ImGui::GetTime();
+    for (const ChordBuilder::Sound& s : b.queue) if (s.at <= now) ring.push({s.on ? LiveCommand::NoteOn : LiveCommand::NoteOff, s.note, 0.7});
+    b.queue.erase(std::remove_if(b.queue.begin(), b.queue.end(), [&](const ChordBuilder::Sound& s) { return s.at <= now; }), b.queue.end());
+  }
+  if (!b.open) return false;
+  loadTaste(b);
+  const Song& song = doc.project().song;
+  const float scale = ImGui::GetStyle().FontScaleDpi;
+  ImGui::SetNextWindowSize(ImVec2(640 * scale, 470 * scale), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowPos(ImVec2(220 * scale, 110 * scale), ImGuiCond_FirstUseEver);
+  bool written = false;
+  const bool wasOpen = b.open;
+  if (ImGui::Begin("Chord progression###chordbuilder", &b.open, ImGuiWindowFlags_NoSavedSettings)) {
+    const int barTicks = ticksPerBar(song);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "lane");
+    ImGui::SameLine();
+    ImGui::TextUnformatted(b.lane.c_str());
+    ImGui::SameLine(0, 18 * scale);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "from bar");
+    ImGui::SameLine();
+    ImGui::PushID("from");
+    if (textButton("<") && b.start >= barTicks) b.start -= barTicks;
+    ImGui::SameLine(0, 2 * scale);
+    ImGui::Text("%d", b.start / barTicks + 1);
+    ImGui::SameLine(0, 2 * scale);
+    if (textButton(">")) b.start += barTicks;
+    ImGui::PopID();
+    ImGui::SameLine(0, 18 * scale);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "bars");
+    ImGui::SameLine();
+    ImGui::PushID("bars");
+    if (textButton("<") && b.bars > 1) b.bars--;
+    ImGui::SameLine(0, 2 * scale);
+    ImGui::Text("%d", b.bars);
+    ImGui::SameLine(0, 2 * scale);
+    if (textButton(">") && b.bars < 64) b.bars++;
+    ImGui::PopID();
+    ImGui::SameLine(0, 18 * scale);
+    helpMark("Click the strip for a chord slot, drag it along (Alt: off the beat), right-click to remove it.\n"
+             "Type a chord to set it, or the notes it should hold to steer the suggestions.\n"
+             "Keep the suggestions you like and turn down the rest: the ranking learns your taste, for every song.");
+    // (chords past the strip's end stay, out of sight, until the strip is long enough again)
+    drawStrip(b, song, ring);
+
+    ImGui::Spacing();
+    if (textButton("Play")) {
+      stopAuditions(b, ring);
+      const double secondsPerTick = 60.0 / std::max(1.0, song.bpm) / std::max(1, song.ticksPerBeat);
+      const std::vector<std::vector<int>> voiced = voicings(b, 4);
+      const int end = b.bars * barTicks;
+      for (std::size_t i = 0; i < b.slots.size(); i++) {
+        if (voiced[i].empty()) continue;
+        std::size_t next = i + 1;
+        while (next < b.slots.size() && voiced[next].empty()) next++;
+        const int to = next < b.slots.size() ? b.slots[next].tick : end;
+        audition(b, ring, voiced[i], b.slots[i].tick * secondsPerTick + 0.01, std::max(0.05, (to - b.slots[i].tick) * secondsPerTick - 0.02));
+      }
+    }
+    ImGui::SameLine(0, 14 * scale);
+    if (textButton("Stop")) stopAuditions(b, ring);
+    ImGui::SameLine(0, 14 * scale);
+    if (textButton("Fill the open ones")) {   // each open slot gets the top suggestion, left to right (nothing is learned)
+      for (std::size_t i = 0; i < b.slots.size(); i++) {
+        if (!b.slots[i].chord.empty()) continue;
+        const auto top = ch::suggest(b.taste, contextOf(b, static_cast<int>(i)), 1, b.slots[i].turnedDown);
+        if (!top.empty()) b.slots[i].chord = top.front().chord.name;
+      }
+      select(b, b.selected);
+    }
+    ImGui::SameLine(0, 14 * scale);
+    if (textButton("Write to lane")) written = writeToLane(b, doc, engine);
+    ImGui::SameLine(0, 14 * scale);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "%s", b.status.c_str());
+    ImGui::Separator();
+
+    if (b.selected >= 0 && b.selected < static_cast<int>(b.slots.size())) {
+      ChordSlot& slot = b.slots[static_cast<std::size_t>(b.selected)];
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "chord");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(110 * scale);
+      if (ImGui::InputText("##chord", b.chordBox, sizeof b.chordBox)) {
+        slot.chord = b.chordBox;
+        b.stale = true;
+      }
+      const bool unreadable = !slot.chord.empty() && !chordOf(slot);
+      if (unreadable) { ImGui::SameLine(); ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarm), "?"); }
+      ImGui::SameLine(0, 18 * scale);
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "holds");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(110 * scale);
+      if (ImGui::InputText("##hint", b.hintBox, sizeof b.hintBox)) { slot.hint = b.hintBox; b.stale = true; }
+      ImGui::SameLine(0, 18 * scale);
+      if (!slot.chord.empty() && textButton("Hear")) if (const auto c = chordOf(slot)) audition(b, ring, ch::voice(*c, {}, 4), 0, kAuditionSeconds);
+      ImGui::SameLine(0, 14 * scale);
+      if (!slot.chord.empty() && textButton("Open it")) { slot.chord.clear(); b.chordBox[0] = 0; b.stale = true; }
+
+      if (b.stale) { b.shown = ch::suggest(b.taste, contextOf(b, b.selected), 8, slot.turnedDown); b.stale = false; }
+      ImGui::Spacing();
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "fits here");
+      const double best = b.shown.empty() ? 1 : std::max(0.01, b.shown.front().score);
+      int keptIndex = -1, downIndex = -1;
+      for (std::size_t i = 0; i < b.shown.size(); i++) {
+        const ch::Suggestion& s = b.shown[i];
+        ImGui::PushID(static_cast<int>(i));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float bar = 60 * scale * static_cast<float>(std::clamp(s.score / best, 0.0, 1.0));
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x, at.y + ImGui::GetTextLineHeight() - 1), ImVec2(at.x + bar, at.y + ImGui::GetTextLineHeight() - 1), accentAlpha(110), 2.0f);
+        ImGui::Dummy(ImVec2(66 * scale, 1));
+        ImGui::SameLine();
+        if (textButton(s.chord.name.c_str(), s.chord.name == slot.chord, true)) { stopAuditions(b, ring); audition(b, ring, ch::voice(s.chord, {}, 4), 0, kAuditionSeconds); }
+        if (ImGui::IsItemHovered() && !s.why.empty()) ImGui::SetTooltip("%s", s.why.c_str());
+        ImGui::SameLine(150 * scale);
+        if (textButton("keep")) keptIndex = static_cast<int>(i);
+        ImGui::SameLine(0, 12 * scale);
+        if (textButton("no")) downIndex = static_cast<int>(i);
+        ImGui::PopID();
+      }
+      if (keptIndex >= 0) {
+        const ch::Suggestion kept = b.shown[static_cast<std::size_t>(keptIndex)];
+        ch::learnKept(b.taste, kept, b.shown);
+        saveTaste(b);
+        slot.chord = kept.chord.name;
+        int next = -1;   // on to the next open slot
+        for (std::size_t i = static_cast<std::size_t>(b.selected) + 1; i < b.slots.size() && next < 0; i++) if (b.slots[i].chord.empty()) next = static_cast<int>(i);
+        select(b, next >= 0 ? next : b.selected);
+      } else if (downIndex >= 0) {
+        const ch::Suggestion down = b.shown[static_cast<std::size_t>(downIndex)];
+        ch::learnTurnedDown(b.taste, down, b.shown);
+        saveTaste(b);
+        slot.turnedDown.push_back(down.chord.name);
+        b.stale = true;
+      }
+    } else ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "Click the strip to place a chord.");
+
+    ImGui::Separator();
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "taste: %d kept, %d turned down", b.taste.kept, b.taste.turnedDown);
+    ImGui::SameLine(0, 14 * scale);
+    ImGui::PushID("taste");
+    helpMark([&] {
+      static std::string text;
+      text = "What the ranking has learned (weight per feature):\n";
+      for (int i = 0; i < ch::kFeatureCount; i++) {
+        char line[64];
+        std::snprintf(line, sizeof line, "%-16s %+.2f\n", ch::featureName(i), b.taste.weights[static_cast<std::size_t>(i)]);
+        text += line;
+      }
+      return text.c_str();
+    }());
+    ImGui::PopID();
+    ImGui::SameLine(0, 14 * scale);
+    if (textButton("Forget")) ImGui::OpenPopup("forget");
+    if (ImGui::BeginPopup("forget")) {
+      if (textButton("Forget what it learned")) { b.taste = ch::defaultTaste(); saveTaste(b); b.stale = true; ImGui::CloseCurrentPopup(); }
+      ImGui::EndPopup();
+    }
+
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && b.selected >= 0 &&
+        ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+      b.slots.erase(b.slots.begin() + b.selected);
+      select(b, b.slots.empty() ? -1 : std::min(b.selected, static_cast<int>(b.slots.size()) - 1));
+    }
+  }
+  ImGui::End();
+  if (wasOpen && !b.open) stopAuditions(b, ring);
+  return written;
+}
+
+}  // namespace wax::app
