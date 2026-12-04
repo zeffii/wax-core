@@ -1,7 +1,42 @@
 // The header and the rail.
 #include "wax_app/app_state.h"
 
+#include <algorithm>
+#include <vector>
+
+#include "imgui_internal.h"
+
 namespace wax::tool {
+
+// Dims the whole screen except the open popups (a menu and its submenus): bands between the popups' edges, drawn into the current popup's
+// draw list. The rects are those the popups had when last placed; a submenu is hidden on the frame it first appears, so none is ever dimmed.
+void dimAroundPopups() {
+  std::vector<ImRect> holes;
+  for (const ImGuiPopupData& popup : ImGui::GetCurrentContext()->OpenPopupStack)
+    if (popup.Window && popup.Window->WasActive) holes.push_back(popup.Window->Rect());
+  const ImGuiViewport* view = ImGui::GetMainViewport();
+  const ImRect screen(view->Pos, ImVec2(view->Pos.x + view->Size.x, view->Pos.y + view->Size.y));
+  std::vector<float> ys = {screen.Min.y, screen.Max.y};
+  for (const ImRect& r : holes) { ys.push_back(r.Min.y); ys.push_back(r.Max.y); }
+  std::sort(ys.begin(), ys.end());
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+  const ImU32 dim = app::withAlpha(app::kBg, 150);
+  draw->PushClipRectFullScreen();
+  for (std::size_t i = 0; i + 1 < ys.size(); i++) {
+    const float top = std::clamp(ys[i], screen.Min.y, screen.Max.y), bottom = std::clamp(ys[i + 1], screen.Min.y, screen.Max.y);
+    if (bottom <= top) continue;
+    std::vector<std::pair<float, float>> covered;   // the popups' spans across this band
+    for (const ImRect& r : holes) if (r.Min.y <= top && r.Max.y >= bottom) covered.push_back({r.Min.x, r.Max.x});
+    std::sort(covered.begin(), covered.end());
+    float x = screen.Min.x;
+    for (const auto& [from, to] : covered) {
+      if (from > x) draw->AddRectFilled(ImVec2(x, top), ImVec2(from, bottom), dim);
+      x = std::max(x, to);
+    }
+    if (x < screen.Max.x) draw->AddRectFilled(ImVec2(x, top), ImVec2(screen.Max.x, bottom), dim);
+  }
+  draw->PopClipRect();
+}
 
 // The header: the File menu, the transport, the project name, the song settings and the meters, with the line under them. Returns where the
 // song is (the tick to show as the playhead, and the beat and bar lengths in ticks).
@@ -28,6 +63,7 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave, float&
     gFileX = ImGui::GetItemRectMin().x;
     ImGui::SameLine(0, 0); ImGui::SetCursorPosY(lineY);
     if (ImGui::BeginPopup("filemenu")) {
+      dimAroundPopups();   // the rest of the interface dims while the menu is open
       // Rows in the normal text colour (a grey row would look unavailable), the shortcuts dim and right-aligned.
       const float menuWidth = app::menuWidth({{"Open...", "Ctrl+O"}, {"New", ""}, {"New From Existing", ""}, {"Save", "Ctrl+S"}, {"Save as...", "Ctrl+Shift+S"}, {"Export WAV...", ""}, {"Backups...", ""}, {"Recent", ""}, {"Demos", ""}});
       if (app::menuRow("Open...", "Ctrl+O", menuWidth)) { gRequest = DialogRequest::Open; ImGui::CloseCurrentPopup(); }
@@ -65,8 +101,8 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave, float&
           for (const auto& entry : std::filesystem::directory_iterator(folder, ignored))
             if (entry.is_regular_file(ignored) && entry.path().extension() == ".wax") songs.push_back(entry.path());
         std::sort(songs.begin(), songs.end());
-        for (const std::filesystem::path& song : songs)
-          if (ImGui::MenuItem(song.stem().generic_string().c_str())) { gOpenRecent = song.generic_string(); ImGui::CloseCurrentPopup(); }
+        for (const std::filesystem::path& demo : songs)
+          if (ImGui::MenuItem(demo.stem().generic_string().c_str())) { gOpenRecent = demo.generic_string(); ImGui::CloseCurrentPopup(); }
         if (songs.empty()) ImGui::TextUnformatted(folder.empty() ? "No demos folder found." : "No songs in the demos folder.");
         ImGui::Separator();
         if (ImGui::MenuItem("Choose the folder...")) { gRequest = DialogRequest::DemosFolder; ImGui::CloseCurrentPopup(); }
