@@ -944,3 +944,15 @@ WAX_TEST("document", testChordFitness) {
   const auto v = ch::voice(*ch::chordFromText("G7"), ch::voice(*dm7, {}, 4), 4);
   check(v.size() == 4, "voiced to the lane's columns");
 }
+
+WAX_TEST("document", testSaveSwing) {
+  // the swing set in the header (the master tempo node) is the song's swing in the saved file, and reads back as it was set
+  const std::string songs = WAX_TEST_SONGS;
+  wax::Document doc(wax::loadProject(songs + "/jawharp.wax"));
+  doc.apply(std::make_unique<wax::SetParam>("master", "m", "swing", 56));
+  const std::string text = wax::serializeProject(doc.project());
+  const wax::Json saved = wax::Json::parse(text);
+  check(saved["song"].contains("swing") && std::abs(saved["song"]["swing"].get<double>() - 0.56) < 1e-9, "the swing is saved on the song");
+  const wax::Project again = wax::parseProject(text);
+  check(std::abs(again.song.swing - 0.56) < 1e-9, "and reads back as set");
+}
