@@ -9,6 +9,24 @@
 #include "project/master.h"
 
 namespace wax {
+
+namespace {
+
+// A row as the web reads it: cells split by any run of white space. A row pasted from the Windows clipboard by an older build
+// can hold a carriage return between cells; it is read as a space, as the web app does. Other rows are left exactly as they are.
+std::string tidyRow(const std::string& row) {
+  if (row.find_first_of("\r\t\n") == std::string::npos) return row;
+  std::string out;
+  bool gap = false;
+  for (const char c : row) {
+    if (c == ' ' || c == '\r' || c == '\t' || c == '\n') { gap = !out.empty(); continue; }
+    if (gap) { out += ' '; gap = false; }
+    out += c;
+  }
+  return out;
+}
+
+}  // namespace
 namespace {
 
 constexpr const char* kFormat = "webtracker";
@@ -126,6 +144,7 @@ Lane readLane(const Json& data) {
     if (p.contains("color")) pattern.color = p["color"];
     pattern.index = p.value("index", 0);
     pattern.rows = p.value("rows", std::vector<std::string>());
+    for (std::string& row : pattern.rows) row = tidyRow(row);
     lane.patterns.push_back(std::move(pattern));
   }
   for (const Json& p : data.value("placements", Json::array())) {

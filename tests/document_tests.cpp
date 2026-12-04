@@ -194,6 +194,10 @@ WAX_TEST("document", testBlockEdit) {
   check(row(2).substr(0, 6) == "C-4 40" && row(3).substr(0, 6) == "D-4 41", "the block lands at the cursor");
   doc.undo();
   check(row(2) == "E-4 42 .... ......" , "undo takes back the whole paste in one step");
+  ed.moveTo(4, 0);
+  check(ed.paste("C-4\t40\r\nD-4\t41\r\n"), "text from the Windows clipboard pastes");
+  check(row(2).substr(0, 6) == "C-4 40" && row(3).substr(0, 6) == "D-4 41" && row(3).find('\r') == std::string::npos, "its carriage returns do not end up in the cells");
+  doc.undo();
   ed.moveTo(2, 0);
   ed.extend(1, 1);
   check(ed.cut(), "cut works");
@@ -955,4 +959,21 @@ WAX_TEST("document", testSaveSwing) {
   check(saved["song"].contains("swing") && std::abs(saved["song"]["swing"].get<double>() - 0.56) < 1e-9, "the swing is saved on the song");
   const wax::Project again = wax::parseProject(text);
   check(std::abs(again.song.swing - 0.56) < 1e-9, "and reads back as set");
+}
+
+WAX_TEST("document", testCarriageReturnRows) {
+  // a row with a stray carriage return between its cells (pasted from the Windows clipboard by an older build) reads as the web reads it
+  const std::string songs = WAX_TEST_SONGS;
+  wax::Json data = wax::Json::parse(wax::serializeProject(wax::loadProject(songs + "/jawharp.wax")));
+  wax::Json& lane = data["lanes"][1];
+  wax::Json& pattern = lane["patterns"].begin().value();
+  std::string first = pattern["rows"][0].get<std::string>();
+  const std::size_t space = first.find(' ');
+  const std::string broken = first.substr(0, space) + "\r" + first.substr(space);
+  pattern["rows"][0] = broken;
+  const wax::Project project = wax::parseProject(data.dump());
+  bool clean = false;
+  for (const wax::Lane& l : project.lanes)
+    if (l.id == lane["id"].get<std::string>()) clean = l.patterns.front().rows.front() == first || l.patterns.front().rows.front().find('\r') == std::string::npos;
+  check(clean, "the carriage return reads as the space between cells");
 }

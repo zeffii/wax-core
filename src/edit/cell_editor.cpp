@@ -603,6 +603,7 @@ bool CellEditor::paste(const std::string& text) {
   std::vector<std::vector<std::string>> rows;
   std::istringstream lines(text);
   for (std::string line; std::getline(lines, line);) {
+    line.erase(std::remove(line.begin(), line.end(), '\r'), line.end());   // (Windows puts \r\n between the lines it copies)
     std::vector<std::string> cells;
     std::istringstream words(line);
     for (std::string cell; std::getline(words, cell, '\t');) cells.push_back(cell);
