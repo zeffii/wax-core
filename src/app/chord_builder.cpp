@@ -362,6 +362,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
         ImGui::SameLine();
         if (textButton(s.chord.name.c_str(), s.chord.name == slot.chord, true)) { stopAuditions(b, ring); audition(b, ring, ch::voice(s.chord, {}, 4), 0, kAuditionSeconds); }
         if (ImGui::IsItemHovered() && !s.why.empty()) ImGui::SetTooltip("%s", s.why.c_str());
+        if (s.wildcard) { ImGui::SameLine(0, 4 * scale); ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarm), "*"); }
         ImGui::SameLine(150 * scale);
         if (textButton("keep")) keptIndex = static_cast<int>(i);
         ImGui::SameLine(0, 12 * scale);

@@ -375,8 +375,8 @@ Gaps against the web's graph rail:
 ## Chord progression builder (native only, Ctrl+Alt+P)
 
 src/app/chord_fitness.{h,cpp} (logic, tested) and src/app/chord_builder.{h,cpp} (window). Slots on a strip of bars; a slot is set
-(typed chord), or open with optional notes it should hold. Suggestions are every root x 17 chord kinds, scored as a weighted sum of
-19 features (root motion, shared notes, smooth voices, key fit, hint fit, lead into the next chord, chord kind, repeat, one note moves). Keep / no
+(typed chord), or open with optional notes it should hold. Suggestions are every root x 20 chord kinds, scored as a weighted sum of
+20 features (root motion, shared notes, smooth voices, key fit, hint fit, lead into the next chord, chord kind, repeat, one note moves, dissonant colour; a wildcard slot keeps one clashing chord in the list). Keep / no
 nudges the weights (perceptron step against the mean of what was shown); the taste is one per user, in settings `chordTaste`.
 Write to lane: one pattern per chord, cut where chords start, reused when identical; one undo step.
 Later: a web port if wanted; per-slot "lock" vs "kept"; bass note / inversions as features; more chord kinds.

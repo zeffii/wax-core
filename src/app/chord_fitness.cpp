@@ -70,7 +70,7 @@ const std::vector<Kind>& kinds() {
       {"m7", {0, 3, 7, 10}},    {"m9", {0, 3, 7, 10, 14}},  {"maj9", {0, 4, 7, 11, 14}}, {"9", {0, 4, 7, 10, 14}},
       {"sus2", {0, 2, 7}},      {"sus4", {0, 5, 7}},        {"7sus4", {0, 5, 7, 10}},    {"m11", {0, 3, 7, 10, 14, 17}},
       {"6", {0, 4, 7, 9}},      {"m6", {0, 3, 7, 9}},       {"dim", {0, 3, 6}},          {"m7b5", {0, 3, 6, 10}},
-      {"add9", {0, 4, 7, 14}},
+      {"add9", {0, 4, 7, 14}},  {"m(add9)", {0, 3, 7, 14}},  {"maj7#11", {0, 4, 7, 11, 18}}, {"7b9", {0, 4, 7, 10, 13}},
   };
   return table;
 }
@@ -143,7 +143,7 @@ const char* featureName(int feature) {
   static const char* const kNames[kFeatureCount] = {"fifth down", "fifth up", "step", "third", "tritone", "same root",
                                                     "shared notes", "smooth voices", "in key", "holds your notes", "leads on",
                                                     "minor", "major", "dominant", "sus", "diminished", "extended", "repeat",
-                                                    "one note moves"};
+                                                    "one note moves", "dissonant colour"};
   return feature >= 0 && feature < kFeatureCount ? kNames[feature] : "";
 }
 
@@ -168,6 +168,12 @@ Features featuresOf(const Chord& candidate, const Context& context) {
     const std::vector<int> from = voice(prev, {}, 4);
     f[kSmooth] = std::max(0.0, 1 - motion(from, voice(candidate, from, 4)) / 5);
   }
+  // dissonance beyond the usual colour: one rub (a major seventh against the root, a ninth against a minor third) is the sound of
+  // these chords and does not count; a second rub, or a flat ninth against the root, does
+  int clashes = 0;
+  for (const int a : pcs) clashes += pcs.count((a + 1) % 12) ? 1 : 0;
+  if (pcs.count((candidate.root + 1) % 12)) clashes++;
+  f[kClash] = clashes >= 2 ? 1 : 0;
   if (const std::set<int> key = keyOf(context); !key.empty()) {
     int inside = 0;
     for (const int pc : pcs) inside += key.count(pc) ? 1 : 0;
@@ -203,7 +209,8 @@ Taste defaultTaste() {
                    0.8, 1.2, 0.4,                     // in key, holds the asked notes, leads on
                    0.2, 0.15, 0.1, 0.15, -0.1, 0.25,  // kinds
                    -1.0,                              // repeat
-                   0.7};                              // one note moves
+                   0.7,                               // one note moves
+                   -0.3};                             // dissonant colour (rare until it is kept)
   return taste;
 }
 
@@ -258,6 +265,17 @@ std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int 
     std::sort(parts.begin(), parts.end(), std::greater<>());
     for (std::size_t k = 0; k < 3 && parts[k].first > 0.05; k++) s.why += (k ? ", " : "") + std::string(featureName(parts[k].second));
     out.push_back(std::move(s));
+  }
+  const auto clashing = [](const Suggestion& s) { return s.features[kClash] > 0; };
+  if (count >= 4 && !out.empty() && std::none_of(out.begin(), out.end(), clashing)) {
+    const auto wild = std::find_if(all.begin(), all.end(), [&](const Suggestion& s) {
+      return clashing(s) && std::none_of(out.begin(), out.end(), [&](const Suggestion& o) { return o.chord.name == s.chord.name; });
+    });
+    if (wild != all.end()) {
+      out.back() = *wild;
+      out.back().wildcard = true;
+      out.back().why = "a dissonant colour, now and then";
+    }
   }
   return out;
 }

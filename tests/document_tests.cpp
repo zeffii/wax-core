@@ -991,3 +991,15 @@ WAX_TEST("document", testChordOneNote) {
   const ch::Taste loaded = ch::tasteFromJson(old);
   check(loaded.weights[0] == 2.5 && loaded.weights[ch::kOneNote] == ch::defaultTaste().weights[ch::kOneNote], "a taste saved before the feature keeps what it learned");
 }
+
+WAX_TEST("document", testChordWildcard) {
+  namespace ch = wax::chords;
+  ch::Context context;
+  context.previous = ch::chordFromText("Dm7");
+  check(ch::featuresOf(*ch::chordFromText("Cmaj7"), context)[ch::kClash] == 0, "a major seventh is colour, not a clash");
+  check(ch::featuresOf(*ch::chordFromText("Cmaj7#11"), context)[ch::kClash] == 1 && ch::featuresOf(*ch::chordFromText("C7b9"), context)[ch::kClash] == 1, "two rubs, or a flat ninth, clash");
+  check(ch::featuresOf(*ch::chordFromText("Am"), context)[ch::kClash] == 0, "a minor triad does not clash");
+  const auto list = ch::suggest(ch::defaultTaste(), context, 8);
+  check(std::any_of(list.begin(), list.end(), [](const ch::Suggestion& s) { return s.features[ch::kClash] > 0; }), "a dissonant chord is always within reach");
+  check(ch::chordFromText("Ebmaj7#11") && ch::chordFromText("Am(add9)") && ch::chordFromText("G7b9"), "the colour chords read back by name");
+}

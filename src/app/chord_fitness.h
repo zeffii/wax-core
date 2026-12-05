@@ -50,6 +50,7 @@ enum Feature : int {
   kMinor, kMajor, kDominant, kSus, kDiminished, kExtended,     // what kind of chord it is
   kRepeat,                                                     // the same chord again
   kOneNote,                                                    // one note away: a single note moves by a step (or one is added or let go)
+  kClash,                                                      // dissonance: notes a semitone (or a minor ninth) apart inside the chord
   kFeatureCount
 };
 const char* featureName(int feature);
@@ -80,8 +81,11 @@ struct Suggestion {
   double score = 0;
   Features features{};
   std::string why;   // the two or three features that raised it most ("fifth down, smooth voices")
+  bool wildcard = false;   // not in the top of the list: the best dissonant chord, offered now and then for colour
 };
 // The best `count` chords for the context, at most two on any one root so the list has range; chords in `skip` (names) left out.
+// When none of them clashes, the last place goes to the best chord that does (a wildcard): dissonance stays rare in the list but
+// always within reach, and keeping it teaches the taste to like it.
 std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int count, const std::vector<std::string>& skip = {});
 
 // Learning: the kept (or turned down) suggestion against all those that were shown with it.
