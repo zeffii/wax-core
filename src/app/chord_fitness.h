@@ -35,6 +35,11 @@ const std::vector<Kind>& kinds();
 Chord makeChord(int root, const Kind& kind);
 // A chord typed by the user ("Dm9", "F#7sus4", "Bb/D"); nothing when it cannot be read.
 std::optional<Chord> chordFromText(const std::string& text);
+// The name of the chord some notes make (note numbers, any octave), when they make one of the kinds above exactly; a chord whose
+// root is the lowest note wins over another reading of the same notes ("A C E G" is Am7, not C6). Nothing otherwise.
+std::optional<std::string> nameOfNotes(const std::vector<int>& notes);
+// The notes as a hint ("D F A"), lowest first, each pitch class once.
+std::string hintOfNotes(const std::vector<int>& notes);
 // Pitch classes named in a hint ("D F A", "C# E"): the notes the user wants the chord to hold.
 std::vector<int> hintPitches(const std::string& text);
 

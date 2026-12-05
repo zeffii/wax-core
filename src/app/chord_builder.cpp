@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cctype>
 #include <map>
+#include <optional>
+#include <set>
 
 #include "app/config.h"
 #include "app/song_keys.h"
@@ -91,6 +94,107 @@ std::vector<std::vector<int>> voicings(const ChordBuilder& b, int columns) {
     out.push_back(previous);
   }
   return out;
+}
+
+// The note a cell holds ("C-4" is 60, as noteCell writes it); -1 for a note off or cut, nothing for an empty or other cell.
+std::optional<int> noteOfCell(const std::string& cell) {
+  if (cell == "===" || cell == "^^^") return -1;
+  static const char* const kNames[12] = {"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"};
+  if (cell.size() < 3) return std::nullopt;
+  for (int pc = 0; pc < 12; pc++) {
+    if (cell.compare(0, 2, kNames[pc]) != 0) continue;
+    const std::string octave = cell.substr(2);
+    if (octave.empty() || !std::all_of(octave.begin(), octave.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) return std::nullopt;
+    return (std::stoi(octave) + 1) * 12 + pc;
+  }
+  return std::nullopt;
+}
+
+std::vector<std::string> cellsOf(const std::string& row) {
+  std::vector<std::string> out;
+  std::size_t at = 0;
+  while (at <= row.size()) {
+    const std::size_t space = row.find(' ', at);
+    out.push_back(row.substr(at, space == std::string::npos ? std::string::npos : space - at));
+    if (space == std::string::npos) break;
+    at = space + 1;
+  }
+  return out;
+}
+
+// Fills the strip from the notes already in the lane: every tick where a note starts (or the strip's first tick, when notes are
+// held into it) becomes a slot holding what sounds then. Notes that make a chord the builder knows set the slot to it; any other
+// notes leave it open with them as its hint, so the suggestions keep them. A slot sounding the same notes as the one before is
+// left out. The lane is not changed.
+void readFromLane(ChordBuilder& b, Document& doc, const Engine& engine) {
+  b.readPending = false;
+  const Lane* lane = nullptr;
+  for (const Lane& l : doc.project().lanes) if (l.id == b.lane) lane = &l;
+  if (!lane) return;
+  const std::vector<Column>& columns = engine.laneColumns(b.lane);
+  std::vector<std::size_t> noteCells;
+  for (std::size_t i = 0; i < columns.size(); i++) if (columns[i].kind == ColumnKind::Note && columns[i].target.empty()) noteCells.push_back(i);
+  if (noteCells.empty()) return;
+  const int end = b.start + b.bars * ticksPerBar(doc.project().song);
+
+  struct Event { int tick; std::size_t column; int note; };   // note -1: let go
+  std::vector<Event> events;
+  for (const Placement& placement : lane->placements) {
+    const Pattern* pattern = nullptr;
+    for (const Pattern& p : lane->patterns) if (p.id == placement.pattern) pattern = &p;
+    if (!pattern) continue;
+    const int rows = std::min(placement.length, static_cast<int>(pattern->rows.size()));
+    for (int r = 0; r < rows && placement.start + r < end; r++) {
+      const std::vector<std::string> cells = cellsOf(pattern->rows[static_cast<std::size_t>(r)]);
+      for (std::size_t c = 0; c < noteCells.size(); c++) {
+        if (noteCells[c] >= cells.size()) continue;
+        if (const auto note = noteOfCell(cells[noteCells[c]])) events.push_back({placement.start + r, c, *note});
+      }
+    }
+  }
+  std::stable_sort(events.begin(), events.end(), [](const Event& x, const Event& y) { return x.tick < y.tick; });
+
+  std::vector<int> held(noteCells.size(), -1);
+  const auto sounding = [&] {
+    std::vector<int> notes;
+    for (const int n : held) if (n >= 0) notes.push_back(n);
+    std::sort(notes.begin(), notes.end());
+    return notes;
+  };
+  std::vector<ChordSlot> slots;
+  std::set<int> lastPitches;
+  const auto addSlot = [&](int tick) {
+    const std::vector<int> notes = sounding();
+    if (notes.empty()) return;
+    std::set<int> pitches;
+    for (const int n : notes) pitches.insert(n % 12);
+    if (pitches == lastPitches) return;
+    lastPitches = pitches;
+    ChordSlot slot{tick - b.start, "", "", {}};
+    if (const auto name = ch::nameOfNotes(notes)) slot.chord = *name;
+    else slot.hint = ch::hintOfNotes(notes);
+    slots.push_back(std::move(slot));
+  };
+  std::size_t i = 0;
+  for (; i < events.size() && events[i].tick < b.start; i++) held[events[i].column] = events[i].note;   // what is held into the strip
+  if (i == events.size() || events[i].tick > b.start) addSlot(b.start);
+  while (i < events.size()) {
+    const int tick = events[i].tick;
+    bool started = false;
+    for (; i < events.size() && events[i].tick == tick; i++) {
+      held[events[i].column] = events[i].note;
+      started |= events[i].note >= 0;
+    }
+    if (started) addSlot(tick);
+    else if (sounding().empty()) lastPitches.clear();   // a silence: a chord after it counts even when it is the same
+  }
+  if (slots.empty()) return;
+  b.slots = std::move(slots);
+  b.selected = -1;
+  select(b, 0);
+  int set = 0;
+  for (const ChordSlot& s : b.slots) set += s.chord.empty() ? 0 : 1;
+  b.status = "Read " + std::to_string(b.slots.size()) + " chords from " + b.lane + (set < static_cast<int>(b.slots.size()) ? " (" + std::to_string(static_cast<int>(b.slots.size()) - set) + " left open, with their notes as hints)." : ".");
 }
 
 // One pattern per chord, cut where the chords start; a chord that comes back voiced the same and as long reuses its pattern.
@@ -242,10 +346,12 @@ void drawStrip(ChordBuilder& b, const Song& song, LiveRing& ring) {
 }  // namespace
 
 void showChordBuilder(ChordBuilder& builder, const std::string& lane, int cursorTick, int barTicks) {
-  if (builder.lane != lane) { builder.slots.clear(); builder.selected = -1; }
+  const int start = std::max(0, cursorTick) / std::max(1, barTicks) * std::max(1, barTicks);
+  const bool fresh = builder.lane != lane || builder.start != start || builder.slots.empty();
+  if (fresh) { builder.slots.clear(); builder.selected = -1; builder.readPending = true; }
   builder.open = true;
   builder.lane = lane;
-  builder.start = std::max(0, cursorTick) / std::max(1, barTicks) * std::max(1, barTicks);
+  builder.start = start;
   builder.stale = true;
 }
 
@@ -257,6 +363,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
   }
   if (!b.open) return false;
   loadTaste(b);
+  if (b.readPending) readFromLane(b, doc, engine);
   const Song& song = doc.project().song;
   const float scale = ImGui::GetStyle().FontScaleDpi;
   ImGui::SetNextWindowSize(ImVec2(640 * scale, 470 * scale), ImGuiCond_FirstUseEver);
@@ -291,7 +398,9 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     ImGui::SameLine(0, 18 * scale);
     helpMark("Click the strip for a chord slot, drag it along (Alt: off the beat), right-click to remove it.\n"
              "Type a chord to set it, or the notes it should hold to steer the suggestions.\n"
-             "Keep the suggestions you like and turn down the rest: the ranking learns your taste, for every song.");
+             "Keep the suggestions you like and turn down the rest: the ranking learns your taste, for every song.\n"
+             "Opened on a lane that has notes, the strip starts from them: known chords are set, other notes become hints.\n"
+             "Read lane does that again (the slots on the strip are replaced).");
     // (chords past the strip's end stay, out of sight, until the strip is long enough again)
     drawStrip(b, song, ring);
 
@@ -322,6 +431,8 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     }
     ImGui::SameLine(0, 14 * scale);
     if (textButton("Write to lane")) written = writeToLane(b, doc, engine);
+    ImGui::SameLine(0, 14 * scale);
+    if (textButton("Read lane")) { stopAuditions(b, ring); readFromLane(b, doc, engine); }   // the strip again from what the lane holds now
     ImGui::SameLine(0, 14 * scale);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "%s", b.status.c_str());
     ImGui::Separator();

@@ -99,6 +99,38 @@ std::optional<Chord> chordFromText(const std::string& text) {
   return chord;
 }
 
+std::optional<std::string> nameOfNotes(const std::vector<int>& notes) {
+  if (notes.empty()) return std::nullopt;
+  std::set<int> have;
+  for (const int n : notes) have.insert(((n % 12) + 12) % 12);
+  const int bass = ((*std::min_element(notes.begin(), notes.end()) % 12) + 12) % 12;
+  std::optional<std::string> found;
+  for (int root = 0; root < 12; root++) {
+    for (const Kind& kind : kinds()) {
+      std::set<int> made;
+      for (const int o : kind.offsets) made.insert((root + o) % 12);
+      if (made != have) continue;
+      const std::string name = std::string(kRootNames[root]) + kind.suffix;
+      if (root == bass) return name;
+      if (!found) found = name;
+    }
+  }
+  return found;
+}
+
+std::string hintOfNotes(const std::vector<int>& notes) {
+  std::vector<int> sorted = notes;
+  std::sort(sorted.begin(), sorted.end());
+  std::string out;
+  std::set<int> seen;
+  for (const int n : sorted) {
+    const int pc = ((n % 12) + 12) % 12;
+    if (!seen.insert(pc).second) continue;
+    out += (out.empty() ? "" : " ") + std::string(kRootNames[pc]);
+  }
+  return out;
+}
+
 std::vector<int> hintPitches(const std::string& text) {
   static const int kLetters[7] = {9, 11, 0, 2, 4, 5, 7};   // A B C D E F G
   std::vector<int> out;

@@ -32,6 +32,7 @@ struct ChordBuilder {
   int dragging = -1;
   std::vector<chords::Suggestion> shown;
   bool stale = true;                 // the suggestions need working out again
+  bool readPending = false;          // the strip is to be filled from the notes already in the lane (done on the next draw)
   char chordBox[32] = {}, hintBox[64] = {};
   bool tasteLoaded = false;
   chords::Taste taste;
@@ -40,7 +41,8 @@ struct ChordBuilder {
   std::string status;
 };
 
-// Opens the builder on a lane, the strip starting at the bar the cursor is in.
+// Opens the builder on a lane, the strip starting at the bar the cursor is in. A strip opened afresh (another lane or another bar,
+// or nothing on it yet) is filled from the chords already written there.
 void showChordBuilder(ChordBuilder& builder, const std::string& lane, int cursorTick, int ticksPerBar);
 
 // Draws the window when open. True when the lane was written (the caller syncs the lanes).

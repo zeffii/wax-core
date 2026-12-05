@@ -379,4 +379,8 @@ src/app/chord_fitness.{h,cpp} (logic, tested) and src/app/chord_builder.{h,cpp} 
 20 features (root motion, shared notes, smooth voices, key fit, hint fit, lead into the next chord, chord kind, repeat, one note moves, dissonant colour; a wildcard slot keeps one clashing chord in the list). Keep / no
 nudges the weights (perceptron step against the mean of what was shown); the taste is one per user, in settings `chordTaste`.
 Write to lane: one pattern per chord, cut where chords start, reused when identical; one undo step.
+Opened on a lane (another lane or bar, or an empty strip), the strip is filled from the notes already there: a slot at every
+tick where a note starts (and at the strip's start for notes held into it); notes that make a known chord kind exactly set the slot
+(the root that is the bass wins: A C E G over A is Am7), others leave it open with them as the hint; a slot sounding the same notes as
+the one before is left out. Read lane does it again. Inversions are not kept: Write to lane voices the chords afresh.
 Later: a web port if wanted; per-slot "lock" vs "kept"; bass note / inversions as features; more chord kinds.

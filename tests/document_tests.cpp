@@ -1003,3 +1003,13 @@ WAX_TEST("document", testChordWildcard) {
   check(std::any_of(list.begin(), list.end(), [](const ch::Suggestion& s) { return s.features[ch::kClash] > 0; }), "a dissonant chord is always within reach");
   check(ch::chordFromText("Ebmaj7#11") && ch::chordFromText("Am(add9)") && ch::chordFromText("G7b9"), "the colour chords read back by name");
 }
+
+WAX_TEST("document", testChordNameOfNotes) {
+  namespace ch = wax::chords;
+  check(ch::nameOfNotes({57, 60, 64, 67}).value_or("") == "Am7", "A C E G over A is Am7 (the bass decides, not C6)");
+  check(ch::nameOfNotes({60, 64, 67, 69}).value_or("") == "C6", "the same notes over C are C6");
+  check(ch::nameOfNotes({50, 65, 69, 72}).value_or("") == "Dm7", "any octave and spacing");
+  check(ch::nameOfNotes({64, 67, 72}).value_or("") == "C", "an inversion still names its root");
+  check(!ch::nameOfNotes({60, 62}), "two notes are no chord the builder knows");
+  check(ch::hintOfNotes({62, 50, 65}) == "D F", "a hint lists each pitch class once, lowest first");
+}
