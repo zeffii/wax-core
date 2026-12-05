@@ -33,6 +33,19 @@ double motion(const std::vector<int>& from, const std::vector<int>& to) {
   return sum / static_cast<double>(n);
 }
 
+// 1 when the two chords differ in a single note that moves by a semitone or a tone (C to Em, Am to F, G7 to G7sus4);
+// 0.5 when one chord is the other with one note added or let go (C to Cmaj7); otherwise 0.
+double oneNoteApart(const std::set<int>& from, const std::set<int>& to) {
+  std::vector<int> gone, added;
+  for (const int pc : from) if (!to.count(pc)) gone.push_back(pc);
+  for (const int pc : to) if (!from.count(pc)) added.push_back(pc);
+  if (gone.size() == 1 && added.size() == 1) {
+    const int step = std::abs(gone[0] - added[0]) % 12;
+    return std::min(step, 12 - step) <= 2 ? 1 : 0;
+  }
+  return gone.size() + added.size() == 1 ? 0.5 : 0;
+}
+
 }  // namespace
 
 std::set<int> keyOf(const Context& context) {
@@ -129,7 +142,8 @@ std::vector<int> voice(const Chord& chord, const std::vector<int>& previous, int
 const char* featureName(int feature) {
   static const char* const kNames[kFeatureCount] = {"fifth down", "fifth up", "step", "third", "tritone", "same root",
                                                     "shared notes", "smooth voices", "in key", "holds your notes", "leads on",
-                                                    "minor", "major", "dominant", "sus", "diminished", "extended", "repeat"};
+                                                    "minor", "major", "dominant", "sus", "diminished", "extended", "repeat",
+                                                    "one note moves"};
   return feature >= 0 && feature < kFeatureCount ? kNames[feature] : "";
 }
 
@@ -150,6 +164,7 @@ Features featuresOf(const Chord& candidate, const Context& context) {
     f[kCommon] = static_cast<double>(shared) / static_cast<double>(pcs.size());
     f[kSameRoot] = interval == 0 && before != pcs;
     f[kRepeat] = before == pcs;
+    f[kOneNote] = oneNoteApart(before, pcs);
     const std::vector<int> from = voice(prev, {}, 4);
     f[kSmooth] = std::max(0.0, 1 - motion(from, voice(candidate, from, 4)) / 5);
   }
@@ -187,15 +202,18 @@ Taste defaultTaste() {
                    0.5, 0.6,                          // shared notes, smooth voices
                    0.8, 1.2, 0.4,                     // in key, holds the asked notes, leads on
                    0.2, 0.15, 0.1, 0.15, -0.1, 0.25,  // kinds
-                   -1.0};                             // repeat
+                   -1.0,                              // repeat
+                   0.7};                              // one note moves
   return taste;
 }
 
 Taste tasteFromJson(const Json& json) {
   Taste taste = defaultTaste();
   if (!json.is_object()) return taste;
-  if (json.contains("weights") && json["weights"].is_array() && json["weights"].size() == static_cast<std::size_t>(kFeatureCount))
-    for (int i = 0; i < kFeatureCount; i++) if (json["weights"][static_cast<std::size_t>(i)].is_number()) taste.weights[static_cast<std::size_t>(i)] = json["weights"][static_cast<std::size_t>(i)].get<double>();
+  // a taste saved before a feature was added has fewer weights: those it has are kept, the new ones start from the defaults
+  if (json.contains("weights") && json["weights"].is_array())
+    for (std::size_t i = 0; i < std::min(json["weights"].size(), static_cast<std::size_t>(kFeatureCount)); i++)
+      if (json["weights"][i].is_number()) taste.weights[i] = json["weights"][i].get<double>();
   taste.kept = json.value("kept", 0);
   taste.turnedDown = json.value("turnedDown", 0);
   return taste;

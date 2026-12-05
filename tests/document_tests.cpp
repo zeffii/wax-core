@@ -977,3 +977,17 @@ WAX_TEST("document", testCarriageReturnRows) {
     if (l.id == lane["id"].get<std::string>()) clean = l.patterns.front().rows.front() == first || l.patterns.front().rows.front().find('\r') == std::string::npos;
   check(clean, "the carriage return reads as the space between cells");
 }
+
+WAX_TEST("document", testChordOneNote) {
+  namespace ch = wax::chords;
+  ch::Context context;
+  context.previous = ch::chordFromText("Am");
+  check(ch::featuresOf(*ch::chordFromText("F"), context)[ch::kOneNote] == 1, "Am to F: one note moves by a step");
+  check(ch::featuresOf(*ch::chordFromText("Am7"), context)[ch::kOneNote] == 0.5, "Am to Am7: one note added");
+  check(ch::featuresOf(*ch::chordFromText("D"), context)[ch::kOneNote] == 0, "Am to D: more than one note");
+  wax::Json old = ch::tasteToJson(ch::defaultTaste());
+  old["weights"].erase(old["weights"].size() - 1);
+  old["weights"][0] = 2.5;
+  const ch::Taste loaded = ch::tasteFromJson(old);
+  check(loaded.weights[0] == 2.5 && loaded.weights[ch::kOneNote] == ch::defaultTaste().weights[ch::kOneNote], "a taste saved before the feature keeps what it learned");
+}

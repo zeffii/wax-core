@@ -49,6 +49,7 @@ enum Feature : int {
   kKeyFit, kHintFit, kIntoNext,                                // fits the key of the progression; holds the asked notes; leads into the next chord
   kMinor, kMajor, kDominant, kSus, kDiminished, kExtended,     // what kind of chord it is
   kRepeat,                                                     // the same chord again
+  kOneNote,                                                    // one note away: a single note moves by a step (or one is added or let go)
   kFeatureCount
 };
 const char* featureName(int feature);
