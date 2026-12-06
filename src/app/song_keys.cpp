@@ -52,6 +52,15 @@ void applyReaching(Document& doc, std::unique_ptr<Edit> edit, int lastTick) {
   else doc.apply(std::move(edit));
 }
 
+// Whether any pattern of the lane plays between ticks `from` and `to`.
+bool playsBetween(const Lane& lane, int from, int to) {
+  for (const Placement& p : lane.placements) {
+    const Pattern* pattern = seq::patternOf(lane, p.pattern);
+    if (pattern && p.start < to && p.start + std::min(p.length, static_cast<int>(pattern->rows.size())) > from) return true;
+  }
+  return false;
+}
+
 int glueBlock(Document& doc, Engine& engine, const SequenceBlock& block, bool fillEmpty) {
   std::vector<Lane> changed;
   for (int i = block.first; i <= block.last && i < static_cast<int>(doc.project().lanes.size()); i++) {
@@ -86,7 +95,7 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
     // the caret may go on past the song's end: the song grows when something is put there (Home and End keep to the song)
     const auto toRow = [&](int row) { editor.moveTo(std::clamp(row, 0, kMaxSongTicks / cell - 1) * cell, editor.cell()); };
     const int row = editor.tick() / cell;
-    // Shift with a movement key grows a block from where the cursor was; Delete clears it, G glues it; any other key drops it
+    // Shift with a movement key grows a block from where the cursor was; Delete clears it, G glues it, I fills an empty one with a pattern; any other key drops it
     const ImGuiKey movers[] = {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_PageUp, ImGuiKey_PageDown, ImGuiKey_Home, ImGuiKey_End, ImGuiKey_LeftArrow, ImGuiKey_RightArrow};
     bool extending = false;
     if (io.KeyShift) for (ImGuiKey k : movers) extending |= ImGui::IsKeyPressed(k);
@@ -94,7 +103,7 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
     if (!extending && state.selecting) {
       for (int k = ImGuiKey_Tab; k < ImGuiKey_GamepadStart; k++) {   // (the keyboard's keys)
         const ImGuiKey key = static_cast<ImGuiKey>(k);
-        if (key == ImGuiKey_Delete || key == ImGuiKey_Backspace || key == ImGuiKey_G || (key >= ImGuiKey_LeftCtrl && key <= ImGuiKey_RightSuper)) continue;
+        if (key == ImGuiKey_Delete || key == ImGuiKey_Backspace || key == ImGuiKey_G || key == ImGuiKey_I || (key >= ImGuiKey_LeftCtrl && key <= ImGuiKey_RightSuper)) continue;
         if (ImGui::IsKeyPressed(key, false)) { state.selecting = false; break; }
       }
     }
@@ -173,15 +182,7 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
         if (block.first < 0) status = "Select a block first (Shift+arrows).";
         else {
           bool someEmpty = false;
-          for (int i = block.first; i <= block.last; i++) {
-            const Lane& l = doc.project().lanes[static_cast<std::size_t>(i)];
-            bool plays = false;
-            for (const Placement& p : l.placements) {
-              const Pattern* pat = seq::patternOf(l, p.pattern);
-              if (p.start < block.to && pat && p.start + std::min(p.length, static_cast<int>(pat->rows.size())) > block.from) plays = true;
-            }
-            someEmpty |= !plays;
-          }
+          for (int i = block.first; i <= block.last; i++) someEmpty |= !playsBetween(doc.project().lanes[static_cast<std::size_t>(i)], block.from, block.to);
           if (block.last > block.first && someEmpty) { state.glueAsk = true; state.glueBlock = block; }   // (asked below: do the empty lanes get a pattern too?)
           else {
             const int n = glueBlock(doc, engine, block, true);
@@ -201,7 +202,18 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
         change("push down", by == 1 ? "Pushed the patterns from here down 1 tick." : "Pushed the patterns from here down 16 ticks.", [&](Lane& l) { return seq::shiftPlacements(l, context, rowStart, by) != 0; });
       }
       if (!io.KeyShift) {
-        if (ImGui::IsKeyPressed(ImGuiKey_I, false)) change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, rowStart, 16, true); });
+        if (ImGui::IsKeyPressed(ImGuiKey_I, false)) {
+          if (block.first < 0) change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, rowStart, 16, true); });
+          else if (block.first != block.last) status = "Select one lane: I makes a pattern as long as the selection there.";
+          else if (playsBetween(*current, block.from, block.to)) status = "The selection has patterns in it: G merges them into one.";
+          else {   // an empty selection in one lane: a new pattern exactly as long as it (as the web)
+            const int rows = block.to - block.from;
+            if (change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, block.from, rows, true); })) {
+              status = "Inserted a pattern of " + std::to_string(rows) + " rows.";
+              state.selecting = false;
+            }
+          }
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {   // N: a pattern under the caret gets its own copy; where none is, a new empty one of 16 rows (as the web)
           if (seq::placementAt(*current, tick)) change("clone", "Cloned: this placement now has its own copy.", [&](Lane& l) { return seq::clonePlacement(l, tick); });
           else change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, rowStart, 16, false); });
