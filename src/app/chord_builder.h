@@ -20,6 +20,7 @@ struct ChordSlot {
   std::string chord;                 // empty: open, waiting for a suggestion
   std::string hint;                  // notes the chord should hold ("D F A")
   std::vector<std::string> turnedDown;   // suggestions turned down here, not offered again
+  bool locked = false;               // kept, typed or read from the lane: turning a suggestion down changes the slots after it, never this one
 };
 
 struct ChordBuilder {

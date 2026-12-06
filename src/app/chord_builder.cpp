@@ -171,7 +171,7 @@ void readFromLane(ChordBuilder& b, Document& doc, const Engine& engine) {
     if (pitches == lastPitches) return;
     lastPitches = pitches;
     ChordSlot slot{tick - b.start, "", "", {}};
-    if (const auto name = ch::nameOfNotes(notes)) slot.chord = *name;
+    if (const auto name = ch::nameOfNotes(notes)) { slot.chord = *name; slot.locked = true; }
     else slot.hint = ch::hintOfNotes(notes);
     slots.push_back(std::move(slot));
   };
@@ -195,6 +195,15 @@ void readFromLane(ChordBuilder& b, Document& doc, const Engine& engine) {
   int set = 0;
   for (const ChordSlot& s : b.slots) set += s.chord.empty() ? 0 : 1;
   b.status = "Read " + std::to_string(b.slots.size()) + " chords from " + b.lane + (set < static_cast<int>(b.slots.size()) ? " (" + std::to_string(static_cast<int>(b.slots.size()) - set) + " left open, with their notes as hints)." : ".");
+}
+
+// Every slot from `from` on that is not locked gets the best suggestion left for it, left to right, each in the light of the one before.
+void regenerateFrom(ChordBuilder& b, int from) {
+  for (std::size_t i = static_cast<std::size_t>(std::max(0, from)); i < b.slots.size(); i++) {
+    if (b.slots[i].locked) continue;
+    const auto top = ch::suggest(b.taste, contextOf(b, static_cast<int>(i)), 1, b.slots[i].turnedDown);
+    if (!top.empty()) b.slots[i].chord = top.front().chord.name;
+  }
 }
 
 // One pattern per chord, cut where the chords start; a chord that comes back voiced the same and as long reuses its pattern.
@@ -336,7 +345,8 @@ void drawStrip(ChordBuilder& b, const Song& song, LiveRing& ring) {
     const bool on = static_cast<int>(i) == b.selected, set = !s.chord.empty();
     const ImU32 ink = on ? kAccent : set ? kText : kDimText;
     dl->AddLine(ImVec2(x, at.y + 30 * scale), ImVec2(x, base), ink, on ? 2.0f : 1.0f);
-    if (set) dl->AddCircleFilled(ImVec2(x, base), 3.5f * scale, ink);
+    if (set && s.locked) dl->AddRectFilled(ImVec2(x - 3.5f * scale, base - 3.5f * scale), ImVec2(x + 3.5f * scale, base + 3.5f * scale), ink);   // locked: a square
+    else if (set) dl->AddCircleFilled(ImVec2(x, base), 3.5f * scale, ink);
     else dl->AddCircle(ImVec2(x, base), 3.5f * scale, ink);
     dl->AddText(ImVec2(x + 3 * scale, at.y + 16 * scale), ink, set ? s.chord.c_str() : (s.hint.empty() ? "?" : ("? " + s.hint).c_str()));
   }
@@ -399,6 +409,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     helpMark("Click the strip for a chord slot, drag it along (Alt: off the beat), right-click to remove it.\n"
              "Type a chord to set it, or the notes it should hold to steer the suggestions.\n"
              "Keep the suggestions you like and turn down the rest: the ranking learns your taste, for every song.\n"
+             "Keep locks a chord (a square on the strip; typed chords too). No works this chord and the unlocked ones after it out again.\n"
              "Opened on a lane that has notes, the strip starts from them: known chords are set, other notes become hints.\n"
              "Read lane does that again (the slots on the strip are replaced).");
     // (chords past the strip's end stay, out of sight, until the strip is long enough again)
@@ -444,6 +455,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       ImGui::SetNextItemWidth(110 * scale);
       if (ImGui::InputText("##chord", b.chordBox, sizeof b.chordBox)) {
         slot.chord = b.chordBox;
+        slot.locked = !slot.chord.empty();   // a chord typed in is yours: it stays
         b.stale = true;
       }
       const bool unreadable = !slot.chord.empty() && !chordOf(slot);
@@ -456,7 +468,9 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       ImGui::SameLine(0, 18 * scale);
       if (!slot.chord.empty() && textButton("Hear")) if (const auto c = chordOf(slot)) audition(b, ring, ch::voice(*c, {}, 4), 0, kAuditionSeconds);
       ImGui::SameLine(0, 14 * scale);
-      if (!slot.chord.empty() && textButton("Open it")) { slot.chord.clear(); b.chordBox[0] = 0; b.stale = true; }
+      if (!slot.chord.empty() && textButton("Open it")) { slot.chord.clear(); slot.locked = false; b.chordBox[0] = 0; b.stale = true; }
+      ImGui::SameLine(0, 14 * scale);
+      if (!slot.chord.empty() && textButton(slot.locked ? "unlock" : "lock", slot.locked)) slot.locked = !slot.locked;
 
       if (b.stale) { b.shown = ch::suggest(b.taste, contextOf(b, b.selected), 8, slot.turnedDown); b.stale = false; }
       ImGui::Spacing();
@@ -485,6 +499,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
         ch::learnKept(b.taste, kept, b.shown);
         saveTaste(b);
         slot.chord = kept.chord.name;
+        slot.locked = true;   // kept: it stays when a later suggestion is turned down
         int next = -1;   // on to the next open slot
         for (std::size_t i = static_cast<std::size_t>(b.selected) + 1; i < b.slots.size() && next < 0; i++) if (b.slots[i].chord.empty()) next = static_cast<int>(i);
         select(b, next >= 0 ? next : b.selected);
@@ -493,7 +508,8 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
         ch::learnTurnedDown(b.taste, down, b.shown);
         saveTaste(b);
         slot.turnedDown.push_back(down.chord.name);
-        b.stale = true;
+        regenerateFrom(b, b.selected);   // this slot (unless locked) and the unlocked ones after it are worked out again
+        select(b, b.selected);
       }
     } else ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "Click the strip to place a chord.");
 
