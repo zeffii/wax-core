@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <vector>
 #include <memory>
 #include <set>
 
@@ -97,19 +98,45 @@ ImVec2 bezierAt(ImVec2 a, ImVec2 b, float arm, float t) {
   return ImVec2(w0 * a.x + w1 * c1.x + w2 * c2.x + w3 * b.x, w0 * a.y + w1 * c1.y + w2 * c2.y + w3 * b.y);
 }
 
-// A wire from a to b; control and parameter wires are dashed.
+// A wire from a to b; control and parameter wires are dashed. The dashes are measured along the curve itself (a fine polyline,
+// walked by length), so every dash and every gap is the same length however the wire bends, and each dash follows the bend.
+// The pattern is stretched a little so the wire starts and ends on a whole dash.
 void drawWire(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 colour, float width, bool dashed, float scale) {
   const float arm = wireArm(a, b, scale);
   if (!dashed) { dl->AddBezierCubic(a, ImVec2(a.x + arm, a.y), ImVec2(b.x - arm, b.y), b, colour, width); return; }
-  constexpr int kSteps = 48;
-  ImVec2 prev = a;
-  float walked = 0;
-  const float dash = 7 * scale, gap = 5 * scale;
-  for (int i = 1; i <= kSteps; i++) {
-    const ImVec2 q = bezierAt(a, b, arm, static_cast<float>(i) / kSteps);
-    if (std::fmod(walked, dash + gap) < dash) dl->AddLine(prev, q, colour, width);
-    walked += std::hypot(q.x - prev.x, q.y - prev.y);
-    prev = q;
+  // the curve as short straight pieces, about 2 pixels each
+  const float roughLength = std::hypot(b.x - a.x, b.y - a.y) + 2 * arm;
+  const int steps = std::clamp(static_cast<int>(roughLength / (2 * scale)), 8, 1024);
+  std::vector<ImVec2> points(static_cast<std::size_t>(steps) + 1);
+  std::vector<float> along(points.size(), 0.0f);   // the length walked to each point
+  for (int i = 0; i <= steps; i++) {
+    points[static_cast<std::size_t>(i)] = bezierAt(a, b, arm, static_cast<float>(i) / static_cast<float>(steps));
+    if (i > 0) {
+      const ImVec2 p = points[static_cast<std::size_t>(i - 1)], q = points[static_cast<std::size_t>(i)];
+      along[static_cast<std::size_t>(i)] = along[static_cast<std::size_t>(i - 1)] + std::hypot(q.x - p.x, q.y - p.y);
+    }
+  }
+  const float total = along.back();
+  if (total <= 0) return;
+  const float dash = 6 * scale, gap = 4 * scale;
+  const int count = std::max(1, static_cast<int>(std::round((total + gap) / (dash + gap))));
+  const float stretch = (total + gap) / (static_cast<float>(count) * (dash + gap));   // whole dashes at both ends
+  const auto pointAt = [&](float d, std::size_t& k) {   // the point d along the curve; k walks forward with it
+    while (k + 1 < points.size() && along[k + 1] < d) k++;
+    if (k + 1 >= points.size()) return points.back();
+    const float span = along[k + 1] - along[k], f = span > 0 ? (d - along[k]) / span : 0.0f;
+    return ImVec2(points[k].x + (points[k + 1].x - points[k].x) * f, points[k].y + (points[k + 1].y - points[k].y) * f);
+  };
+  std::size_t k = 0;
+  std::vector<ImVec2> piece;
+  for (int n = 0; n < count; n++) {
+    const float from = static_cast<float>(n) * (dash + gap) * stretch, to = std::min(total, from + dash * stretch);
+    piece.clear();
+    piece.push_back(pointAt(from, k));
+    for (std::size_t m = k + 1; m < points.size() && along[m] < to; m++) piece.push_back(points[m]);
+    std::size_t end = k;
+    piece.push_back(pointAt(to, end));
+    dl->AddPolyline(piece.data(), static_cast<int>(piece.size()), colour, ImDrawFlags_None, width);
   }
 }
 
