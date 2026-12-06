@@ -27,7 +27,7 @@ the kit, the target to build, and the target to run.
 ## One click
 
 Double-click `build.bat` in the repo folder: it finds Visual Studio, configures the first time, builds Release and shows
-where `wax-app.exe` landed. `build.bat run` builds and then starts it.
+where `wax-app.exe` landed. `build.bat run` builds and then starts it. `build2.bat` first pulls webtracker (beside this folder, or where `WEBTRACKER` points) and wax-core, then builds the same way.
 
 ## Without VS Code
 
