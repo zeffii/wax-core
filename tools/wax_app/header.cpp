@@ -1,6 +1,5 @@
 // The header and the rail.
 #include "wax_app/app_state.h"
-#include "build_info.h"   // (generated in the build folder: WAX_BUILD_DATE, WAX_BUILD_HASH)
 
 #include <algorithm>
 #include <vector>
@@ -41,7 +40,7 @@ void dimAroundPopups() {
 
 // The header: the File menu, the transport, the project name, the song settings and the meters, with the line under them. Returns where the
 // song is (the tick to show as the playhead, and the beat and bar lengths in ticks).
-HeaderState drawHeader(Session* session, bool& follow, bool& requestSave, float& meterL, float& meterR) {
+HeaderState drawHeader(Session* session, bool& follow, bool& requestSave) {
   Player& player = *session->player;
   Document& doc = *session->doc;
   const Song& song = doc.project().song;
@@ -239,23 +238,6 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave, float&
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "time %d:%02d", seconds / 60, seconds % 60);
   }
-  // the build's date and commit, small and dim at the right end, with the meters just left of it
-  const char* build = WAX_BUILD_DATE "  " WAX_BUILD_HASH;
-  const float buildSize = ImGui::GetFontSize() * 0.85f;
-  const float buildWidth = ImGui::GetFont()->CalcTextSizeA(buildSize, FLT_MAX, 0, build).x;
-  const float rightPad = 10 * ImGui::GetStyle().FontScaleDpi;
-  ImGui::SameLine(ImGui::GetWindowWidth() - 160 * ImGui::GetStyle().FontScaleDpi - buildWidth - rightPad);
-  meterL = std::max(player.levelLeft(), meterL * 0.9f);   // falls back a little each frame
-  meterR = std::max(player.levelRight(), meterR * 0.9f);
-  ImGui::BeginGroup();
-  drawMeter("##l", meterL, ImVec2(140 * ImGui::GetStyle().FontScaleDpi, 8));
-  drawMeter("##r", meterR, ImVec2(140 * ImGui::GetStyle().FontScaleDpi, 8));
-  ImGui::EndGroup();
-  {
-    const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-    const ImVec2 at(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - buildWidth - rightPad, (lo.y + hi.y - buildSize) * 0.5f);
-    ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), buildSize, at, app::kDimText, build);
-  }
   {   // the header's line starts at the rail's line (which runs up to the top of the window) and goes on to the right edge
     const float scale = ImGui::GetStyle().FontScaleDpi;
     const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -267,7 +249,7 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave, float&
 }
 
 // The rail down the left: the screens' icons, and the shortcut sheet and settings at the foot; with the thin line to the right of it.
-void drawRail(Session* session, float scale, float below) {
+void drawRail(Session* session, float scale, float below, float& meterL, float& meterR) {
   ImGui::BeginChild("rail", ImVec2(40 * scale, below), false);
   {
     const struct { const char* label; Screen screen; } entries[] = {{"Song", Screen::Song}, {"Pattern", Screen::Pattern}, {"Instrument", Screen::Instrument}, {"Sample", Screen::Sample}, {"Info", Screen::Info}, {"Config", Screen::Config}};
@@ -278,6 +260,17 @@ void drawRail(Session* session, float scale, float below) {
     for (const auto& entry : icons) { ImGui::SetCursorPosX(centred); if (app::iconButton(entry.icon, entry.tip, session->screen == entry.screen, 24)) session->screen = entry.screen; }
     // the other domain, at the bottom of the rail (above the mixer when it shows): the shortcut sheet and the settings
     const float iconStep = 24 * scale + ImGui::GetStyle().ItemSpacing.y;
+    // the output levels, two thin bars standing side by side above the shortcut sheet's icon (they rise from the bottom)
+    meterL = std::max(session->player->levelLeft(), meterL * 0.9f);   // falls back a little each frame
+    meterR = std::max(session->player->levelRight(), meterR * 0.9f);
+    const float meterH = 90 * scale, meterW = 5 * scale, meterGap = 3 * scale;
+    const float meterTop = ImGui::GetWindowHeight() - 2 * iconStep - meterH - 8 * scale;
+    if (meterTop > ImGui::GetCursorPosY() + 4 * scale) {   // (only when the rail is tall enough for them under the screen icons)
+      ImGui::SetCursorPos(ImVec2((40 * scale - 2 * meterW - meterGap) * 0.5f, meterTop));
+      drawMeterVertical("##levelL", meterL, ImVec2(meterW, meterH));
+      ImGui::SameLine(0, meterGap);
+      drawMeterVertical("##levelR", meterR, ImVec2(meterW, meterH));
+    }
     ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), ImGui::GetWindowHeight() - 2 * iconStep));
     ImGui::SetCursorPosX(centred);
     if (app::iconButton("keys-toggle", "Shortcuts: the keys of this screen, beside it", session->showKeys, 24)) session->showKeys = !session->showKeys;

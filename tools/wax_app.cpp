@@ -5,6 +5,7 @@
 // Without a sound card (or with --null) it still runs; --screenshot draws some frames, saves the last, and quits,
 // which is how the window is looked at on a machine without a screen (SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software).
 #include "wax_app/app_state.h"
+#include "build_info.h"   // (generated in the build folder: WAX_BUILD_DATE, WAX_BUILD_HASH)
 
 namespace wax::tool {
 
@@ -24,6 +25,17 @@ void drawMeter(const char* id, float level, ImVec2 size) {
   const float db = level > 1e-5f ? 20.0f * std::log10(level) : -100.0f;
   const float fill = std::clamp((db + 60.0f) / 60.0f, 0.0f, 1.0f);
   draw->AddRectFilled(origin, ImVec2(origin.x + size.x * fill, origin.y + size.y),
+                      db > -0.5f ? IM_COL32(220, 90, 70, 255) : app::kAccent, 2);
+}
+
+void drawMeterVertical(const char* id, float level, ImVec2 size) {
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+  const ImVec2 origin = ImGui::GetCursorScreenPos();
+  ImGui::InvisibleButton(id, size);
+  draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), app::kField, 2);
+  const float db = level > 1e-5f ? 20.0f * std::log10(level) : -100.0f;
+  const float fill = std::clamp((db + 60.0f) / 60.0f, 0.0f, 1.0f);
+  draw->AddRectFilled(ImVec2(origin.x, origin.y + size.y * (1 - fill)), ImVec2(origin.x + size.x, origin.y + size.y),
                       db > -0.5f ? IM_COL32(220, 90, 70, 255) : app::kAccent, 2);
 }
 
@@ -245,7 +257,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
 
   bool requestSave = false;   // the File menu or Ctrl+S
 
-  const HeaderState headerState = drawHeader(session, follow, requestSave, meterL, meterR);
+  const HeaderState headerState = drawHeader(session, follow, requestSave);
   const bool playing = headerState.playing;
   const int tick = headerState.tick, perBeat = headerState.perBeat, perBar = headerState.perBar;
 
@@ -310,7 +322,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   const bool mixerShown = session->showMixer && (session->screen == Screen::Song || session->screen == Screen::Pattern || session->screen == Screen::Instrument);
   const float statusH = ImGui::GetTextLineHeightWithSpacing() + 6 * scale;
   const float below = -(statusH + (mixerShown ? app::mixerHeight() + app::mixerGripHeight() : 0.0f));
-  drawRail(session, scale, below);
+  drawRail(session, scale, below, meterL, meterR);
   ImGui::SameLine();
   const float railGap = gFileX > 0 ? std::max(0.0f, gFileX - ImGui::GetCursorScreenPos().x) : 0.0f;   // the browser's tabs start where the File word does
   ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x + railGap, ImGui::GetCursorScreenPos().y));
@@ -517,6 +529,14 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
       ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kWarm), "%s", session->editStatus.c_str());
     }
     static float rightWidth = 520 * scale;   // how wide the right-hand group was last frame, so it can end at the window's edge
+    {   // the build's date and commit in the middle of the bar, when it fits between what is written on the left and the right-hand group
+      const char* build = WAX_BUILD_DATE "  " WAX_BUILD_HASH;
+      const float width = ImGui::CalcTextSize(build).x, gap = 20 * scale;
+      const float left = ImGui::GetItemRectMax().x + gap;
+      const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - rightWidth - 10 * scale - gap;
+      const float x = ImGui::GetWindowPos().x + (ImGui::GetWindowWidth() - width) * 0.5f;
+      if (x >= left && x + width <= right) ImGui::GetWindowDrawList()->AddText(ImVec2(x, ImGui::GetItemRectMin().y), app::kDimText, build);
+    }
     ImGui::SameLine(std::max(ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 20 * scale, ImGui::GetWindowWidth() - rightWidth - 10 * scale));   // (flush right, but never over what was written)
     const float rightStart = ImGui::GetCursorPosX();
     if (session->audio) {

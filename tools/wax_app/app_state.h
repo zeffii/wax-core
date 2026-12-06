@@ -339,6 +339,7 @@ struct HeaderState {
 // The functions the parts call in each other.
 void SDLCALL dialogDone(void* userdata, const char* const* files, int count);
 void drawMeter(const char* id, float level, ImVec2 size);
+void drawMeterVertical(const char* id, float level, ImVec2 size);   // the same, standing up: it fills from the bottom
 std::filesystem::path backupFolder();
 // The folder of demo songs for File > Demos: the one chosen in the menu, or else a "demos" folder next to the app or a webtracker
 // checkout's src/project/demos found from the app or the working folder upward. Empty when there is none.
@@ -361,8 +362,8 @@ void drawInstrumentScreen(FrameContext& f);   // (instrument_screen.cpp)
 void drawInfoScreen(FrameContext& f);   // (info_screen.cpp)
 void drawConfigScreen(FrameContext& f);   // (config_screen.cpp)
 void nudgeTempo(Session* session, double by);   // Alt+Up/Down (header.cpp)
-HeaderState drawHeader(Session* session, bool& follow, bool& requestSave, float& meterL, float& meterR);   // (header.cpp)
-void drawRail(Session* session, float scale, float below);   // (header.cpp)
+HeaderState drawHeader(Session* session, bool& follow, bool& requestSave);   // (header.cpp)
+void drawRail(Session* session, float scale, float below, float& meterL, float& meterR);   // (header.cpp)
 void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& listed2, float railGap, float below);   // (browser.cpp)
 
 }  // namespace wax::tool
