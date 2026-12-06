@@ -401,6 +401,7 @@ void Sequencer::playRow(LaneState& lane) {
     NoteEvent on;
     on.from = from;
     on.column = lane.columnKeys[column];
+    on.track = k;   // the note column, for machines with tracks (genline)
     on.note = decodeNote(note);
     on.vel = lane.vels[column];
     runtime_.note(lane.noteTargets[column], on);

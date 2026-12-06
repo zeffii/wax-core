@@ -115,6 +115,7 @@ static const struct { const char* type; const char* blurb; } kNodeBlurbs[] = {
     {"circuit", "Analogue signal-path stages you switch in."},
     {"groove", "What a record player does to a sound."},
     {"genexpr", "Your own DSP, written as code."},
+    {"genline", "Code with tracks: each column its own copies."},
     {"range", "Scales a 0 to 1 control onto values you type."},
     {"add", "Adds two control signals."},
     {"times", "Multiplies two control signals."},

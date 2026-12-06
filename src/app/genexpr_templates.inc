@@ -126,3 +126,177 @@ out1 = tanh(in1 * drive) / tanh(drive) * level;
 out2 = tanh(in2 * drive) / tanh(drive) * level;
 )genexpr"},
 };
+const GenExprTemplate kGenLineTemplates[] = {
+  {"Drum kit by track", true, R"genexpr(// Track 1 is a kick, track 2 a snare, track 3 a hat, track 4 a tom: one column each.
+// The note's pitch tunes the kick and the tom; any note plays the snare and the hat.
+Param decay(1, min=0.2, max=4);        // every drum's length, together
+Param tone(0.5, min=0, max=1);         // snare: tone against noise; hat: how bright
+Param drive(1.5, min=1, max=6);
+History env(0);
+History amp(0);
+History ph(0);
+History prev(0);
+
+amp = trig ? 1 : amp * pow(0.001, 1 / mstosamps(decay * (track == 0 ? 320 : track == 1 ? 160 : track == 2 ? 60 : 260)));
+env = trig ? 1 : env * pow(0.001, 1 / mstosamps(track == 0 ? 50 : 30));
+n = noise();
+hp = n - prev;
+prev = n;
+f = track == 1 ? 185 : freq;
+ph = fract(ph + f * (1 + (track == 0 ? 5 : 1.2) * env * env) / samplerate);
+body = sin(twopi * ph);
+x = track == 0 ? body : track == 1 ? mix(hp, body, tone * 0.6) : track == 2 ? hp * (0.4 + tone) : body;
+out1 = tanh(x * drive) * amp * vel * 0.7;
+out2 = out1;
+)genexpr"},
+  {"Snare", true, R"genexpr(// A short sine at 180 Hz under a burst of noise; tone moves it from rattle to thump.
+Param tone(0.35, min=0, max=1);
+Param decay(170, min=40, max=800);   // ms
+Param snap(0.6, min=0, max=1);        // the click of the noise at the very start
+History amp(0);
+History env(0);
+History ph(0);
+History lp(0);
+
+amp = trig ? 1 : amp * pow(0.001, 1 / mstosamps(decay));
+env = trig ? 1 : env * pow(0.001, 1 / mstosamps(12));
+ph = fract(ph + 180 * (1 + env * 0.5) / samplerate);
+n = noise();
+lp = lp + (n - lp) * 0.5;
+x = mix(n - lp, sin(twopi * ph), tone) + n * env * snap;
+out1 = tanh(x * 1.4) * amp * vel * 0.6;
+out2 = out1;
+)genexpr"},
+  {"Clap", true, R"genexpr(// Three quick bursts of noise and a tail, through a bandpass made of two one-poles.
+Param spread(11, min=4, max=30);     // ms between the bursts
+Param decay(220, min=60, max=1200);  // ms, the tail
+History t(0);
+History tail(0);
+History lo(0);
+History lo2(0);
+
+t = trig ? 0 : t + 1;
+burst = t < mstosamps(spread * 3) ? exp(-mod(t, mstosamps(spread)) / mstosamps(3)) : 0;
+tail = trig ? 0 : t > mstosamps(spread * 3) && t < mstosamps(spread * 3) + 2 ? 1 : tail * pow(0.001, 1 / mstosamps(decay));
+n = noise() * max(burst, tail);
+lo = lo + (n - lo) * 0.35;
+lo2 = lo2 + (lo - lo2) * 0.08;
+out1 = (lo - lo2) * vel * 1.6;
+out2 = out1;
+)genexpr"},
+  {"Resonant bass", false, R"genexpr(// A saw through a two-pole resonant lowpass whose cutoff falls after every note.
+Param cutoff(400, min=40, max=6000);  // Hz, where the filter settles
+Param env(2500, min=0, max=8000);     // Hz it starts above that
+Param res(0.7, min=0, max=0.97);
+Param decay(180, min=10, max=2000);   // ms
+History fe(0);
+History low(0);
+History band(0);
+
+fe = trig ? 1 : fe * pow(0.001, 1 / mstosamps(decay));
+amp = slide(gate, mstosamps(2), mstosamps(60));
+saw = phasor(freq) * 2 - 1;
+fc = clamp(cutoff + env * fe, 30, samplerate * 0.2);
+k = 2 * sin(pi * fc / samplerate);
+low = low + k * band;
+band = band + k * (saw - low - band * (1 - res) * 2);
+out1 = tanh(low * 1.2) * amp * vel * 0.6;
+out2 = out1;
+)genexpr"},
+  {"Chip lead", false, R"genexpr(// A pulse wave whose width sweeps, with a little vibrato that comes in after the attack.
+Param width(0.3, min=0.05, max=0.5);
+Param sweep(0.15, min=0, max=0.45);   // how far the width moves
+Param rate(0.6, min=0.05, max=8);     // Hz, the width's sweep
+Param release(120, min=5, max=2000);  // ms
+History held(0);
+
+held = trig ? 0 : held + 1;
+vib = 1 + 0.004 * cycle(5.5) * clamp(held / mstosamps(250) - 1, 0, 1);
+w = clamp(width + sweep * cycle(rate), 0.02, 0.98);
+x = phasor(freq * vib) < w ? 1 : -1;
+out1 = x * slide(gate, mstosamps(3), mstosamps(release)) * vel * 0.25;
+out2 = out1;
+)genexpr"},
+  {"Sine voice", false, R"genexpr(// A playable sine voice.
+// freq, gate and vel come from the note being played.
+Param attack(8, min=1, max=2000);     // ms
+Param release(300, min=5, max=5000);  // ms
+
+env = slide(gate, mstosamps(attack), mstosamps(release));
+out1 = cycle(freq) * env * vel * 0.5;
+out2 = out1;
+)genexpr"},
+  {"Detuned saw pad", false, R"genexpr(// Three saw oscillators a little apart, through two one-pole lowpasses, with a slow envelope.
+Param detune(0.4, min=0, max=2);      // how far apart the saws are
+Param bright(0.25, min=0.01, max=1);  // the lowpass: higher is brighter
+Param attack(300, min=1, max=4000);   // ms
+Param release(900, min=5, max=6000);  // ms
+History lp1(0);
+History lp2(0);
+
+env = slide(gate, mstosamps(attack), mstosamps(release));
+spread = detune * 0.01;
+a = phasor(freq * (1 - spread)) * 2 - 1;
+b = phasor(freq) * 2 - 1;
+c = phasor(freq * (1 + spread)) * 2 - 1;
+
+lp1 = lp1 + ((a + b + c) / 3 - lp1) * bright;
+lp2 = lp2 + (lp1 - lp2) * bright;
+out1 = lp2 * env * vel * 0.8;
+out2 = out1;
+)genexpr"},
+  {"FM bell", false, R"genexpr(// Two-operator FM: a modulator at freq x ratio bends the phase of the carrier. A note starts it at full strength; it
+// rings out over decay, and much faster when the key is let go.
+Param ratio(3.5, min=0.5, max=8);
+Param index(2.5, min=0, max=8);       // how far the modulator bends the carrier
+Param decay(1200, min=50, max=6000);  // ms
+History ring(0);
+
+ring = trig ? 1 : ring * pow(0.001, 1 / mstosamps(gate ? decay : decay * 0.1));
+bend = sin(twopi * phasor(freq * ratio)) * index * ring;
+out1 = sin(twopi * phasor(freq) + bend) * ring * vel * 0.4;
+out2 = out1;
+)genexpr"},
+  {"Plucked string", false, R"genexpr(// Karplus-Strong: a burst of noise goes round a delay line one period long, and a lowpass in the loop takes a little of
+// the top off on every trip, so the sound dies away like a string. A note starts the burst (trig).
+Param decay(0.997, min=0.95, max=0.9999);  // the loop gain: nearer 1 rings longer
+Param bright(0.6, min=0.05, max=1);        // the lowpass in the loop
+Delay line(4096);                          // up to about 12 Hz at 48 kHz
+History lp(0);
+History count(0);
+
+count = trig ? samplerate / freq : max(count - 1, 0);
+burst = count > 0 ? noise() : 0;
+period = clamp(samplerate / freq - 1, 2, 4000);
+y = line.read(period);
+lp = lp + (y - lp) * bright;
+line.write(burst + lp * (gate ? decay : decay * 0.9));   // a key let go damps it
+out1 = y * vel * 0.8;
+out2 = out1;
+)genexpr"},
+  {"Kick drum", false, R"genexpr(// A sine that falls in pitch, from a note trigger. Any note plays it; pitch sets the low end, in Hz.
+Param pitch(55, min=30, max=120);
+Param sweep(4, min=0, max=12);        // how far above pitch it starts
+Param decay(300, min=50, max=1500);   // ms
+History env(0);
+History amp(0);
+History ph(0);
+
+env = trig ? 1 : env * pow(0.001, 1 / mstosamps(60));
+amp = trig ? 1 : amp * pow(0.001, 1 / mstosamps(decay));
+ph = fract(ph + pitch * (1 + sweep * env * env) / samplerate);
+out1 = tanh(sin(twopi * ph) * 1.5) * amp * vel * 0.8;
+out2 = out1;
+)genexpr"},
+  {"Hi-hat", false, R"genexpr(// White noise through a first-difference highpass, with a short envelope started by every note.
+Param decay(70, min=10, max=800);     // ms: short is closed, long is open
+History env(0);
+History prev(0);
+
+n = noise();
+env = trig ? 1 : env * pow(0.001, 1 / mstosamps(decay));
+out1 = (n - prev) * env * vel * 0.5;
+prev = n;
+out2 = out1;
+)genexpr"},
+};

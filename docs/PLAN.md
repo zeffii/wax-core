@@ -391,3 +391,9 @@ Resting the pointer on a graph tile for 1.5 s shows its type, a small picture of
 saw, pluck, noise, sample, envelope, modulator, filter curve, eq, dynamics curve, chorus, delay taps, reverb tail, space, spectrum,
 distortion, voices fan, output meter, level, notes, routing...; by insert-menu group with per-type overrides) and one line from
 src/app/node_blurbs.inc (hand-written; falls back to the help page's first sentence). Web has no such tooltip yet.
+
+## genline (web 871, native)
+
+A code machine with tracks: each note column is a track with up to 4 copies (voices) of one GenExpr program; the code reads
+`track` and `voice` besides freq/gate/vel/note/trig. 12 group Params shared by every track. Native renders the web reference
+bit for bit (tests/songs/genline). Later: per-track parameters (their own pattern columns per track).

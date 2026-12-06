@@ -24,7 +24,7 @@ const std::vector<Family> kFamilies = {
   {"render-spectral", {"mosh", "hpss", "hpssperc", "bodyblur", "bodyblurbig", "specdyn", "specdynbig", "xsynth", "xsynthbig"}},
   {"render-reverb", {"convolver", "convolverlong", "convolverwide"}},
   {"render-control", {"follower", "range", "rangeknob", "envfx", "notetrig", "ctrl", "ctrllog", "notepan", "notepancluster", "notepanrandom", "route", "add"}},
-  {"render-genexpr", {"genexpr", "genexprfm", "genexprpluck", "genexprecho", "genexprcrush", "genexprstress", "genexprstressvoice", "genexprdefault", "genexprbad"}},
+  {"render-genexpr", {"genexpr", "genexprfm", "genexprpluck", "genexprecho", "genexprcrush", "genexprstress", "genexprstressvoice", "genexprdefault", "genexprbad", "genline"}},
   {"render-samplers", {"sampler-repeats", "samplerranges", "sampler-grains", "granular", "granularshort", "tap"}},
   {"render-channels", {"modchan", "modchan2", "modchannearest", "xmchan", "xmchanamiga", "itchan", "itchanamiga", "itchan3", "itchanproxy", "itchanrate", "itchantrack", "itchannocmd", "itchanoffset", "itchanpitch", "itchanranges"}},
 };

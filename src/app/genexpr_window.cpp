@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <memory>
+#include <span>
 
 #include "app/theme.h"
 #include "app/widgets.h"
@@ -26,9 +28,11 @@ const GraphNode* findNode(const Project& project, const std::string& instrumentI
   return nullptr;
 }
 
+bool isLine(const GraphNode& node) { return node.type == "genline"; }
+
 std::string codeOf(const GraphNode& node) {
   if (node.data.is_object() && node.data.contains("code") && node.data["code"].is_string()) return node.data["code"].get<std::string>();
-  return genexprDefaultCode();
+  return isLine(node) ? genlineDefaultCode() : genexprDefaultCode();
 }
 
 void load(GenExprWindow& w, const std::string& code) {
@@ -63,12 +67,15 @@ int offsetOf(const std::string& text, int line, int col) {
   return static_cast<int>(std::min(text.size(), at + static_cast<std::size_t>(std::max(0, col - 1))));
 }
 
-void drawTemplates(GenExprWindow& w, const std::string& text, std::string& next) {
+// A genline node's list is its own: drums, then synths (`instrument` there means a drum).
+void drawTemplates(GenExprWindow& w, const std::string& text, std::string& next, bool line) {
   ImGui::SetNextItemWidth(220 * ImGui::GetStyle().FontScaleDpi);
   if (!ImGui::BeginCombo("##templates", "Templates...")) return;
+  const GenExprTemplate* first = line ? kGenLineTemplates : kGenExprTemplates;
+  const std::size_t count = line ? std::size(kGenLineTemplates) : std::size(kGenExprTemplates);
   for (const bool instruments : {true, false}) {
-    ImGui::TextDisabled("%s", instruments ? "Instruments (in front of Voices)" : "Effects");
-    for (const GenExprTemplate& t : kGenExprTemplates) {
+    ImGui::TextDisabled("%s", line ? (instruments ? "Drums" : "Synths") : instruments ? "Instruments (in front of Voices)" : "Effects");
+    for (const GenExprTemplate& t : std::span(first, count)) {
       if (t.instrument != instruments) continue;
       if (ImGui::Selectable(t.name)) { w.before = text; next = t.code; }
     }
@@ -92,7 +99,8 @@ void showGenExpr(GenExprWindow& window, const std::string& instrument, const std
 bool drawGenExprWindow(GenExprWindow& w, Document& doc, const Engine&) {
   if (!w.open) return false;
   const GraphNode* node = findNode(doc.project(), w.instrument, w.node);
-  if (!node || node->type != "genexpr") { w.open = false; return false; }
+  if (!node || (node->type != "genexpr" && !isLine(*node))) { w.open = false; return false; }
+  const bool lineNode = isLine(*node);
   const float scale = ImGui::GetStyle().FontScaleDpi;
   ImGui::SetNextWindowSize(ImVec2(640 * scale, 520 * scale), ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowPos(ImVec2(260 * scale, 90 * scale), ImGuiCond_FirstUseEver);
@@ -105,7 +113,7 @@ bool drawGenExprWindow(GenExprWindow& w, Document& doc, const Engine&) {
 
     const std::string text = w.buffer.data();
     std::string chosen;
-    drawTemplates(w, text, chosen);
+    drawTemplates(w, text, chosen, lineNode);
     if (!chosen.empty()) { load(w, chosen); w.changedAt = 1e-9; w.typing = false; }   // (a template is one undo step of its own)
 
     const float boxHeight = std::max(120.0f * scale, ImGui::GetContentRegionAvail().y - 150 * scale);
@@ -117,7 +125,7 @@ bool drawGenExprWindow(GenExprWindow& w, Document& doc, const Engine&) {
 
     // what the compiler says
     const std::string now = w.buffer.data();
-    const GenExprReport report = checkGenExpr(now);
+    const GenExprReport report = checkGenExpr(now, 44100, lineNode);
     if (report.ok) {
       char line[96];
       std::snprintf(line, sizeof line, "compiled%s%s", report.params.empty() ? "" : " - ", report.params.empty() ? "" : (std::to_string(report.params.size()) + (report.params.size() > 1 ? " knobs" : " knob")).c_str());

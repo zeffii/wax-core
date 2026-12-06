@@ -296,7 +296,7 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
 }
 
 bool hasEditorWindow(const std::string& nodeType) {
-  return !drawingsOf(nodeType).empty() || nodeType == "dvii" || hasGate(nodeType) || hasVectorWindow(nodeType) || nodeType == "genexpr" || nodeType == "chord" || nodeType == "wavetable" || hasShape(nodeType);
+  return !drawingsOf(nodeType).empty() || nodeType == "dvii" || hasGate(nodeType) || hasVectorWindow(nodeType) || nodeType == "genexpr" || nodeType == "genline" || nodeType == "chord" || nodeType == "wavetable" || hasShape(nodeType);
 }
 
 void drawEditorButtons(ParamPanelState& state, const GraphNode& picked) {
@@ -304,7 +304,7 @@ void drawEditorButtons(ParamPanelState& state, const GraphNode& picked) {
   if (picked.type == "dvii" && textButton("edit voice")) state.dxNode = picked.id;
   if (hasGate(picked.type) && textButton("edit steps")) state.gateNode = picked.id;
   if (hasVectorWindow(picked.type) && textButton(picked.type == "waveseq" ? "edit waves" : picked.type == "compass" ? "edit pad and waves" : "edit pad")) state.vectorNode = picked.id;
-  if (picked.type == "genexpr" && textButton("edit code")) state.genexprNode = picked.id;
+  if ((picked.type == "genexpr" || picked.type == "genline") && textButton("edit code")) state.genexprNode = picked.id;
   if (picked.type == "chord" && textButton("edit chords")) state.chordNode = picked.id;
   if (picked.type == "itchan" && textButton("edit samples")) state.itNode = picked.id;
   if (picked.type == "wavetable" && textButton("edit table")) state.tableNode = picked.id;

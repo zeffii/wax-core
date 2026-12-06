@@ -71,6 +71,7 @@ const NodeRegistry& builtinNodes() {
     registerRoute(r);
     registerAmp(r);
     registerGenExpr(r);
+    registerGenLine(r);
     registerTap(r);
     registerSweep(r);
     registerExciter(r);

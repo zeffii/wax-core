@@ -8,6 +8,8 @@
 
 #include <cmath>
 #include <cstdint>
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -20,6 +22,7 @@ namespace wax {
 namespace {
 
 constexpr int kMaxParams = 8;
+constexpr int kLineParams = 12, kLineTracks = 8, kLineVoices = 4;   // genline: group Params, tracks (note columns), voices a track
 constexpr double kMaxBuffer = 4194304.0;  // 1 << 22
 const char* const kDefaultCode =
     "// GenExpr: in1 and in2 come in, out1 and out2 go out.\n"
@@ -462,17 +465,19 @@ struct Program {
   struct Par { double def, min, max; };
   std::vector<std::string> paramNames;   // for the code panel
   std::vector<Par> params;
+  bool tracks = false;                   // a genline program: N holds track and voice too
 };
 
 constexpr double kPi = 3.141592653589793;
 
 class Compiler {
 public:
-  Compiler(double sampleRate) : sr_(sampleRate) {
+  // tracks: a genline node's code, with 12 Params and track and voice to read
+  Compiler(double sampleRate, bool tracks = false) : sr_(sampleRate), tracks_(tracks) {
     syms_["in1"] = {In, 0}; syms_["in2"] = {In, 1};
     syms_["out1"] = {OutS, 0}; syms_["out2"] = {OutS, 1};
-    const char* notes[] = {"freq", "gate", "vel", "note", "trig"};
-    for (int i = 0; i < 5; i++) syms_[notes[i]] = {NoteS, i};
+    const char* notes[] = {"freq", "gate", "vel", "note", "trig", "track", "voice"};
+    for (int i = 0; i < (tracks ? 7 : 5); i++) syms_[notes[i]] = {NoteS, i};
     auto c = [&](const char* n, double v) { Sym s{Const, 0}; s.v = v; syms_[n] = s; };
     c("pi", kPi); c("twopi", kPi * 2); c("halfpi", kPi / 2); c("invpi", 1 / kPi); c("e", 2.718281828459045);
     c("ln2", 0.6931471805599453); c("ln10", 2.302585092994046); c("sqrt2", 1.4142135623730951); c("sqrt1_2", 0.7071067811865476);
@@ -484,6 +489,7 @@ public:
     body_ = parser.parse();
     scan(body_);
     prog_ = std::make_unique<Program>();
+    prog_->tracks = tracks_;
     prog_->code = stmts(body_, 0);
     prog_->nState = nState_;
     prog_->nLocals = static_cast<int>(locals_.size());
@@ -494,6 +500,7 @@ private:
   enum Kind { In, OutS, NoteS, Const, History, ParamS, DataS, DelayS };
   struct Sym { Kind kind; int n; double v = 0; int b = 0, w = -1; double size = 0; };
   double sr_;
+  bool tracks_;
   std::map<std::string, Sym> syms_;
   std::vector<S> body_;
   std::unique_ptr<Program> prog_;
@@ -552,7 +559,7 @@ private:
       const double max = named[1] ? constant(named[1]->value) : pos.size() > 2 ? constant(pos[2]->value) : std::max(1.0, def);
       if (!(min < max)) fail("min has to be below max");
       if (def < min || def > max) fail("the starting value is outside min and max");
-      if (static_cast<int>(prog_->params.size()) >= kMaxParams) fail("a node has at most 8 Params");
+      if (static_cast<int>(prog_->params.size()) >= (tracks_ ? kLineParams : kMaxParams)) fail(tracks_ ? "this node has at most 12 Params" : "a node has at most 8 Params");
       const int idx = static_cast<int>(prog_->params.size());
       prog_->params.push_back({def, min, max});
       prog_->paramNames.push_back(s.name);
@@ -786,6 +793,7 @@ public:
   void run(const float* in1, const float* in2, float* out1, float* out2, int n, const double* par, const double* N) {
     for (int k = 0; k < 4; k++) nt_[k] = N[k];
     trig_ = N[4];
+    if (prog_->tracks) { nt_[5] = N[5]; nt_[6] = N[6]; }
     par_ = par;
     for (int i = 0; i < n; i++) {
       i_ = i;
@@ -806,7 +814,7 @@ private:
   std::vector<double> st_;
   std::vector<std::vector<float>> buf_;
   std::vector<double> loc_;
-  double nt_[4] = {0, 0, 0, 0};
+  double nt_[7] = {0, 0, 0, 0, 0, 0, 0};   // freq, gate, vel, note, (trig is apart), track, voice
   double trig_ = 0;
   double in_[2] = {0, 0}, out_[2] = {0, 0};
   const double* par_ = nullptr;
@@ -1084,14 +1092,132 @@ private:
   }
 };
 
+// ---------------------------------------------------------------------------------------------------------- genline
+// A code machine with tracks. Port of webtracker src/audio/nodes/genline.js: every note column of the lane is a track with
+// kLineVoices copies of the program (the voices parameter says how many it uses), each hearing its own note plus which
+// track and voice it is. The Params are the machine's group parameters, shared by every track. It keeps its own voices,
+// so it is wired straight to the out node, not in front of a Voices node. Every copy is made up front, never on a note.
+struct GenExprTemplate { const char* name; bool instrument; const char* code; };
+#include "app/genexpr_templates.inc"
+
+constexpr double kLineSilent = 1e-5;   // a let-go voice this quiet for kLineQuietBlocks blocks is freed
+constexpr int kLineQuietBlocks = 3;
+
+class GenLine final : public Node {
+public:
+  explicit GenLine(const NodeContext& context) : sr_(context.sampleRate) {
+    std::string code = kGenLineTemplates[0].code;
+    if (context.data && context.data->is_object() && context.data->contains("code") && (*context.data)["code"].is_string())
+      code = (*context.data)["code"].get<std::string>();
+    try {
+      Compiler c(sr_, true);
+      prog_ = c.compile(code);
+    } catch (const CompileError&) {
+      prog_.reset();
+      return;
+    }
+    const std::size_t block = static_cast<std::size_t>(std::max(1, context.maxBlock));
+    zero_.assign(block, 0.0f);
+    tmpL_.assign(block, 0.0f);
+    tmpR_.assign(block, 0.0f);
+    for (int t = 0; t < kLineTracks; t++) {
+      for (int v = 0; v < kLineVoices; v++) {
+        Voice& voice = voices_[static_cast<std::size_t>(t * kLineVoices + v)];
+        voice.run = std::make_unique<Runner>(prog_.get(), sr_);
+        voice.N[5] = t;
+        voice.N[6] = v;
+      }
+    }
+  }
+
+  void note(const NoteEvent& e) override {
+    if (!prog_) return;
+    if (e.type == NoteType::On) {
+      const int track = std::clamp(e.track < 0 ? 0 : e.track, 0, kLineTracks - 1);
+      Voice* pick = nullptr;   // a free voice of the track, else the one let go longest ago, else the oldest
+      for (int v = 0; v < count_; v++) {
+        Voice& s = voices_[static_cast<std::size_t>(track * kLineVoices + v)];
+        if (!s.active) { pick = &s; break; }
+        if (!pick || (s.released && (!pick->released || s.stamp < pick->stamp)) || (!s.released && !pick->released && s.stamp < pick->stamp)) pick = &s;
+      }
+      pick->N[0] = 440 * js::pow(2, (static_cast<double>(e.note) - 69) / 12);
+      pick->N[1] = 1;
+      pick->N[2] = e.vel;
+      pick->N[3] = e.note;
+      pick->N[4] = 1;
+      pick->active = true;
+      pick->released = false;
+      pick->quiet = 0;
+      pick->stamp = ++stamp_;
+    } else if (e.type == NoteType::Off) {   // the latest held voice of that note
+      Voice* best = nullptr;
+      for (Voice& s : voices_) if (s.active && !s.released && s.N[3] == e.note && (!best || s.stamp > best->stamp)) best = &s;
+      if (best) { best->N[1] = 0; best->released = true; }
+    } else if (e.type == NoteType::AllOff) {
+      for (Voice& s : voices_) if (s.active) { s.N[1] = 0; s.released = true; }
+    } else {   // a cut stops every voice and starts its code again from nothing
+      for (Voice& s : voices_) {
+        s.run->reset();
+        s.active = s.released = false;
+        s.N[0] = 440; s.N[1] = 0; s.N[2] = 1; s.N[3] = 69; s.N[4] = 0;
+      }
+    }
+  }
+
+  void process(const float* const*, float* const* outputs, int n, const float* params, const int* slots) override {
+    float* outL = outputs[0];
+    float* outR = outputs[1];
+    std::fill(outL, outL + n, 0.0f);
+    std::fill(outR, outR + n, 0.0f);
+    if (!prog_ || n > static_cast<int>(tmpL_.size())) return;
+    for (std::size_t i = 0; i < prog_->params.size(); i++) {
+      const auto& m = prog_->params[i];
+      P_[i] = m.min + static_cast<double>(params[slots[i]]) * (m.max - m.min);
+    }
+    count_ = std::clamp(static_cast<int>(std::lround(params[slots[kLineParams]])), 1, kLineVoices);
+    for (Voice& s : voices_) {
+      if (!s.active) continue;
+      s.run->run(zero_.data(), zero_.data(), tmpL_.data(), tmpR_.data(), n, P_, s.N);
+      s.N[4] = 0;
+      float peak = 0;
+      for (int i = 0; i < n; i++) {
+        outL[i] += tmpL_[static_cast<std::size_t>(i)];
+        outR[i] += tmpR_[static_cast<std::size_t>(i)];
+        peak = std::max(peak, std::abs(tmpL_[static_cast<std::size_t>(i)]) + std::abs(tmpR_[static_cast<std::size_t>(i)]));
+      }
+      if (s.released) {
+        s.quiet = peak < kLineSilent ? s.quiet + 1 : 0;
+        if (s.quiet >= kLineQuietBlocks) s.active = false;
+      }
+    }
+  }
+
+private:
+  struct Voice {
+    std::unique_ptr<Runner> run;
+    double N[7] = {440, 0, 1, 69, 0, 0, 0};   // freq, gate, vel, note, trig, track, voice
+    bool active = false, released = false;
+    int quiet = 0;
+    std::uint64_t stamp = 0;
+  };
+  double sr_;
+  std::unique_ptr<Program> prog_;
+  std::array<Voice, kLineTracks * kLineVoices> voices_;
+  std::vector<float> zero_, tmpL_, tmpR_;
+  double P_[kLineParams] = {};
+  int count_ = 2;
+  std::uint64_t stamp_ = 0;
+};
+
 }  // namespace
 
 const char* genexprDefaultCode() { return kDefaultCode; }
+const char* genlineDefaultCode() { return kGenLineTemplates[0].code; }
 
-GenExprReport checkGenExpr(const std::string& code, double sampleRate) {
+GenExprReport checkGenExpr(const std::string& code, double sampleRate, bool tracks) {
   GenExprReport report;
   try {
-    Compiler compiler(sampleRate);
+    Compiler compiler(sampleRate, tracks);
     const auto program = compiler.compile(code);
     report.ok = true;
     for (std::size_t i = 0; i < program->params.size(); i++) report.params.push_back({program->paramNames[i], program->params[i].min, program->params[i].max, program->params[i].def});
@@ -1110,6 +1236,17 @@ void registerGenExpr(NodeRegistry& registry) {
   for (int i = 1; i <= kMaxParams; i++) type.params.push_back({"p" + std::to_string(i), 0, 1, 0.5});
   type.isEffect = true;
   type.create = [](const NodeContext& context) { return std::make_unique<GenExpr>(context); };
+  registry.add(std::move(type));
+}
+
+void registerGenLine(NodeRegistry& registry) {
+  NodeType type;
+  type.type = "genline";
+  type.outputs = {"out"};
+  type.kinds = {{"out", PortKind::Stereo}};
+  for (int i = 1; i <= kLineParams; i++) type.params.push_back({"p" + std::to_string(i), 0, 1, 0.5});
+  type.params.push_back({"voices", 1, static_cast<double>(kLineVoices), 2, true});
+  type.create = [](const NodeContext& context) { return std::make_unique<GenLine>(context); };
   registry.add(std::move(type));
 }
 

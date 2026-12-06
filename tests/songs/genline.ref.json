@@ -1,0 +1,22 @@
+{
+  "song": "genline.wax",
+  "version": "0.871.0",
+  "sampleRate": 44100,
+  "frames": 958720,
+  "seconds": 21.74,
+  "peak": 0.782412,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "755aa25f512347f29b523abf8d13b108f39e2238f24c43fe39a66c017bd7d8ed",
+  "nodeTypes": [
+    "bus-in",
+    "chorus",
+    "dcblock",
+    "delay",
+    "genline",
+    "out",
+    "pan",
+    "plate",
+    "tempo"
+  ]
+}

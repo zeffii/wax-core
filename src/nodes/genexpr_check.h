@@ -20,12 +20,15 @@ struct GenExprKnob {
 struct GenExprReport {
   bool ok = false;
   std::vector<GenExprDiagnostic> errors;
-  std::vector<GenExprKnob> params;   // p1 to p8, in the order they are declared
+  std::vector<GenExprKnob> params;   // p1 to p8 (genline: p1 to p12), in the order they are declared
 };
 
 // The code a new genexpr node starts with.
 const char* genexprDefaultCode();
+// The code a new genline node starts with (its first template, the drum kit by track).
+const char* genlineDefaultCode();
 
-GenExprReport checkGenExpr(const std::string& code, double sampleRate = 44100);
+// tracks: checked as a genline node's code (12 Params, and track and voice to read).
+GenExprReport checkGenExpr(const std::string& code, double sampleRate = 44100, bool tracks = false);
 
 }  // namespace wax

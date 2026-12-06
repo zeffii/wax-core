@@ -45,6 +45,7 @@ struct NoteEvent {
   double vel = 1;        // 0..1
   int from = -1;         // On: the note this column was still playing (for a slide), or -1
   int column = -1;       // On: which note column of which lane it came from, or -1 (a trigger, a key)
+  int track = -1;        // On: that column's place in its lane, from 0 (for machines with tracks), or -1
   bool implied = false;  // Off: the release comes from a new note in the same column, not from a note off in the pattern
 };
 
