@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "core/node.h"
 
@@ -14,5 +15,13 @@ std::string nativeParamHint(const std::string& type, const std::string& param);
 
 // Changes a new machine of this kind has in native: nodes put on a wire of its graph. Does nothing for a kind without additions.
 void applyNativeMachineAdditions(const std::string& kind, Json& instrument);
+
+// Machines only native has, listed in the machine tree after the generated ones: where (path), the kind, the name and the instrument.
+struct NativeMachine { const char* path; const char* kind; const char* name; const char* json; };
+const std::vector<NativeMachine>& nativeMachines();
+
+// Node types only native has, for the node menu: the type, its category and its group there.
+struct NativeMenuNode { const char* type; const char* category; const char* group; };
+const std::vector<NativeMenuNode>& nativeMenuNodes();
 
 }  // namespace wax::app

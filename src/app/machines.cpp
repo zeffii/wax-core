@@ -20,7 +20,9 @@ struct MachineLeaf { const char* path; const char* kind; const char* name; };
 const std::vector<MachineNode>& machineTree() {
   static const std::vector<MachineNode> tree = [] {
     std::vector<MachineNode> top;
-    for (const MachineLeaf& leaf : kMachineLeaves) {
+    std::vector<MachineLeaf> leaves(std::begin(kMachineLeaves), std::end(kMachineLeaves));
+    for (const NativeMachine& m : nativeMachines()) leaves.push_back({m.path, m.kind, m.name});   // (native's own, after the web's)
+    for (const MachineLeaf& leaf : leaves) {
       std::vector<MachineNode>* level = &top;
       std::string path;
       std::string rest = leaf.path;
@@ -38,7 +40,9 @@ const std::vector<MachineNode>& machineTree() {
       machine.path = path + "/" + leaf.name;
       machine.kind = leaf.kind;
       machine.disabled = true;
-      for (const MachineKind& k : kMachineKinds) {
+      std::vector<MachineKind> kinds(std::begin(kMachineKinds), std::end(kMachineKinds));
+      for (const NativeMachine& m : nativeMachines()) kinds.push_back({m.kind, m.name, false, "", false, m.json});
+      for (const MachineKind& k : kinds) {
         if (machine.kind != k.kind) continue;
         machine.needsSample = k.needsSample;
         machine.disabled = false;
@@ -66,6 +70,7 @@ Json machineJson(const std::string& kind, const std::vector<std::string>& sample
     }
     return instrument;
   }
+  for (const NativeMachine& m : nativeMachines()) if (kind == m.kind) return Json::parse(m.json);
   return Json();
 }
 

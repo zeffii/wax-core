@@ -1,4 +1,5 @@
 #include "app/insert_menu.h"
+#include "app/native_additions.h"
 
 #include <algorithm>
 #include <cctype>
@@ -26,6 +27,7 @@ std::string lower(std::string s) { for (char& c : s) c = static_cast<char>(std::
 std::vector<Row> buildTree(const std::set<std::string>& available) {
   std::map<std::string, std::vector<std::string>> byCategory;
   for (const MenuType& t : kMenuTypes) if (available.count(t.type)) byCategory[t.category].push_back(t.type);
+  for (const NativeMenuNode& t : nativeMenuNodes()) if (available.count(t.type)) byCategory[t.category].push_back(t.type);
   std::vector<std::string> names;
   for (const char* c : kMenuOrder) if (byCategory.count(c)) names.push_back(c);
   for (const auto& [c, list] : byCategory) if (std::find(names.begin(), names.end(), c) == names.end()) names.push_back(c);
@@ -36,7 +38,9 @@ std::vector<Row> buildTree(const std::set<std::string>& available) {
     top.label = category;
     std::vector<std::string> groupOrder;
     std::map<std::string, Row> groups;
-    for (const MenuGroup& g : kMenuGroups) {
+    std::vector<MenuGroup> menuGroups(std::begin(kMenuGroups), std::end(kMenuGroups));
+    for (const NativeMenuNode& t : nativeMenuNodes()) menuGroups.push_back({t.category, t.group, t.type});
+    for (const MenuGroup& g : menuGroups) {
       if (category != g.category || !left.count(g.type)) continue;
       if (!groups.count(g.group)) { groups[g.group].label = g.group; groupOrder.push_back(g.group); }
       groups[g.group].children.push_back(Row{g.type, g.type, {}});
@@ -55,7 +59,9 @@ struct Found { std::string type, category; };
 std::vector<Found> search(const std::string& text, const std::set<std::string>& available) {
   const std::string q = lower(text);
   std::vector<Found> found;
-  for (const MenuType& t : kMenuTypes) {
+  std::vector<MenuType> types(std::begin(kMenuTypes), std::end(kMenuTypes));
+  for (const NativeMenuNode& t : nativeMenuNodes()) types.push_back({t.type, t.category, ""});
+  for (const MenuType& t : types) {
     if (!available.count(t.type)) continue;
     const std::string name = lower(t.type);
     if (!q.empty() && name.find(q) == std::string::npos && lower(t.category).find(q) == std::string::npos && lower(t.aliases).find(q) == std::string::npos) continue;
@@ -217,6 +223,7 @@ std::string drawInsertMenu(InsertMenuState& state, const char* id, const std::se
 
 std::string menuGroupOf(const std::string& type) {
   for (const MenuGroup& g : kMenuGroups) if (type == g.type) return g.group;
+  for (const NativeMenuNode& t : nativeMenuNodes()) if (type == t.type) return t.group;
   return "";
 }
 

@@ -99,6 +99,7 @@ const NodeRegistry& builtinNodes() {
     registerFmSynth(r);
     registerPiano(r);
     registerPiano2(r);
+    registerPianoSim(r);
     registerTape(r);
     registerCircuit(r);
     registerString(r);

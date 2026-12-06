@@ -1,0 +1,164 @@
+// PianoSim and its parts (pianosim_core.h has the physics):
+//
+//   pianosim     the complete piano voice: hammer, strings, longitudinal part and a small modal soundboard of its own.
+//   pianostring  the same hammer, strings and longitudinal part without a body: the dry force on the bridge. Put one soundboard
+//                after the voices node and every note shares it (more body for less work).
+//   soundboard   the shared body: a multi-rate FIR, one per channel.
+//
+// Each note's velocity is its hammer's speed (`vel` sets how much it counts); `gain` is the overall level.
+// Monophonic like the other synths: the voices node gives each key its own copy. Not in the web app yet.
+#include <algorithm>
+#include <cmath>
+#include <memory>
+
+#include "nodes/all_nodes.h"
+#include "nodes/pianosim_core.h"
+
+namespace wax {
+namespace {
+
+using namespace pianosim;
+
+enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kBoard };
+
+std::vector<ParamSpec> stringParams() {
+  return {
+    {"gain", 0, 2, 0.7},          // the overall level
+    {"vel", 0, 1, 1},             // how much a note's velocity sets the hammer's speed (0: every note at full speed)
+    {"hard", 0, 1, 0.5},          // the felt: soft and mellow to hard and bright
+    {"pos", 0.04, 0.4, 0.12},     // where the hammer strikes, as a fraction of the string from the agraffe
+    {"decay", 1, 40, 12},         // seconds for the after sound to fall 60 dB at middle C
+    {"bright", 0, 1, 0.6},        // the loss FIR: how long the high partials last
+    {"inharm", 0, 1, 0.5},        // the strings' stiffness: how far the partials run sharp (0.5 is a real piano)
+    {"detune", 0, 10, 1.5},       // cents between the strings of a key
+    {"long", 0, 1, 0.35},         // the longitudinal part: the metallic bite of the bass
+    {"release", 20, 2000, 150},   // ms for the damper to still a released key
+    {"pedal", 0, 1, 0},           // the sustain pedal: above half, the dampers stay up
+    {"tune", -48, 48, 0},
+    {"width", 0, 1, 0.5},         // the keys spread from left (bass) to right (treble)
+    {"quality", 0, 1, 0, true},   // 0 standard, 1 eco (one string fewer, a shorter dispersion chain)
+  };
+}
+
+VoiceSettings settingsOf(const float* params, const int* slots) {
+  const auto g = [&](int i) { return static_cast<double>(params[slots[i]]); };
+  VoiceSettings s;
+  s.velSense = g(kVel); s.hard = g(kHard); s.pos = g(kPos); s.decay = g(kDecay); s.bright = g(kBright); s.inharm = g(kInharm);
+  s.detune = g(kDetune); s.longAmount = g(kLong); s.release = g(kRelease); s.pedal = g(kPedal); s.tune = g(kTune);
+  s.eco = g(kQuality) >= 0.5;
+  return s;
+}
+
+// The strings of one key; with `body`, also the complete pianosim's own soundboard.
+class PianoSimNode final : public Node {
+public:
+  PianoSimNode(const NodeContext& context, bool body)
+      : fs_(context.sampleRate), body_(body), pitchOn_(!context.connected.empty() && context.connected[0]), voice_(context.sampleRate) {
+    if (body_) board_.set(fs_, 0x5eed1234u);
+  }
+
+  void note(const NoteEvent& event) override {
+    if (event.type == NoteType::On) { pending_ = true; note_ = event.note; velocity_ = event.vel; }
+    else if (event.type == NoteType::Off || event.type == NoteType::AllOff) released_ = true;
+    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); }
+  }
+
+  void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
+    const VoiceSettings s = settingsOf(params, slots);
+    if (pending_) {
+      pending_ = false;
+      voice_.strike(note_, velocity_, pitchOn_ ? inputs[0][0] : 0.0, s);
+      // the keys spread across the stereo field like a piano seen from the player's seat
+      const double pan = std::clamp((note_ - 64) / 44.0, -1.0, 1.0) * params[slots[kWidth]];
+      panL_ = std::cos((pan + 1) * kPi / 4); panR_ = std::sin((pan + 1) * kPi / 4);
+    }
+    if (released_) { released_ = false; voice_.release(s); }
+    if (s.pedal != lastPedal_ || s.release != lastRelease_) { voice_.applyDamper(s); lastPedal_ = s.pedal; lastRelease_ = s.release; }
+    const double gain = params[slots[kGain]] * kOutScale, board = body_ ? params[slots[kBoard]] : 0;
+    float* left = outputs[0];
+    float* right = outputs[1];
+    for (int i = 0; i < n; i++) {
+      double y = voice_.sounding() ? voice_.step(s.longAmount) : 0;
+      if (body_) y = y * (1 - 0.7 * board) + board * board_.step(y) * kBodyGain;
+      left[i] = static_cast<float>(y * gain * panL_);
+      right[i] = static_cast<float>(y * gain * panR_);
+    }
+  }
+
+  bool busy() const override { return voice_.sounding(); }
+
+private:
+  static constexpr double kOutScale = 0.008, kBodyGain = 6;
+  double fs_;
+  bool body_, pitchOn_;
+  PianoVoice voice_;
+  ModalBody board_;
+  bool pending_ = false, released_ = false;
+  int note_ = 60;
+  double velocity_ = 1, panL_ = 0.7071, panR_ = 0.7071, lastPedal_ = -1, lastRelease_ = -1;
+};
+
+// One FIR body per channel, shared by all the notes that reach it.
+class SoundboardNode final : public Node {
+public:
+  explicit SoundboardNode(const NodeContext& context) : left_(context.sampleRate), right_(context.sampleRate) {}
+
+  void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
+    const double mix = params[slots[0]], length = params[slots[1]], tone = params[slots[2]], gain = params[slots[3]];
+    if (std::abs(length - length_) > 0.5 || std::abs(tone - tone_) > 0.005) {   // the body is built again when its shape changes
+      length_ = length; tone_ = tone;
+      left_.design(length, tone, 0x1badf00du);
+      right_.design(length, tone, 0x0ddba11u);
+    }
+    const double wet = std::sin(mix * kPi / 2), dry = std::cos(mix * kPi / 2);
+    for (int i = 0; i < n; i++) {
+      const double l = inputs[0][i], r = inputs[1][i];
+      // the dry signal waits as long as the body's low band does, so the two line up
+      dryL_[static_cast<std::size_t>(at_)] = l; dryR_[static_cast<std::size_t>(at_)] = r;
+      at_ = (at_ + 1) % kLatency;
+      const double bl = left_.step(l), br = right_.step(r);
+      outputs[0][i] = static_cast<float>((dry * dryL_[static_cast<std::size_t>(at_)] + wet * bl) * gain);
+      outputs[1][i] = static_cast<float>((dry * dryR_[static_cast<std::size_t>(at_)] + wet * br) * gain);
+    }
+  }
+
+private:
+  static constexpr int kLatency = 2 * Soundboard::kHalfTaps;
+  Soundboard left_, right_;
+  double length_ = -1, tone_ = -1;
+  std::array<double, kLatency> dryL_{}, dryR_{};
+  int at_ = 0;
+};
+
+}  // namespace
+
+void registerPianoSim(NodeRegistry& registry) {
+  for (const bool body : {true, false}) {
+    NodeType type;
+    type.type = body ? "pianosim" : "pianostring";
+    type.inputs = {"pitch"};
+    type.outputs = {"out"};
+    type.kinds = {{"pitch", PortKind::Control}, {"out", PortKind::Stereo}};
+    type.params = stringParams();
+    if (body) type.params.push_back({"board", 0, 1, 0.6});   // its own soundboard: 0 the bare strings, 1 all body
+    type.create = [body](const NodeContext& context) { return std::make_unique<PianoSimNode>(context, body); };
+    registry.add(std::move(type));
+  }
+  NodeType board;
+  board.type = "soundboard";
+  board.inputs = {"in"};
+  board.outputs = {"out"};
+  board.kinds = {{"in", PortKind::Stereo}, {"out", PortKind::Stereo}};
+  board.isEffect = true;
+  board.params = {
+    {"mix", 0, 1, 0.8},          // the body against the bare bridge
+    {"length", 20, 200, 80},     // ms of body response
+    {"tone", 0, 1, 0.5},         // dark to bright wood
+    {"gain", 0, 2, 1},
+  };
+  board.latency = [](const std::map<std::string, double>&, double) { return 2.0 * Soundboard::kHalfTaps; };
+  board.create = [](const NodeContext& context) { return std::make_unique<SoundboardNode>(context); };
+  registry.add(std::move(board));
+}
+
+}  // namespace wax

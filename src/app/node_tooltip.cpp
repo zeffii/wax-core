@@ -28,7 +28,7 @@ Picture pictureOf(const std::string& type) {
   static const struct { const char* type; Picture picture; } kOwn[] = {
       {"djembe", Picture::Hit}, {"drumsynth", Picture::Hit}, {"drumsynth2", Picture::Hit}, {"bongo", Picture::Hit}, {"membrane", Picture::Hit},
       {"clap", Picture::Noise}, {"hat808", Picture::Noise}, {"hat2", Picture::Noise}, {"woodblock", Picture::Hit}, {"combperc", Picture::Hit},
-      {"clang", Picture::Hit}, {"snarl", Picture::Noise}, {"piano", Picture::Pluck}, {"piano2", Picture::Pluck}, {"string", Picture::Pluck},
+      {"clang", Picture::Hit}, {"snarl", Picture::Noise}, {"piano", Picture::Pluck}, {"piano2", Picture::Pluck}, {"pianosim", Picture::Pluck}, {"pianostring", Picture::Pluck}, {"string", Picture::Pluck},
       {"jawharp", Picture::Pluck}, {"noise", Picture::Noise}, {"sampler", Picture::Sample}, {"granular", Picture::Sample},
       {"itchan", Picture::Sample}, {"modchan", Picture::Sample}, {"xmchan", Picture::Sample}, {"env", Picture::Envelope},
       {"env2", Picture::Envelope}, {"lfo", Picture::Wobble}, {"random", Picture::Steps}, {"voices", Picture::Fan}, {"out", Picture::Speaker},
