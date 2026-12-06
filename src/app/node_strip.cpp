@@ -233,7 +233,8 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
       x += 2 * cellW + 2 * kGap * scale;
     } else {
       for (const DrawingInfo& info : drawings) {
-        const float canvasWidth = (node->type == "env2" ? 3 * kDrawingWidth : kDrawingWidth) * scale;   // env2's envelopes are long, they get three times the room
+        const bool wide = node->type == "env2" || node->type == "djembe";   // long drawings (env2's envelopes, the djembe's pitch) get three times the room, wider than tall as in the web
+        const float canvasWidth = (wide ? 3 * kDrawingWidth : kDrawingWidth) * scale;
         drawingCanvas(info, ImVec2(origin.x + x, top), ImVec2(canvasWidth, layout.contentHeight));
         x += canvasWidth + kGap * scale;
       }
