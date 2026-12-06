@@ -67,6 +67,8 @@ float drawPatternToolbar(ImDrawList* dl, ImVec2 areaMin, ImVec2 areaMax, float s
   };
   const ToolbarBox box = toolbarBox(areaMin, areaMax, scale, static_cast<int>(list.size()));
   drawToolbar(dl, box, list, scale, ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows));
+  static bool dotsDragging = false;   // beside it: how bright the empty cells' dots are
+  drawToolbarSlider(dl, box, scale, s.patternDots, dotsDragging, "Empty cells' dots: %d%% of a written cell", ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows));
   return toolbarHeight(scale) + 2 * kToolbarTop * scale;
 }
 

@@ -25,9 +25,6 @@ std::vector<std::vector<std::string>> flattenLane(const Lane& lane, int songLeng
 }
 
 // A cell with nothing in it: only dots (and blanks).
-// How bright an empty cell's dots are against a cell with something in it.
-static constexpr float kDotBrightness = 0.45f;
-
 static bool cellIsEmpty(const std::string& cell) {
   for (const char ch : cell) if (ch != '.' && ch != ' ') return false;
   return true;
@@ -256,7 +253,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
           }
           // an empty cell's dots are fainter than a cell with something in it, so what is written stands out
           const bool dots = text[0] == '.' || (text[0] == ' ' && text[1] == ' ');
-          if (dots) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(withAlpha(kText, static_cast<int>((dimmed ? 105 : 255) * kDotBrightness))));
+          if (dots) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(withAlpha(kText, static_cast<int>((dimmed ? 105 : 255) * settings().patternDots))));
           ImGui::PushID(tick * 4096 + firstColumn[li] + c);   // (a cell is picked at the press, as the web does: rows that scroll under the mouse cannot lose the click)
           const bool picked = ImGui::Selectable(text, false, ImGuiSelectableFlags_SelectOnClick);
           if (dots) ImGui::PopStyleColor();
