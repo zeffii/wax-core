@@ -416,7 +416,6 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   if (app::drawEnvelopeWindow(session->envelopes, doc, player.engine())) syncData(doc, player.engine());
   app::drawNodeHelp(session->nodeHelp);
   {   // the machine help: the cursor's lane, its columns and commands; a click writes a command into the Cmd cell under the cursor
-    CellEditor& editor = *session->editor;
     const Lane* helpLane = nullptr;
     for (const Lane& l : doc.project().lanes) if (l.id == editor.lane()) helpLane = &l;
     const std::vector<Column> helpColumns = helpLane ? player.engine().laneColumns(helpLane->id) : std::vector<Column>();
