@@ -95,9 +95,6 @@ bool unwritten(const ChordBuilder& b) {
   return std::any_of(b.slots.begin(), b.slots.end(), [](const ChordSlot& s) { return !s.chord.empty(); }) && signatureOf(b) != b.written;
 }
 
-void keepStrip(ChordBuilder& b) {   // the strip being edited, kept for its lane
-  if (!b.lane.empty()) b.kept[b.lane] = {b.start, b.bars, b.slots, b.written};
-}
 
 // Every set chord, voiced one after another so the voices move little.
 std::vector<std::vector<int>> voicings(const ChordBuilder& b, int columns) {
@@ -418,22 +415,13 @@ void drawStrip(ChordBuilder& b, const Song& song, LiveRing& ring) {
 }  // namespace
 
 void showChordBuilder(ChordBuilder& builder, const std::string& lane, int cursorTick, int barTicks) {
-  // a lane's strip comes back as it was last left (closing the builder is often a slip); a lane without one starts from its notes
-  keepStrip(builder);
+  // the strip always starts from what the lane holds (closing with unwritten chords asked first, so nothing is lost here)
+  if (builder.open && builder.lane == lane) return;   // already open on it: the work in hand stays
   builder.open = true;
   builder.stale = true;
   builder.askBeforeClosing = false;
-  if (builder.lane == lane && !builder.slots.empty()) return;
   builder.lane = lane;
   builder.selected = -1;
-  if (const auto it = builder.kept.find(lane); it != builder.kept.end() && !it->second.slots.empty()) {
-    builder.start = it->second.start;
-    builder.bars = it->second.bars;
-    builder.slots = it->second.slots;
-    builder.written = it->second.written;
-    select(builder, 0);
-    return;
-  }
   builder.start = std::max(0, cursorTick) / std::max(1, barTicks) * std::max(1, barTicks);
   builder.slots.clear();
   builder.written.clear();
@@ -486,7 +474,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
              "Keep the suggestions you like and turn down the rest: the ranking learns your taste, for every song.\n"
              "Lock keeps a slot's chord (or notes) as it is (a square on the strip); keep and typing lock too. No works this chord and the unlocked ones after it out again.\n"
              "Play runs a playhead across the strip and lights the chord sounding.\n"
-             "Closing with unwritten chords asks whether to write them; each lane's strip comes back as you left it.\n"
+             "Closing with unwritten chords asks whether to write them; opened again, it starts from the lane's notes.\n"
              "Opened on a lane that has notes, the strip starts from them: known chords are set, other notes become hints.\n"
              "Read lane does that again (the slots on the strip are replaced).\n"
              "Write to new pattern: one pattern for the whole strip. Existing pattern: into the patterns already there (a gap gets one new pattern).");
@@ -630,7 +618,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       select(b, b.slots.empty() ? -1 : std::min(b.selected, static_cast<int>(b.slots.size()) - 1));
     }
   }
-  // closing with unwritten work asks first; either way the strip is kept for its lane and comes back when the builder is opened on it
+  // closing with unwritten work asks first (opened again, the strip starts from the lane)
   if (wasOpen && !b.open && unwritten(b)) { b.open = true; b.askBeforeClosing = true; }
   if (b.askBeforeClosing) {
     ImGui::OpenPopup("Write the progression?###chordclose");
@@ -651,7 +639,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     ImGui::EndPopup();
   }
   ImGui::End();
-  if (!b.open) { stopAuditions(b, ring); keepStrip(b); }
+  if (!b.open) stopAuditions(b, ring);
   return written;
 }
 

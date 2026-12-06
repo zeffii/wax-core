@@ -5,7 +5,6 @@
 // per chord, cut where the chords start, reused when a chord comes back the same.
 #pragma once
 
-#include <map>
 #include <string>
 #include <vector>
 
@@ -24,12 +23,6 @@ struct ChordSlot {
   bool locked = false;               // its chord (or, for an open slot, its notes) stays as it is: no suggestion, fill or redo changes it
 };
 
-// A lane's progression as it was last left, so closing the builder (often by mistake) loses nothing.
-struct ChordStrip {
-  int start = 0, bars = 8;
-  std::vector<ChordSlot> slots;
-  std::string written;   // the slots as they were when last written to the lane or read from it ("" never): unlike now, there is unwritten work
-};
 
 struct ChordBuilder {
   bool open = false;
@@ -48,8 +41,7 @@ struct ChordBuilder {
   struct Sound { double at; bool on; int note; };
   std::vector<Sound> queue;          // auditions waiting to sound or stop
   std::string status;
-  std::string written;               // as ChordStrip::written, for the strip being edited
-  std::map<std::string, ChordStrip> kept;   // each lane's strip as last left (lane id -> strip)
+  std::string written;               // the slots as last written to the lane or read from it: unlike now, there is unwritten work
   bool playing = false;              // the strip is being played: a playhead crosses it and the chord sounding lights up
   double playStart = 0, secondsPerTick = 0;
   bool askBeforeClosing = false;     // closed with unwritten work: asks whether to write it first
