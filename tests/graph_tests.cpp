@@ -337,6 +337,11 @@ WAX_TEST("graph", testInstrumentManage) {
       check(cells(placedRows()) == before, "undo restores the rows");
     }
   }
+  {   // rows that only stop short (a parameter exposed after they were written) are whole: the load repair leaves them alone
+    wax::Project shortRows = wax::loadProject(std::string(WAX_TEST_SONGS) + "/exposed-short.wax");
+    const std::string before = shortRows.lanes[2].patterns.front().rows.front();
+    check(wax::repairNoteColumnRows(shortRows) == 0 && shortRows.lanes[2].patterns.front().rows.front() == before, "rows short of new exposed cells are not shifted");
+  }
   {   // a lane for a machine, and a clone of a lane with its machine
     const std::size_t lanes = doc.project().lanes.size();
     doc.apply(std::make_unique<wax::AddLane>(id, "extra"));

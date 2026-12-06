@@ -56,7 +56,9 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
   // One table per set of lanes: ImGui keeps a column's width by its index, so one table id for every layout (a lane on its own in solo-edit,
   // then all lanes again) would hand the old widths to the wrong columns.
   std::string tableId = "pattern";
-  for (const PatternLane& lane : lanes) tableId += "/" + lane.id;
+  // and its column count with it: a parameter exposed or a note column added mid-session gets a fresh table, not the old one's
+  // column order and widths (which put the new columns among the next lane's)
+  for (const PatternLane& lane : lanes) tableId += "/" + lane.id + ":" + std::to_string(lane.labels->size());
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + charWidth);   // (the grid starts a character's width clear of the browser's drag handle)
   const bool began = ImGui::BeginTable(tableId.c_str(), columns + 1, tableFlags, ImVec2(0, std::max(60.0f, ImGui::GetContentRegionAvail().y - infoHeight)));
   ImGui::PopStyleVar();

@@ -845,6 +845,27 @@ int repairNoteColumnRows(Project& project) {
     if (longest == 0 || missing == 0 || missing % cellsPerPair != 0) continue;
     const int pairs = static_cast<int>(missing) / cellsPerPair;
     if (pairs >= instrument.noteColumns) continue;
+    // Only rows that really sit early: some cell where the new note pairs go is not shaped like a note (three characters) or a
+    // velocity (two). Rows that merely stop short (a parameter exposed since, its cells not written yet) are whole and left alone.
+    bool early = false;
+    const std::size_t firstNew = static_cast<std::size_t>((instrument.noteColumns - pairs) * cellsPerPair), endNew = static_cast<std::size_t>(instrument.noteColumns * cellsPerPair);
+    for (const Lane& lane : project.lanes) {
+      if (lane.instrument != instrument.id || early) continue;
+      for (const Pattern& pattern : lane.patterns) {
+        for (const std::string& row : pattern.rows) {
+          std::istringstream words(row);
+          std::size_t at = 0;
+          for (std::string cell; words >> cell && !early; at++) {
+            if (at < firstNew || at >= endNew) continue;
+            const bool noteCell = (at - firstNew) % static_cast<std::size_t>(cellsPerPair) == 0;
+            early = cell.size() != (noteCell ? 3u : 2u);
+          }
+          if (early) break;
+        }
+        if (early) break;
+      }
+    }
+    if (!early) continue;
     for (Lane& lane : project.lanes) {
       if (lane.instrument != instrument.id) continue;
       for (Pattern& pattern : lane.patterns) for (std::string& row : pattern.rows) row = rowWithNoteColumns(row, instrument.noteColumns - pairs, instrument.noteColumns, cellsPerPair);
