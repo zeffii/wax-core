@@ -138,4 +138,13 @@ void drawNodeHelp(NodeHelpWindow& window) {
   ImGui::End();
 }
 
+std::string nodeSummary(const std::string& type) {
+  const NodeHelp* page = pageFor(type);
+  if (!page || !page->summary) return "";
+  std::string text = page->summary;
+  for (std::size_t i = 0; i + 1 < text.size(); i++)   // up to the end of the first sentence (a full stop or colon followed by a space)
+    if ((text[i] == '.' || text[i] == ':') && text[i + 1] == ' ') { text.resize(text[i] == '.' ? i + 1 : i); break; }
+  return text;
+}
+
 }  // namespace wax::app

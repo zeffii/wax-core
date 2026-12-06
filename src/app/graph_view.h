@@ -26,6 +26,8 @@ struct GraphViewState {
   std::vector<char> noteBuffer = std::vector<char>(8192, 0);   // ...and the text so far
   std::string focusNote;                 // a note just made: it takes the keyboard
   ImVec2 pan = ImVec2(0, 0);   // how far the middle button has moved the view
+  std::string tipNode;       // the tile the pointer rests on, and since when (its tooltip shows after a moment)
+  double tipSince = 0;
   std::string held;          // the tile being dragged
   float grabX = 0, grabY = 0;   // where on the tile it was taken
   std::string wiring;        // "node.port": a new wire is being pulled from this output

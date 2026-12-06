@@ -215,4 +215,9 @@ std::string drawInsertMenu(InsertMenuState& state, const char* id, const std::se
   return picked;
 }
 
+std::string menuGroupOf(const std::string& type) {
+  for (const MenuGroup& g : kMenuGroups) if (type == g.type) return g.group;
+  return "";
+}
+
 }  // namespace wax::app

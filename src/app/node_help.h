@@ -15,6 +15,9 @@ struct NodeHelpWindow {
 // The hint of a parameter of a node type ("" when it has none).
 std::string paramHint(const std::string& type, const std::string& param);
 
+// The first sentence of a node type's help ("" when it has none): what the node is, in a line or two.
+std::string nodeSummary(const std::string& type);
+
 // Shows the help of a node type in the window.
 void showNodeHelp(NodeHelpWindow& window, const std::string& type);
 

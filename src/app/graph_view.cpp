@@ -1,4 +1,5 @@
 #include "app/graph_view.h"
+#include "app/node_tooltip.h"
 #include "app/node_envelope.h"
 #include "app/node_strip.h"
 #include "app/node_pictures.h"
@@ -506,6 +507,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
   // the tiles themselves
   const ImU32 ink = kText;
   const ImU32 flat = IM_COL32(128, 128, 128, 51);   // the compact look: a flat grey fill, an outline only when chosen
+  bool tipShown = false;   // (a tile is under the pointer this frame)
   for (const GraphNode& n : graph.nodes) {
     const auto found = tiles.find(n.id);
     if (found == tiles.end()) continue;
@@ -587,6 +589,11 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
     ImGui::InvisibleButton("tile", ImVec2(std::max(1.0f, w), std::max(1.0f, h)));
     pressTile(n, t);
     if (ImGui::IsItemHovered() && hover.node.empty()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (ImGui::IsItemHovered() && hover.node.empty() && state.held.empty() && state.wiring.empty() && state.wiringIn.empty() && !ImGui::IsAnyMouseDown()) {
+      tipShown = true;   // the node's tooltip, once the pointer has rested on the tile for a moment
+      if (state.tipNode != n.id) { state.tipNode = n.id; state.tipSince = ImGui::GetTime(); }
+      else if (ImGui::GetTime() - state.tipSince >= kNodeTooltipDelay && !ImGui::IsPopupOpen("tilemenu")) drawNodeTooltip(n.type);
+    }
     if (n.type != "out" && ImGui::BeginPopupContextItem("tilemenu")) {
       if (textButton("extract")) { doc.apply(std::make_unique<ExtractNode>(instrumentId, n.id)); ImGui::CloseCurrentPopup(); }
       if (textButton("replace with ->")) { state.replacing = n.id; openInsertMenu(state.replaceMenu, "replacenode"); ImGui::CloseCurrentPopup(); }
@@ -595,6 +602,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
     }
     ImGui::PopID();   // (the menu's id is the node's own: one shared id would show every node's entries in whichever menu is open)
   }
+  if (!tipShown) state.tipNode.clear();
 
   // Wiring, as in the web app. Pressing a port with wires (no Shift) picks up a wire by that end once the mouse has moved a little; pressing
   // a free input pulls a wire from it towards an output; pressing an output (or Shift+pressing any port) pulls a new wire from it.

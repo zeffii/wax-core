@@ -384,3 +384,10 @@ tick where a note starts (and at the strip's start for notes held into it); note
 (the root that is the bass wins: A C E G over A is Am7), others leave it open with them as the hint; a slot sounding the same notes as
 the one before is left out. Read lane does it again. Inversions are not kept: Write to lane voices the chords afresh.
 Later: a web port if wanted; per-slot "lock" vs "kept"; bass note / inversions as features; more chord kinds.
+
+## Node tooltips (native)
+
+Resting the pointer on a graph tile for 1.5 s shows its type, a small picture of what kind of thing it does (24 kinds: drum hit, synth
+saw, pluck, noise, sample, envelope, modulator, filter curve, eq, dynamics curve, chorus, delay taps, reverb tail, space, spectrum,
+distortion, voices fan, output meter, level, notes, routing...; by insert-menu group with per-type overrides) and one line from
+src/app/node_blurbs.inc (hand-written; falls back to the help page's first sentence). Web has no such tooltip yet.

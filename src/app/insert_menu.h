@@ -25,6 +25,9 @@ struct InsertMenuState {
 struct BankGroup { std::string category; std::vector<std::string> types; };
 std::vector<BankGroup> menuBank(const std::set<std::string>& available);
 
+// Where a node type sits in the insert menu: its group ("Filter & EQ", "Reverb", "Synths"...; "" when it is not listed).
+std::string menuGroupOf(const std::string& type);
+
 // Opens the popup `id` at the mouse and resets the menu.
 void openInsertMenu(InsertMenuState& state, const char* id);
 
