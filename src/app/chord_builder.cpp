@@ -223,7 +223,8 @@ void regenerateFrom(ChordBuilder& b, int from) {
   }
 }
 
-// One pattern per chord, cut where the chords start; a chord that comes back voiced the same and as long reuses its pattern.
+// The chords written into the patterns already playing in the strip (their note and velocity cells; the other columns stay), the
+// rest of those cells cleared. Where no pattern plays, one new pattern fills the gap.
 bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine) {
   const Lane* found = nullptr;
   for (const Lane& l : doc.project().lanes) if (l.id == b.lane) found = &l;
@@ -257,47 +258,69 @@ bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine) {
   };
 
   const std::vector<std::vector<int>> voiced = voicings(b, static_cast<int>(noteCells.size()));
-  const int end = b.bars * ticksPerBar(doc.project().song);
+  const int from = b.start, to = b.start + b.bars * ticksPerBar(doc.project().song);
   Lane copy = *found;
-  seq::clearRange(copy, b.start, b.start + end);
   seq::Context context;
   context.length = kMaxSongTicks;
   context.blankRow = join(blank);
-  std::map<std::string, std::string> made;   // voicing and length -> the pattern made for it
-  int lastTick = b.start;
-  for (std::size_t k = 0; k < set.size(); k++) {
-    const ChordSlot& slot = b.slots[static_cast<std::size_t>(set[k])];
-    const int from = slot.tick, to = k + 1 < set.size() ? b.slots[static_cast<std::size_t>(set[k + 1])].tick : end;
-    const int length = to - from;
-    if (length <= 0) continue;
-    const std::vector<int>& notes = voiced[static_cast<std::size_t>(set[k])];
-    const bool last = k + 1 == set.size();
-    std::string signature = std::to_string(length) + (last ? "e" : "");
-    for (const int n : notes) signature += " " + std::to_string(n);
-    const int at = b.start + from;
-    lastTick = std::max(lastTick, at + length - 1);
-    if (const auto it = made.find(signature); it != made.end()) {
-      copy.placements.push_back({it->second, at, length});
-      continue;
-    }
-    if (!seq::insertPattern(copy, context, at, length, true)) continue;
-    const std::string id = copy.placements.back().pattern;
-    Pattern* pattern = seq::patternOf(copy, id);
-    std::vector<std::string> first = blank;
+
+  // The chords go into the patterns already playing there. Ticks no pattern plays get one new pattern ("chords") between them.
+  int gapFrom = -1, gapTo = -1;
+  for (int t = from; t < to; t++) if (!seq::placementAt(copy, t)) { if (gapFrom < 0) gapFrom = t; gapTo = t + 1; }
+  if (gapFrom >= 0 && seq::insertPattern(copy, context, gapFrom, gapTo - gapFrom, true))
+    if (Pattern* made = seq::patternOf(copy, copy.placements.back().pattern)) made->name = "chords";
+
+  // What each tick's note and velocity cells become: a chord where one starts, the rest cleared, all let go on the last tick.
+  std::map<int, std::vector<int>> chordAt;   // tick -> notes
+  for (const int k : set) chordAt[from + b.slots[static_cast<std::size_t>(k)].tick] = voiced[static_cast<std::size_t>(k)];
+  const auto cellsFor = [&](int t) {
+    std::vector<std::string> out;   // note, velocity, note, velocity ...
+    const auto it = chordAt.find(t);
     for (std::size_t c = 0; c < noteCells.size(); c++) {
-      const std::size_t cell = static_cast<std::size_t>(noteCells[c]);
-      first[cell] = c < notes.size() ? noteCell(notes[c]) : "===";   // a column this chord does not use lets go of the last one's note
-      if (c < notes.size() && c < velCells.size()) first[static_cast<std::size_t>(velCells[c])] = "60";
+      if (it != chordAt.end()) {
+        const bool plays = c < it->second.size();
+        out.push_back(plays ? noteCell(it->second[c]) : "===");   // a column this chord does not use lets go of the last one's note
+        out.push_back(plays && c < velCells.size() ? "60" : (c < velCells.size() ? blank[static_cast<std::size_t>(velCells[c])] : ""));
+      } else {
+        out.push_back(t == to - 1 ? "===" : blank[static_cast<std::size_t>(noteCells[c])]);
+        out.push_back(c < velCells.size() ? blank[static_cast<std::size_t>(velCells[c])] : "");
+      }
     }
-    pattern->rows[0] = join(first);
-    if (last && length > 1) {   // the progression ends: its notes let go
-      std::vector<std::string> off = blank;
-      for (const int cell : noteCells) off[static_cast<std::size_t>(cell)] = "===";
-      pattern->rows.back() = join(off);
+    return out;
+  };
+
+  // A pattern placed more than once in the strip that would need different rows in each place: the later places get their own copy.
+  {
+    std::map<std::pair<std::string, int>, std::pair<int, std::vector<std::string>>> wanted;   // (pattern, row) -> (placement start, cells)
+    std::set<int> toClone;
+    for (int t = from; t < to; t++) {
+      const Placement* p = seq::placementAt(copy, t);
+      if (!p) continue;
+      const auto key = std::make_pair(p->pattern, t - p->start);
+      const std::vector<std::string> cells = cellsFor(t);
+      const auto [it, added] = wanted.try_emplace(key, p->start, cells);
+      if (!added && it->second.first != p->start && it->second.second != cells) toClone.insert(p->start);
     }
-    pattern->name = slot.chord;
-    made[signature] = id;
+    for (const int placementStart : toClone) seq::clonePlacement(copy, placementStart);
   }
+
+  for (int t = from; t < to; t++) {
+    const Placement* p = seq::placementAt(copy, t);
+    if (!p) continue;
+    Pattern* pattern = seq::patternOf(copy, p->pattern);
+    const std::size_t row = static_cast<std::size_t>(t - p->start);
+    if (!pattern || row >= pattern->rows.size()) continue;
+    std::vector<std::string> cells = cellsOf(pattern->rows[row]);
+    if (cells.size() < blank.size()) cells.resize(blank.size());
+    for (std::size_t c = 0; c < blank.size(); c++) if (cells[c].empty()) cells[c] = blank[c];
+    const std::vector<std::string> wantedCells = cellsFor(t);
+    for (std::size_t c = 0; c < noteCells.size(); c++) {
+      cells[static_cast<std::size_t>(noteCells[c])] = wantedCells[c * 2];
+      if (c < velCells.size()) cells[static_cast<std::size_t>(velCells[c])] = wantedCells[c * 2 + 1];
+    }
+    pattern->rows[row] = join(cells);
+  }
+  const int lastTick = to - 1;
   applyReaching(doc, std::make_unique<SetLaneSequence>(copy, "write the chord progression"), lastTick);
   b.status = "Written: " + std::to_string(set.size()) + " chords into " + b.lane + ".";
   b.written = signatureOf(b);
