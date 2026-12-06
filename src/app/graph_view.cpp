@@ -953,6 +953,14 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
     state.addAt = ImVec2((io.MousePos.x - origin.x) / scale, (io.MousePos.y - origin.y) / scale);
     openInsertMenu(state.menu, "addnode");
   }
+  // Insert: the same menu from the keyboard, at the mouse when it is over the graph, else in the middle of the view
+  if (!io.WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ImGui::IsKeyPressed(ImGuiKey_Insert, false)) {
+    const ImVec2 lo = ImGui::GetWindowPos(), hi(lo.x + ImGui::GetWindowWidth(), lo.y + ImGui::GetWindowHeight() - state.bottomInset);
+    const bool overGraph = io.MousePos.x >= lo.x && io.MousePos.x < hi.x && io.MousePos.y >= lo.y && io.MousePos.y < hi.y;
+    const ImVec2 at = overGraph ? io.MousePos : ImVec2(std::round((lo.x + hi.x) / 2), std::round((lo.y + hi.y) / 2));
+    state.addAt = ImVec2((at.x - origin.x) / scale, (at.y - origin.y) / scale);
+    openInsertMenu(state.menu, "addnode", at);
+  }
   {
     std::set<std::string> available;
     for (const std::string& name : types.typeNames()) if (name != "out" && name != "tempo") available.insert(name);

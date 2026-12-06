@@ -30,6 +30,8 @@ std::string menuGroupOf(const std::string& type);
 
 // Opens the popup `id` at the mouse and resets the menu.
 void openInsertMenu(InsertMenuState& state, const char* id);
+// The same, opened at `at` (screen pixels) instead of the mouse: the Insert key.
+void openInsertMenu(InsertMenuState& state, const char* id, ImVec2 at);
 
 // Draws the popup if it is open. `available` is the node types that exist here. Returns the type picked ("" while nothing is).
 std::string drawInsertMenu(InsertMenuState& state, const char* id, const std::set<std::string>& available);

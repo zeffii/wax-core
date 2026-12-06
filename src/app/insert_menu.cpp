@@ -97,9 +97,11 @@ std::vector<BankGroup> menuBank(const std::set<std::string>& available) {
   return groups;
 }
 
-void openInsertMenu(InsertMenuState& state, const char* id) {
+void openInsertMenu(InsertMenuState& state, const char* id) { openInsertMenu(state, id, ImGui::GetMousePos()); }
+
+void openInsertMenu(InsertMenuState& state, const char* id, ImVec2 at) {
   state = InsertMenuState();
-  ImGui::SetNextWindowPos(ImGui::GetMousePos());
+  ImGui::SetNextWindowPos(at);
   ImGui::OpenPopup(id);
 }
 

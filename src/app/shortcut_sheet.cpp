@@ -131,6 +131,7 @@ const std::vector<Shortcut>& instrumentShortcuts() {
       {"Right-click a wire", "insert a node into it"},
       {"Right-click, double-click", "empty space: insert a node"},
       {"Right-click a node", "replace it with another type from the same menu"},
+      {"Insert", "the machine menu: add a node (at the mouse, or in the middle of the view)"},
       {"Ctrl+Z, Ctrl+Y", "undo and redo"},
       {"Piano keys", "play the instrument; [ ] change the octave"},
   };
