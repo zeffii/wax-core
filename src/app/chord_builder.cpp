@@ -42,13 +42,18 @@ void saveTaste(const ChordBuilder& b) {
 
 std::optional<ch::Chord> chordOf(const ChordSlot& slot) { return ch::chordFromText(slot.chord); }
 
-// A text button with a faint outline, so it reads as a button; brighter when on.
+// A text button on a slightly lighter patch (8% toward the text colour), so it reads as a button; lighter on hover, accent when on.
 bool framedButton(const char* label, bool on = false) {
-  const bool pressed = textButton(label, on);
   const float pad = 3 * ImGui::GetStyle().FontScaleDpi;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->ChannelsSplit(2);   // the patch goes behind the label
+  dl->ChannelsSetCurrent(1);
+  const bool pressed = textButton(label, on);
+  dl->ChannelsSetCurrent(0);
   const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-  const ImU32 edge = on ? accentAlpha(150) : ImGui::IsItemHovered() ? textAlpha(110) : textAlpha(55);
-  ImGui::GetWindowDrawList()->AddRect(ImVec2(lo.x - pad, lo.y - 1), ImVec2(hi.x + pad, hi.y + 1), edge, 3 * ImGui::GetStyle().FontScaleDpi);
+  const ImU32 fill = on ? accentAlpha(46) : textAlpha(ImGui::IsItemHovered() ? 34 : 20);
+  dl->AddRectFilled(ImVec2(lo.x - pad, lo.y - 1), ImVec2(hi.x + pad, hi.y + 1), fill, 3 * ImGui::GetStyle().FontScaleDpi);
+  dl->ChannelsMerge();
   return pressed;
 }
 
