@@ -45,6 +45,9 @@ public:
   // what has been sent at the start of its next block and swaps it in. The replaced lanes are collected on the window
   // thread, so nothing is freed while sound is being made.
   bool sendLane(const Project& project, const std::string& laneId);   // window thread; false when the queue is full: try again
+  // window thread: plays `lane` in place of the project's lane of that id, without the song changing (a preview); sendLane(project,
+  // id) puts the song's own back. False when the queue is full: try again.
+  bool sendLane(const Project& project, const Lane& lane);
   void applySentLanes();                                              // audio thread, at the start of a block
   void collectRetired();                                              // window thread, now and then
 

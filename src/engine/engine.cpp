@@ -162,6 +162,12 @@ bool Engine::sendLane(const Project& project, const std::string& laneId) {
   return sent_.push(sequencer_.buildLane(empty));
 }
 
+bool Engine::sendLane(const Project& project, const Lane& lane) {
+  const PreparedLane prepared = prepareLane(project, lane, registry_);
+  rememberLane(prepared);
+  return sent_.push(sequencer_.buildLane(prepared));
+}
+
 void Engine::applySentLanes() {
   runtime_.applyGraphs();
   runtime_.applySamples();   // (after the graphs: a rebuilt machine is given its samples)

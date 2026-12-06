@@ -45,6 +45,9 @@ struct ChordBuilder {
   bool playing = false;              // the strip is being played: a playhead crosses it and the chord sounding lights up
   double playStart = 0, secondsPerTick = 0;
   bool askBeforeClosing = false;     // closed with unwritten work: asks whether to write it first
+  bool preview = false;              // preview in situ: the engine plays the strip's chords in the lane (the song is unchanged until written)
+  std::string previewSent;           // the strip (as signatureOf) the engine was last sent; "" none
+  std::string previewLane;           // the lane the engine is playing a preview in ("" none): put back when the preview ends
 };
 
 // Opens the builder on a lane, the strip starting at the bar the cursor is in. A strip opened afresh (another lane or another bar,
@@ -52,6 +55,6 @@ struct ChordBuilder {
 void showChordBuilder(ChordBuilder& builder, const std::string& lane, int cursorTick, int ticksPerBar);
 
 // Draws the window when open. True when the lane was written (the caller syncs the lanes).
-bool drawChordBuilder(ChordBuilder& builder, Document& doc, const Engine& engine, LiveRing& ring);
+bool drawChordBuilder(ChordBuilder& builder, Document& doc, Engine& engine, LiveRing& ring);
 
 }  // namespace wax::app

@@ -42,6 +42,16 @@ void saveTaste(const ChordBuilder& b) {
 
 std::optional<ch::Chord> chordOf(const ChordSlot& slot) { return ch::chordFromText(slot.chord); }
 
+// A text button with a faint outline, so it reads as a button; brighter when on.
+bool framedButton(const char* label, bool on = false) {
+  const bool pressed = textButton(label, on);
+  const float pad = 3 * ImGui::GetStyle().FontScaleDpi;
+  const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+  const ImU32 edge = on ? accentAlpha(150) : ImGui::IsItemHovered() ? textAlpha(110) : textAlpha(55);
+  ImGui::GetWindowDrawList()->AddRect(ImVec2(lo.x - pad, lo.y - 1), ImVec2(hi.x + pad, hi.y + 1), edge, 3 * ImGui::GetStyle().FontScaleDpi);
+  return pressed;
+}
+
 // The chords around a slot, the key all the set chords make, and the notes asked of it.
 ch::Context contextOf(const ChordBuilder& b, int index) {
   ch::Context context;
@@ -222,20 +232,22 @@ void regenerateFrom(ChordBuilder& b, int from) {
 
 // The chords written into the patterns already playing in the strip (their note and velocity cells; the other columns stay), the
 // rest of those cells cleared. Where no pattern plays, one new pattern fills the gap.
-bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine, bool intoNewPattern) {
+// The lane as it would be with the progression written into it (into new patterns or the existing ones), or nothing (b.status
+// says why). Writing applies it to the song; previewing sends it to the engine alone.
+std::optional<Lane> progressionLane(ChordBuilder& b, const Project& project, const Engine& engine, bool intoNewPattern) {
   const Lane* found = nullptr;
-  for (const Lane& l : doc.project().lanes) if (l.id == b.lane) found = &l;
-  if (!found) { b.status = "The lane is gone."; return false; }
+  for (const Lane& l : project.lanes) if (l.id == b.lane) found = &l;
+  if (!found) { b.status = "The lane is gone."; return std::nullopt; }
   const std::vector<Column>& columns = engine.laneColumns(b.lane);
   std::vector<int> noteCells, velCells;
   for (std::size_t i = 0; i < columns.size(); i++) {
     if (columns[i].kind == ColumnKind::Note && columns[i].target.empty()) noteCells.push_back(static_cast<int>(i));
     if (columns[i].kind == ColumnKind::Vel) velCells.push_back(static_cast<int>(i));
   }
-  if (noteCells.empty()) { b.status = "This lane's machine plays no notes."; return false; }
+  if (noteCells.empty()) { b.status = "This lane's machine plays no notes."; return std::nullopt; }
   std::vector<int> set;
   for (std::size_t i = 0; i < b.slots.size(); i++) if (!b.slots[i].chord.empty() && chordOf(b.slots[i])) set.push_back(static_cast<int>(i));
-  if (set.empty()) { b.status = "No chords to write yet."; return false; }
+  if (set.empty()) { b.status = "No chords to write yet."; return std::nullopt; }
 
   std::vector<std::string> blank;
   {
@@ -255,7 +267,7 @@ bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine, bool into
   };
 
   const std::vector<std::vector<int>> voiced = voicings(b, static_cast<int>(noteCells.size()));
-  const int from = b.start, to = b.start + b.bars * ticksPerBar(doc.project().song);
+  const int from = b.start, to = b.start + b.bars * ticksPerBar(project.song);
   Lane copy = *found;
   seq::Context context;
   context.length = kMaxSongTicks;
@@ -322,10 +334,17 @@ bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine, bool into
     }
     pattern->rows[row] = join(cells);
   }
-  const int lastTick = to - 1;
-  applyReaching(doc, std::make_unique<SetLaneSequence>(copy, "write the chord progression"), lastTick);
-  b.status = "Written: " + std::to_string(set.size()) + " chords into " + b.lane + ".";
+  return copy;
+}
+
+bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine, bool intoNewPattern) {
+  const std::optional<Lane> lane = progressionLane(b, doc.project(), engine, intoNewPattern);
+  if (!lane) return false;
+  const int chords = static_cast<int>(std::count_if(b.slots.begin(), b.slots.end(), [](const ChordSlot& s) { return !s.chord.empty() && chordOf(s); }));
+  applyReaching(doc, std::make_unique<SetLaneSequence>(*lane, "write the chord progression"), b.start + b.bars * ticksPerBar(doc.project().song) - 1);
+  b.status = "Written: " + std::to_string(chords) + " chords into " + b.lane + ".";
   b.written = signatureOf(b);
+  b.previewSent = signatureOf(b);   // (the song now holds what is previewed: nothing to send again)
   return true;
 }
 
@@ -428,7 +447,30 @@ void showChordBuilder(ChordBuilder& builder, const std::string& lane, int cursor
   builder.readPending = true;
 }
 
-bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, LiveRing& ring) {
+// Puts the song's own lane back in the engine after a preview.
+void endPreview(ChordBuilder& b, Document& doc, Engine& engine) {
+  if (!b.previewLane.empty() && !engine.sendLane(doc.project(), b.previewLane)) doc.markLaneChanged(b.previewLane);   // (queue full: the next sync sends it)
+  b.previewLane.clear();
+  b.previewSent.clear();
+}
+
+// Preview in situ: while it is on, the engine plays the lane with the strip's chords in it (as "existing pattern" would write
+// them), sent again whenever the strip changes, so the song can play and loop around them. Nothing changes in the song.
+void keepPreview(ChordBuilder& b, Document& doc, Engine& engine) {
+  if (!b.preview || !b.open) { if (!b.previewLane.empty()) endPreview(b, doc, engine); return; }
+  if (!b.previewLane.empty() && b.previewLane != b.lane) endPreview(b, doc, engine);   // opened on another lane
+  const std::string now = signatureOf(b);
+  if (now == b.previewSent) return;
+  const std::string status = b.status;
+  const std::optional<Lane> lane = progressionLane(b, doc.project(), engine, false);
+  b.status = status;   // (a preview says nothing in the status line)
+  const bool sent = lane ? engine.sendLane(doc.project(), *lane) : engine.sendLane(doc.project(), b.lane);   // no chords yet: the song's own
+  if (!sent) return;   // the queue is full: the next frame tries again
+  b.previewSent = now;
+  b.previewLane = b.lane;
+}
+
+bool drawChordBuilder(ChordBuilder& b, Document& doc, Engine& engine, LiveRing& ring) {
   {   // auditions sound and stop on time, open or not
     const double now = ImGui::GetTime();
     for (const ChordBuilder::Sound& s : b.queue) if (s.at <= now) ring.push({s.on ? LiveCommand::NoteOn : LiveCommand::NoteOff, s.note, 0.7});
@@ -452,21 +494,21 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "from bar");
     ImGui::SameLine();
     ImGui::PushID("from");
-    if (textButton("<") && b.start >= barTicks) b.start -= barTicks;
+    if (framedButton("<") && b.start >= barTicks) b.start -= barTicks;
     ImGui::SameLine(0, 2 * scale);
     ImGui::Text("%d", b.start / barTicks + 1);
     ImGui::SameLine(0, 2 * scale);
-    if (textButton(">")) b.start += barTicks;
+    if (framedButton(">")) b.start += barTicks;
     ImGui::PopID();
     ImGui::SameLine(0, 18 * scale);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "bars");
     ImGui::SameLine();
     ImGui::PushID("bars");
-    if (textButton("<") && b.bars > 1) b.bars--;
+    if (framedButton("<") && b.bars > 1) b.bars--;
     ImGui::SameLine(0, 2 * scale);
     ImGui::Text("%d", b.bars);
     ImGui::SameLine(0, 2 * scale);
-    if (textButton(">") && b.bars < 64) b.bars++;
+    if (framedButton(">") && b.bars < 64) b.bars++;
     ImGui::PopID();
     ImGui::SameLine(0, 18 * scale);
     helpMark("Click the strip for a chord slot, drag it along (Alt: off the beat), right-click to remove it.\n"
@@ -482,7 +524,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     drawStrip(b, song, ring);
 
     ImGui::Spacing();
-    if (textButton("Play")) {
+    if (framedButton("Play")) {
       stopAuditions(b, ring);
       const double secondsPerTick = 60.0 / std::max(1.0, song.bpm) / std::max(1, song.ticksPerBeat);
       b.playing = true;
@@ -499,9 +541,9 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       }
     }
     ImGui::SameLine(0, 14 * scale);
-    if (textButton("Stop")) stopAuditions(b, ring);
+    if (framedButton("Stop")) stopAuditions(b, ring);
     ImGui::SameLine(0, 14 * scale);
-    if (textButton("Fill the open ones")) {   // each open slot gets the top suggestion, left to right (nothing is learned)
+    if (framedButton("Fill the open ones")) {   // each open slot gets the top suggestion, left to right (nothing is learned)
       for (std::size_t i = 0; i < b.slots.size(); i++) {
         if (!b.slots[i].chord.empty() || b.slots[i].locked) continue;
         const auto top = ch::suggest(b.taste, contextOf(b, static_cast<int>(i)), 1, b.slots[i].turnedDown);
@@ -509,14 +551,17 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       }
       select(b, b.selected);
     }
+    ImGui::Dummy(ImVec2(1, 4 * scale));   // (a second row: hearing and writing)
+    if (framedButton("preview in situ", b.preview)) b.preview = !b.preview;   // the song plays these chords in the lane until turned off
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Play the song (loop the part you want) and hear these chords in the lane.\nThe song is unchanged until you write.");
     ImGui::SameLine(0, 14 * scale);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "write to");
     ImGui::SameLine();
-    if (textButton("new pattern")) written = writeToLane(b, doc, engine, true);
+    if (framedButton("new pattern")) written = writeToLane(b, doc, engine, true);
     ImGui::SameLine(0, 14 * scale);
-    if (textButton("existing pattern")) written = writeToLane(b, doc, engine, false);
+    if (framedButton("existing pattern")) written = writeToLane(b, doc, engine, false);
     ImGui::SameLine(0, 14 * scale);
-    if (textButton("Read lane")) { stopAuditions(b, ring); readFromLane(b, doc, engine); }   // the strip again from what the lane holds now
+    if (framedButton("Read lane")) { stopAuditions(b, ring); readFromLane(b, doc, engine); }   // the strip again from what the lane holds now
     ImGui::SameLine(0, 14 * scale);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "%s", b.status.c_str());
     ImGui::Separator();
@@ -543,9 +588,9 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       checkbox("lock", &slot.locked);   // the chord (or the notes) at this slot stays as it is
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lock this slot: its chord, or its notes, stay as they are.");
       ImGui::SameLine(0, 18 * scale);
-      if (!slot.chord.empty() && textButton("Hear")) if (const auto c = chordOf(slot)) audition(b, ring, ch::voice(*c, {}, 4), 0, kAuditionSeconds);
+      if (!slot.chord.empty() && framedButton("Hear")) if (const auto c = chordOf(slot)) audition(b, ring, ch::voice(*c, {}, 4), 0, kAuditionSeconds);
       ImGui::SameLine(0, 14 * scale);
-      if (!slot.chord.empty() && !slot.locked && textButton("Open it")) { slot.chord.clear(); b.chordBox[0] = 0; b.stale = true; }
+      if (!slot.chord.empty() && !slot.locked && framedButton("Open it")) { slot.chord.clear(); b.chordBox[0] = 0; b.stale = true; }
 
       if (b.stale) { b.shown = ch::suggest(b.taste, contextOf(b, b.selected), 8, slot.turnedDown); b.stale = false; }
       ImGui::Spacing();
@@ -565,9 +610,9 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
         if (s.wildcard) { ImGui::SameLine(0, 4 * scale); ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarm), "*"); }
         if (!slot.locked) {   // (a locked slot's suggestions can be heard, not taken)
           ImGui::SameLine(150 * scale);
-          if (textButton("keep")) keptIndex = static_cast<int>(i);
+          if (framedButton("keep")) keptIndex = static_cast<int>(i);
           ImGui::SameLine(0, 12 * scale);
-          if (textButton("no")) downIndex = static_cast<int>(i);
+          if (framedButton("no")) downIndex = static_cast<int>(i);
         }
         ImGui::PopID();
       }
@@ -606,9 +651,9 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     }());
     ImGui::PopID();
     ImGui::SameLine(0, 14 * scale);
-    if (textButton("Forget")) ImGui::OpenPopup("forget");
+    if (framedButton("Forget")) ImGui::OpenPopup("forget");
     if (ImGui::BeginPopup("forget")) {
-      if (textButton("Forget what it learned")) { b.taste = ch::defaultTaste(); saveTaste(b); b.stale = true; ImGui::CloseCurrentPopup(); }
+      if (framedButton("Forget what it learned")) { b.taste = ch::defaultTaste(); saveTaste(b); b.stale = true; ImGui::CloseCurrentPopup(); }
       ImGui::EndPopup();
     }
 
@@ -629,17 +674,18 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     ImGui::Spacing();
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "write to");
     ImGui::SameLine();
-    if (textButton("new pattern")) { written = writeToLane(b, doc, engine, true); b.open = false; ImGui::CloseCurrentPopup(); }
+    if (framedButton("new pattern")) { written = writeToLane(b, doc, engine, true); b.open = false; ImGui::CloseCurrentPopup(); }
     ImGui::SameLine(0, 14 * scale);
-    if (textButton("existing pattern")) { written = writeToLane(b, doc, engine, false); b.open = false; ImGui::CloseCurrentPopup(); }
+    if (framedButton("existing pattern")) { written = writeToLane(b, doc, engine, false); b.open = false; ImGui::CloseCurrentPopup(); }
     ImGui::SameLine(0, 14 * scale);
-    if (textButton("Close without writing")) { b.open = false; ImGui::CloseCurrentPopup(); }
+    if (framedButton("Close without writing")) { b.open = false; ImGui::CloseCurrentPopup(); }
     ImGui::SameLine(0, 14 * scale);
-    if (textButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+    if (framedButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
   }
   ImGui::End();
   if (!b.open) stopAuditions(b, ring);
+  keepPreview(b, doc, engine);   // (closed: the song's own lane goes back)
   return written;
 }
 

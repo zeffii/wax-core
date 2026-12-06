@@ -23,6 +23,7 @@ struct GraphViewState {
   std::string openDrawings;              // set when a drawing in a picture was clicked: the host opens the node's drawings window and clears it
   std::function<std::shared_ptr<SpectrumProbe>(const std::string& instrument, const std::string& node)> probeOf;   // set by the host: the live pictures
   std::function<void(ImDrawList*, ImVec2 min, ImVec2 max)> backdrop;   // set by the host: drawn behind everything (the playing pattern rows)
+  bool backdropDragging = false;   // the backdrop's brightness slider (beside the toolbar) is held
   std::string noteEditing;               // the note whose text is being typed
   std::vector<char> noteBuffer = std::vector<char>(8192, 0);   // ...and the text so far
   std::string focusNote;                 // a note just made: it takes the keyboard

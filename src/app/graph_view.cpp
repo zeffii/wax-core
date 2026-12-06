@@ -255,7 +255,9 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImGuiIO& io = ImGui::GetIO();
   const ToolbarBox toolbarBox = graphToolbarBox(ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetWindowPos().y + ImGui::GetWindowHeight()), scale);
-  const bool windowHovered = ImGui::IsWindowHovered() && !toolbarBox.contains(ImGui::GetIO().MousePos) && !state.trail.over(ImGui::GetIO().MousePos) && !overTrail(ImGui::GetIO().MousePos, ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetWindowPos().y + ImGui::GetWindowHeight()), scale);
+  // beside the toolbar, when there is a backdrop: a small slider for its brightness (a line and a dot)
+  const ToolbarBox backdropBox = state.backdrop ? ToolbarBox{ImVec2(toolbarBox.max.x + 12 * scale, toolbarBox.min.y), ImVec2(toolbarBox.max.x + 82 * scale, toolbarBox.max.y)} : ToolbarBox{};
+  const bool windowHovered = ImGui::IsWindowHovered() && !toolbarBox.contains(ImGui::GetIO().MousePos) && !backdropBox.contains(ImGui::GetIO().MousePos) && !state.backdropDragging && !state.trail.over(ImGui::GetIO().MousePos) && !overTrail(ImGui::GetIO().MousePos, ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetWindowPos().y + ImGui::GetWindowHeight()), scale);
   if (windowHovered && ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0)) {   // the middle button pans the whole graph, as in the web app (the view moves, not the tiles)
     state.pan.x += io.MouseDelta.x;
     state.pan.y += io.MouseDelta.y;
@@ -723,6 +725,20 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
     std::set<std::string> trailAvailable;
     for (const std::string& name : types.typeNames()) if (name != "out" && name != "tempo") trailAvailable.insert(name);
     drawGraphToolbar(dl, areaMin, areaMax, scale, ImGui::IsWindowHovered() && !state.trail.over(io.MousePos));
+    if (state.backdrop) {   // the backdrop's brightness: drag along the line (0 at the left hides it)
+      const float x0 = backdropBox.min.x + 4 * scale, x1 = backdropBox.max.x - 4 * scale, y = std::round((backdropBox.min.y + backdropBox.max.y) / 2);
+      const bool over = ImGui::IsWindowHovered() && backdropBox.contains(io.MousePos);
+      if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) state.backdropDragging = true;
+      if (state.backdropDragging) {
+        settings().patternBackdrop = std::clamp((io.MousePos.x - x0) / (x1 - x0), 0.0f, 1.0f);
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) { state.backdropDragging = false; saveSettings(); }
+      }
+      const float v = settings().patternBackdrop, dot = x0 + (x1 - x0) * v;
+      dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), textAlpha(over || state.backdropDragging ? 110 : 60), 1.0f);
+      dl->AddLine(ImVec2(x0, y), ImVec2(dot, y), accentAlpha(over || state.backdropDragging ? 220 : 150), 1.5f);
+      dl->AddCircleFilled(ImVec2(dot, y), 3.5f * scale, over || state.backdropDragging ? kAccent : accentAlpha(200));
+      if (over && !state.backdropDragging) ImGui::SetTooltip("Pattern rows behind the graph: %d%%", static_cast<int>(std::lround(v * 100)));
+    }
     const TrailEvent event = drawNodeTrail(state.trail, dl, areaMin, ImVec2(areaMax.x, areaMax.y - state.bottomInset), scale, dragType, trailAvailable);
     if (event.kind != TrailEvent::Kind::None) {
       const ImVec2 where = event.kind == TrailEvent::Kind::Drop ? event.at : ImVec2((areaMin.x + areaMax.x) / 2, (areaMin.y + areaMax.y) / 2);
