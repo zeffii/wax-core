@@ -5,6 +5,7 @@
 // per chord, cut where the chords start, reused when a chord comes back the same.
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -20,7 +21,14 @@ struct ChordSlot {
   std::string chord;                 // empty: open, waiting for a suggestion
   std::string hint;                  // notes the chord should hold ("D F A")
   std::vector<std::string> turnedDown;   // suggestions turned down here, not offered again
-  bool locked = false;               // kept, typed or read from the lane: turning a suggestion down changes the slots after it, never this one
+  bool locked = false;               // its chord (or, for an open slot, its notes) stays as it is: no suggestion, fill or redo changes it
+};
+
+// A lane's progression as it was last left, so closing the builder (often by mistake) loses nothing.
+struct ChordStrip {
+  int start = 0, bars = 8;
+  std::vector<ChordSlot> slots;
+  std::string written;   // the slots as they were when last written to the lane or read from it ("" never): unlike now, there is unwritten work
 };
 
 struct ChordBuilder {
@@ -40,6 +48,11 @@ struct ChordBuilder {
   struct Sound { double at; bool on; int note; };
   std::vector<Sound> queue;          // auditions waiting to sound or stop
   std::string status;
+  std::string written;               // as ChordStrip::written, for the strip being edited
+  std::map<std::string, ChordStrip> kept;   // each lane's strip as last left (lane id -> strip)
+  bool playing = false;              // the strip is being played: a playhead crosses it and the chord sounding lights up
+  double playStart = 0, secondsPerTick = 0;
+  bool askBeforeClosing = false;     // closed with unwritten work: asks whether to write it first
 };
 
 // Opens the builder on a lane, the strip starting at the bar the cursor is in. A strip opened afresh (another lane or another bar,

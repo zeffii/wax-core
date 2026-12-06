@@ -81,6 +81,22 @@ void audition(ChordBuilder& b, LiveRing& ring, const std::vector<int>& notes, do
 void stopAuditions(ChordBuilder& b, LiveRing& ring) {
   for (const ChordBuilder::Sound& s : b.queue) if (!s.on) ring.push({LiveCommand::NoteOff, s.note, 0});
   b.queue.clear();
+  b.playing = false;
+}
+
+// What the strip holds, as text: compared with what was last written to see whether there is unwritten work.
+std::string signatureOf(const ChordBuilder& b) {
+  std::string out = std::to_string(b.start) + "/" + std::to_string(b.bars);
+  for (const ChordSlot& s : b.slots) out += "|" + std::to_string(s.tick) + ":" + s.chord + ":" + s.hint;
+  return out;
+}
+
+bool unwritten(const ChordBuilder& b) {
+  return std::any_of(b.slots.begin(), b.slots.end(), [](const ChordSlot& s) { return !s.chord.empty(); }) && signatureOf(b) != b.written;
+}
+
+void keepStrip(ChordBuilder& b) {   // the strip being edited, kept for its lane
+  if (!b.lane.empty()) b.kept[b.lane] = {b.start, b.bars, b.slots, b.written};
 }
 
 // Every set chord, voiced one after another so the voices move little.
@@ -192,6 +208,7 @@ void readFromLane(ChordBuilder& b, Document& doc, const Engine& engine) {
   b.slots = std::move(slots);
   b.selected = -1;
   select(b, 0);
+  b.written = signatureOf(b);   // (what the lane holds: nothing new to write)
   int set = 0;
   for (const ChordSlot& s : b.slots) set += s.chord.empty() ? 0 : 1;
   b.status = "Read " + std::to_string(b.slots.size()) + " chords from " + b.lane + (set < static_cast<int>(b.slots.size()) ? " (" + std::to_string(static_cast<int>(b.slots.size()) - set) + " left open, with their notes as hints)." : ".");
@@ -283,6 +300,7 @@ bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine) {
   }
   applyReaching(doc, std::make_unique<SetLaneSequence>(copy, "write the chord progression"), lastTick);
   b.status = "Written: " + std::to_string(set.size()) + " chords into " + b.lane + ".";
+  b.written = signatureOf(b);
   return true;
 }
 
@@ -339,11 +357,27 @@ void drawStrip(ChordBuilder& b, const Song& song, LiveRing& ring) {
     select(b, b.slots.empty() ? -1 : std::min(under, static_cast<int>(b.slots.size()) - 1));
   }
 
+  // while playing: a thin playhead crosses the strip, and the chord sounding now lights up
+  int sounding = -1;
+  if (b.playing) {
+    const double playTick = (ImGui::GetTime() - b.playStart) / std::max(1e-6, b.secondsPerTick);
+    if (playTick >= total) b.playing = false;
+    else if (playTick >= 0) {
+      for (std::size_t i = 0; i < b.slots.size(); i++) if (b.slots[i].tick <= playTick && !b.slots[i].chord.empty()) sounding = static_cast<int>(i);
+      const float x = at.x + width * static_cast<float>(playTick / total);
+      dl->AddLine(ImVec2(x, at.y + 12 * scale), ImVec2(x, base + 3 * scale), kRec, 1.0f);
+    }
+  }
   for (std::size_t i = 0; i < b.slots.size(); i++) {
     const ChordSlot& s = b.slots[i];
     const float x = xOf(s.tick);
     const bool on = static_cast<int>(i) == b.selected, set = !s.chord.empty();
     const ImU32 ink = on ? kAccent : set ? kText : kDimText;
+    if (static_cast<int>(i) == sounding) {   // the chord playing: its label lit
+      const char* label = s.chord.c_str();
+      const ImVec2 size = ImGui::CalcTextSize(label);
+      dl->AddRectFilled(ImVec2(x + 1 * scale, at.y + 15 * scale), ImVec2(x + 5 * scale + size.x, at.y + 17 * scale + size.y), accentAlpha(90), 2);
+    }
     dl->AddLine(ImVec2(x, at.y + 30 * scale), ImVec2(x, base), ink, on ? 2.0f : 1.0f);
     if (set && s.locked) dl->AddRectFilled(ImVec2(x - 3.5f * scale, base - 3.5f * scale), ImVec2(x + 3.5f * scale, base + 3.5f * scale), ink);   // locked: a square
     else if (set) dl->AddCircleFilled(ImVec2(x, base), 3.5f * scale, ink);
@@ -356,13 +390,26 @@ void drawStrip(ChordBuilder& b, const Song& song, LiveRing& ring) {
 }  // namespace
 
 void showChordBuilder(ChordBuilder& builder, const std::string& lane, int cursorTick, int barTicks) {
-  const int start = std::max(0, cursorTick) / std::max(1, barTicks) * std::max(1, barTicks);
-  const bool fresh = builder.lane != lane || builder.start != start || builder.slots.empty();
-  if (fresh) { builder.slots.clear(); builder.selected = -1; builder.readPending = true; }
+  // a lane's strip comes back as it was last left (closing the builder is often a slip); a lane without one starts from its notes
+  keepStrip(builder);
   builder.open = true;
-  builder.lane = lane;
-  builder.start = start;
   builder.stale = true;
+  builder.askBeforeClosing = false;
+  if (builder.lane == lane && !builder.slots.empty()) return;
+  builder.lane = lane;
+  builder.selected = -1;
+  if (const auto it = builder.kept.find(lane); it != builder.kept.end() && !it->second.slots.empty()) {
+    builder.start = it->second.start;
+    builder.bars = it->second.bars;
+    builder.slots = it->second.slots;
+    builder.written = it->second.written;
+    select(builder, 0);
+    return;
+  }
+  builder.start = std::max(0, cursorTick) / std::max(1, barTicks) * std::max(1, barTicks);
+  builder.slots.clear();
+  builder.written.clear();
+  builder.readPending = true;
 }
 
 bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, LiveRing& ring) {
@@ -409,7 +456,9 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     helpMark("Click the strip for a chord slot, drag it along (Alt: off the beat), right-click to remove it.\n"
              "Type a chord to set it, or the notes it should hold to steer the suggestions.\n"
              "Keep the suggestions you like and turn down the rest: the ranking learns your taste, for every song.\n"
-             "Keep locks a chord (a square on the strip; typed chords too). No works this chord and the unlocked ones after it out again.\n"
+             "Lock keeps a slot's chord (or notes) as it is (a square on the strip); keep and typing lock too. No works this chord and the unlocked ones after it out again.\n"
+             "Play runs a playhead across the strip and lights the chord sounding.\n"
+             "Closing with unwritten chords asks whether to write them; each lane's strip comes back as you left it.\n"
              "Opened on a lane that has notes, the strip starts from them: known chords are set, other notes become hints.\n"
              "Read lane does that again (the slots on the strip are replaced).");
     // (chords past the strip's end stay, out of sight, until the strip is long enough again)
@@ -419,6 +468,9 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     if (textButton("Play")) {
       stopAuditions(b, ring);
       const double secondsPerTick = 60.0 / std::max(1.0, song.bpm) / std::max(1, song.ticksPerBeat);
+      b.playing = true;
+      b.playStart = ImGui::GetTime() + 0.01;
+      b.secondsPerTick = secondsPerTick;
       const std::vector<std::vector<int>> voiced = voicings(b, 4);
       const int end = b.bars * barTicks;
       for (std::size_t i = 0; i < b.slots.size(); i++) {
@@ -434,7 +486,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
     ImGui::SameLine(0, 14 * scale);
     if (textButton("Fill the open ones")) {   // each open slot gets the top suggestion, left to right (nothing is learned)
       for (std::size_t i = 0; i < b.slots.size(); i++) {
-        if (!b.slots[i].chord.empty()) continue;
+        if (!b.slots[i].chord.empty() || b.slots[i].locked) continue;
         const auto top = ch::suggest(b.taste, contextOf(b, static_cast<int>(i)), 1, b.slots[i].turnedDown);
         if (!top.empty()) b.slots[i].chord = top.front().chord.name;
       }
@@ -452,8 +504,9 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       ChordSlot& slot = b.slots[static_cast<std::size_t>(b.selected)];
       ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "chord");
       ImGui::SameLine();
+      const ImGuiInputTextFlags lockedText = slot.locked ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
       ImGui::SetNextItemWidth(110 * scale);
-      if (ImGui::InputText("##chord", b.chordBox, sizeof b.chordBox)) {
+      if (ImGui::InputText("##chord", b.chordBox, sizeof b.chordBox, lockedText)) {
         slot.chord = b.chordBox;
         slot.locked = !slot.chord.empty();   // a chord typed in is yours: it stays
         b.stale = true;
@@ -464,13 +517,14 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "holds");
       ImGui::SameLine();
       ImGui::SetNextItemWidth(110 * scale);
-      if (ImGui::InputText("##hint", b.hintBox, sizeof b.hintBox)) { slot.hint = b.hintBox; b.stale = true; }
+      if (ImGui::InputText("##hint", b.hintBox, sizeof b.hintBox, lockedText)) { slot.hint = b.hintBox; b.stale = true; }
+      ImGui::SameLine(0, 18 * scale);
+      checkbox("lock", &slot.locked);   // the chord (or the notes) at this slot stays as it is
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lock this slot: its chord, or its notes, stay as they are.");
       ImGui::SameLine(0, 18 * scale);
       if (!slot.chord.empty() && textButton("Hear")) if (const auto c = chordOf(slot)) audition(b, ring, ch::voice(*c, {}, 4), 0, kAuditionSeconds);
       ImGui::SameLine(0, 14 * scale);
-      if (!slot.chord.empty() && textButton("Open it")) { slot.chord.clear(); slot.locked = false; b.chordBox[0] = 0; b.stale = true; }
-      ImGui::SameLine(0, 14 * scale);
-      if (!slot.chord.empty() && textButton(slot.locked ? "unlock" : "lock", slot.locked)) slot.locked = !slot.locked;
+      if (!slot.chord.empty() && !slot.locked && textButton("Open it")) { slot.chord.clear(); b.chordBox[0] = 0; b.stale = true; }
 
       if (b.stale) { b.shown = ch::suggest(b.taste, contextOf(b, b.selected), 8, slot.turnedDown); b.stale = false; }
       ImGui::Spacing();
@@ -488,10 +542,12 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
         if (textButton(s.chord.name.c_str(), s.chord.name == slot.chord, true)) { stopAuditions(b, ring); audition(b, ring, ch::voice(s.chord, {}, 4), 0, kAuditionSeconds); }
         if (ImGui::IsItemHovered() && !s.why.empty()) ImGui::SetTooltip("%s", s.why.c_str());
         if (s.wildcard) { ImGui::SameLine(0, 4 * scale); ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarm), "*"); }
-        ImGui::SameLine(150 * scale);
-        if (textButton("keep")) keptIndex = static_cast<int>(i);
-        ImGui::SameLine(0, 12 * scale);
-        if (textButton("no")) downIndex = static_cast<int>(i);
+        if (!slot.locked) {   // (a locked slot's suggestions can be heard, not taken)
+          ImGui::SameLine(150 * scale);
+          if (textButton("keep")) keptIndex = static_cast<int>(i);
+          ImGui::SameLine(0, 12 * scale);
+          if (textButton("no")) downIndex = static_cast<int>(i);
+        }
         ImGui::PopID();
       }
       if (keptIndex >= 0) {
@@ -541,8 +597,24 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       select(b, b.slots.empty() ? -1 : std::min(b.selected, static_cast<int>(b.slots.size()) - 1));
     }
   }
+  // closing with unwritten work asks first; either way the strip is kept for its lane and comes back when the builder is opened on it
+  if (wasOpen && !b.open && unwritten(b)) { b.open = true; b.askBeforeClosing = true; }
+  if (b.askBeforeClosing) {
+    ImGui::OpenPopup("Write the progression?###chordclose");
+    b.askBeforeClosing = false;
+  }
+  if (ImGui::BeginPopupModal("Write the progression?###chordclose", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+    ImGui::Text("The progression has not been written to %s.", b.lane.c_str());
+    ImGui::Spacing();
+    if (textButton("Write and close")) { written = writeToLane(b, doc, engine); b.open = false; ImGui::CloseCurrentPopup(); }
+    ImGui::SameLine(0, 14 * scale);
+    if (textButton("Close without writing")) { b.open = false; ImGui::CloseCurrentPopup(); }
+    ImGui::SameLine(0, 14 * scale);
+    if (textButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
   ImGui::End();
-  if (wasOpen && !b.open) stopAuditions(b, ring);
+  if (!b.open) { stopAuditions(b, ring); keepStrip(b); }
   return written;
 }
 
