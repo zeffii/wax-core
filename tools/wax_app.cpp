@@ -500,6 +500,18 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     const ImVec2 at = ImGui::GetCursorScreenPos();
     bar->AddLine(ImVec2(ImGui::GetWindowPos().x, at.y - 3 * scale), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), at.y - 3 * scale), app::lineAlpha(120));
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);   // a smaller face, so more fits along the bar
+    // Three columns that never push each other: the left one (cursor, messages) is cut off where the middle one begins, the middle
+    // one (the build's date and commit) is centred and shown only when it fits clear of the right-hand group, which ends at the
+    // window's edge. The right group's width is last frame's.
+    static float rightWidth = 520 * scale;
+    const char* build = WAX_BUILD_DATE "  " WAX_BUILD_HASH;
+    const float barLeft = ImGui::GetWindowPos().x, barWidth = ImGui::GetWindowWidth(), columnGap = 20 * scale;
+    const float rightColumn = barLeft + barWidth - rightWidth - 10 * scale;
+    const float buildWidth = ImGui::CalcTextSize(build).x;
+    const float buildX = barLeft + (barWidth - buildWidth) * 0.5f;
+    const bool showBuild = buildX + buildWidth + columnGap <= rightColumn;
+    const float leftColumnEnd = (showBuild ? buildX : rightColumn) - columnGap;
+    ImGui::PushClipRect(ImVec2(barLeft, at.y - 3 * scale), ImVec2(std::max(barLeft, leftColumnEnd), at.y + statusH), true);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kText), "%d.%d  %d/%d", tick / perBar + 1, tick % perBar / perBeat + 1, tick, song.length);   // bar.beat  tick/length
     ImGui::SameLine(0, 14 * scale);
     if (session->edit) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kWarm), "EDIT");
@@ -528,16 +540,9 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
       ImGui::SameLine(0, 14 * scale);
       ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kWarm), "%s", session->editStatus.c_str());
     }
-    static float rightWidth = 520 * scale;   // how wide the right-hand group was last frame, so it can end at the window's edge
-    {   // the build's date and commit in the middle of the bar, when it fits between what is written on the left and the right-hand group
-      const char* build = WAX_BUILD_DATE "  " WAX_BUILD_HASH;
-      const float width = ImGui::CalcTextSize(build).x, gap = 20 * scale;
-      const float left = ImGui::GetItemRectMax().x + gap;
-      const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - rightWidth - 10 * scale - gap;
-      const float x = ImGui::GetWindowPos().x + (ImGui::GetWindowWidth() - width) * 0.5f;
-      if (x >= left && x + width <= right) ImGui::GetWindowDrawList()->AddText(ImVec2(x, ImGui::GetItemRectMin().y), app::kDimText, build);
-    }
-    ImGui::SameLine(std::max(ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 20 * scale, ImGui::GetWindowWidth() - rightWidth - 10 * scale));   // (flush right, but never over what was written)
+    ImGui::PopClipRect();
+    if (showBuild) ImGui::GetWindowDrawList()->AddText(ImVec2(buildX, ImGui::GetItemRectMin().y), app::kDimText, build);
+    ImGui::SameLine(rightColumn - barLeft);   // (the right column always starts in the same place: its last width from the edge)
     const float rightStart = ImGui::GetCursorPosX();
     if (session->audio) {
       const double load = session->audio->load();
