@@ -225,7 +225,7 @@ void regenerateFrom(ChordBuilder& b, int from) {
 
 // The chords written into the patterns already playing in the strip (their note and velocity cells; the other columns stay), the
 // rest of those cells cleared. Where no pattern plays, one new pattern fills the gap.
-bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine) {
+bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine, bool intoNewPattern) {
   const Lane* found = nullptr;
   for (const Lane& l : doc.project().lanes) if (l.id == b.lane) found = &l;
   if (!found) { b.status = "The lane is gone."; return false; }
@@ -264,6 +264,11 @@ bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine) {
   context.length = kMaxSongTicks;
   context.blankRow = join(blank);
 
+  if (intoNewPattern) {   // one new pattern for the whole strip, in place of the ones that started in it
+    seq::clearRange(copy, from, to);
+    if (seq::insertPattern(copy, context, from, to - from, true))
+      if (Pattern* made = seq::patternOf(copy, copy.placements.back().pattern)) made->name = "chords";
+  }
   // The chords go into the patterns already playing there. Ticks no pattern plays get one new pattern ("chords") between them.
   int gapFrom = -1, gapTo = -1;
   for (int t = from; t < to; t++) if (!seq::placementAt(copy, t)) { if (gapFrom < 0) gapFrom = t; gapTo = t + 1; }
@@ -483,7 +488,8 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
              "Play runs a playhead across the strip and lights the chord sounding.\n"
              "Closing with unwritten chords asks whether to write them; each lane's strip comes back as you left it.\n"
              "Opened on a lane that has notes, the strip starts from them: known chords are set, other notes become hints.\n"
-             "Read lane does that again (the slots on the strip are replaced).");
+             "Read lane does that again (the slots on the strip are replaced).\n"
+             "Write to new pattern: one pattern for the whole strip. Existing pattern: into the patterns already there (a gap gets one new pattern).");
     // (chords past the strip's end stay, out of sight, until the strip is long enough again)
     drawStrip(b, song, ring);
 
@@ -516,7 +522,11 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
       select(b, b.selected);
     }
     ImGui::SameLine(0, 14 * scale);
-    if (textButton("Write to lane")) written = writeToLane(b, doc, engine);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "write to");
+    ImGui::SameLine();
+    if (textButton("new pattern")) written = writeToLane(b, doc, engine, true);
+    ImGui::SameLine(0, 14 * scale);
+    if (textButton("existing pattern")) written = writeToLane(b, doc, engine, false);
     ImGui::SameLine(0, 14 * scale);
     if (textButton("Read lane")) { stopAuditions(b, ring); readFromLane(b, doc, engine); }   // the strip again from what the lane holds now
     ImGui::SameLine(0, 14 * scale);
@@ -629,7 +639,11 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, const Engine& engine, Live
   if (ImGui::BeginPopupModal("Write the progression?###chordclose", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
     ImGui::Text("The progression has not been written to %s.", b.lane.c_str());
     ImGui::Spacing();
-    if (textButton("Write and close")) { written = writeToLane(b, doc, engine); b.open = false; ImGui::CloseCurrentPopup(); }
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "write to");
+    ImGui::SameLine();
+    if (textButton("new pattern")) { written = writeToLane(b, doc, engine, true); b.open = false; ImGui::CloseCurrentPopup(); }
+    ImGui::SameLine(0, 14 * scale);
+    if (textButton("existing pattern")) { written = writeToLane(b, doc, engine, false); b.open = false; ImGui::CloseCurrentPopup(); }
     ImGui::SameLine(0, 14 * scale);
     if (textButton("Close without writing")) { b.open = false; ImGui::CloseCurrentPopup(); }
     ImGui::SameLine(0, 14 * scale);
