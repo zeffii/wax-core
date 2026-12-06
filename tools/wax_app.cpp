@@ -164,6 +164,11 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
   const float width = app::menuWidth({{"Cut", "Ctrl+X"}, {"Paste", "Ctrl+V"}, {"Transpose down", "Ctrl+Up"}, {"Values down", "Ctrl+,"}, {"Down an octave", "Ctrl+Shift+Down"}, {"Interpolate...", "Ctrl+I"}, {"Chord palette...", "Alt+C"}, {"Chord progression...", "Ctrl+Alt+P"}, {"Machine help", "Ctrl+Alt+H"}});
   bool changed = false;
   const auto stub = [&](const char* what) { session->editStatus = std::string(what) + " is not in this app yet."; ImGui::CloseCurrentPopup(); };
+  {   // the lane's machine, in the Instrument screen (as a mixer strip's goto does)
+    const std::string machine = laneMachine(doc, editor.lane());
+    if (!machine.empty() && machine != "master" && app::menuRow("Go to machine", machine.c_str(), width)) { session->mixer.gotoInstrument = machine; ImGui::CloseCurrentPopup(); }
+    ImGui::Separator();
+  }
   if (app::menuRow("Cut", "Ctrl+X", width)) { ImGui::SetClipboardText(editor.copy().c_str()); changed |= editor.cut(); ImGui::CloseCurrentPopup(); }
   if (app::menuRow("Copy", "Ctrl+C", width)) { ImGui::SetClipboardText(editor.copy().c_str()); ImGui::CloseCurrentPopup(); }
   if (app::menuRow("Paste", "Ctrl+V", width)) {
