@@ -19,4 +19,7 @@ const std::vector<Shortcut>& patternShortcuts();
 // The Song screen's keys (the sequence).
 const std::vector<Shortcut>& songShortcuts();
 
+// The Instrument screen's keys (the graph; only those the native app has).
+const std::vector<Shortcut>& instrumentShortcuts();
+
 }  // namespace wax::app

@@ -112,6 +112,31 @@ const std::vector<Shortcut>& patternShortcuts() {
   return list;
 }
 
+const std::vector<Shortcut>& instrumentShortcuts() {
+  static const std::vector<Shortcut> list = {
+      {"Click a node", "select it; Shift+click adds it to the group"},
+      {"Double-click a node", "open its parameters"},
+      {"Tab, Alt+arrows", "move between nodes (Shift+Tab goes back)"},
+      {"Delete, Ctrl+X", "remove the node(s) or the chosen wire"},
+      {"Alt+R", "remove the node and join the wires round it: what fed it feeds what it fed"},
+      {"Ctrl+D", "duplicate the selected node(s)"},
+      {"Alt+V", "keep the node's pictures beside it (again: only while picked)"},
+      {"Drag a node", "move it (a lassoed group moves together); Ctrl while dragging ignores the snap"},
+      {"Shift+drag a node", "take it out of its chain (its neighbours are joined) and move it"},
+      {"Esc while dragging", "move only the node: its wires stay as they are"},
+      {"Drag empty space", "lasso nodes"},
+      {"Middle button drag", "pan the whole graph"},
+      {"Drag dot", "from an output dot (right) to an input dot (left) to wire them"},
+      {"Tab over a wire", "pick among wires lying on top of each other"},
+      {"Right-click a wire", "insert a node into it"},
+      {"Right-click, double-click", "empty space: insert a node"},
+      {"Right-click a node", "replace it with another type from the same menu"},
+      {"Ctrl+Z, Ctrl+Y", "undo and redo"},
+      {"Piano keys", "play the instrument; [ ] change the octave"},
+  };
+  return list;
+}
+
 const std::vector<Shortcut>& songShortcuts() {
   static const std::vector<Shortcut> list = {
       {"Enter", "switch editing on; with it on, Enter opens the pattern under the cursor in the Pattern screen (a new one when none is there)"},

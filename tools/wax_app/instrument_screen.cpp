@@ -28,7 +28,8 @@ void drawInstrumentScreen(FrameContext& f) {
   // the instruments as flat text on the left, the graph in the middle, the parameter dock at the right
   if (session->instrument.empty()) session->instrument = !laneInstrument.empty() ? laneInstrument : session->playable.empty() ? std::string(kMaster) : session->playable.front();
   laneInstrument = session->instrument;
-  ImGui::BeginChild("instmain", ImVec2(0, 0), false);
+  const float sheetW = session->showKeys ? 270 * scale : 0;   // the shortcut sheet, when shown, beside the graph
+  ImGui::BeginChild("instmain", ImVec2(session->showKeys ? ImGui::GetContentRegionAvail().x - sheetW - 8 * scale : 0, 0), false);
   if (session->panel.instrument != laneInstrument) { session->panel.instrument = laneInstrument; session->panel.node.clear(); }
   session->graphView.bottomInset = app::nodeStripHeight(doc, laneInstrument, ImGui::GetContentRegionAvail().y);
   session->graphView.dockMin = session->panel.dock.min; session->graphView.dockMax = session->panel.dock.max;
@@ -45,6 +46,7 @@ void drawInstrumentScreen(FrameContext& f) {
   const app::NodeTrailState& trail = session->graphView.trail;
   if (trail.bankOpen) graphMax.x -= trail.bankMax.x - trail.bankMin.x;   // the parameters sit left of the open bank
   ImGui::EndChild();
+  if (session->showKeys) { ImGui::SameLine(0, 8 * scale); app::drawShortcutSheet("instkeys", app::instrumentShortcuts(), 0, 0); }
   const bool panelChanged = app::drawParamPanel(session->panel, doc, player.engine(), laneInstrument, graphMin, graphMax);   // the parameters float over the graph
   const bool dockChanged = app::drawExposedDock(session->panel, doc, player.engine(), laneInstrument, graphMin, graphMax);   // the exposed ones at its left
   const app::NodeStripResult stripResult = app::drawNodeStrip(session->strip, session->panel, doc, player.engine(), laneInstrument, graphMin, fullMax, session->graphView.probeOf);   // the node UIs along its bottom
