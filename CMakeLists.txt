@@ -119,6 +119,7 @@ add_library(waxcore
   src/app/xm_import.cpp
   src/app/it_import.cpp
   src/app/itchan_model.cpp
+  src/app/wave_trace.cpp
   src/app/chord_fitness.cpp
   src/nodes/env2.cpp
   src/nodes/haas.cpp

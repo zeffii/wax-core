@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "app/theme.h"
+#include "app/wave_trace.h"
 #include "seq/lane.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -139,6 +140,11 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
   clipper.Begin(std::max(0, endRow - firstRow));
   if (revealTop >= 0) clipper.IncludeItemByIndex(revealTop - firstRow);
   if (cursor.show && cursor.scrollTo && cursor.tick >= firstRow && cursor.tick < endRow) clipper.IncludeItemByIndex(cursor.tick - firstRow);
+  // Each lane's left and right edge, measured from the cells drawn last frame (relative to the window's scrolled origin): the waveform
+  // is centred in its lane and drawn in every cell of it, each cell keeping only its own part (the table clips to the cell).
+  static std::vector<std::pair<float, float>> laneSpans;
+  std::vector<std::pair<float, float>> spansNow(lanes.size(), {1e9f, -1e9f});
+  const float originX = ImGui::GetWindowPos().x - ImGui::GetScrollX();
   while (clipper.Step()) {
     for (int tick = firstRow + clipper.DisplayStart; tick < firstRow + clipper.DisplayEnd; tick++) {
       const int shown = tick - firstRow;   // the number the row is shown with
@@ -186,6 +192,25 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
             }
           }
           if (patternTint) ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, patternTint);
+          {
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const float pad = ImGui::GetStyle().CellPadding.x;
+            std::pair<float, float>& span = spansNow[li];
+            span.first = std::min(span.first, at.x - pad - originX);
+            span.second = std::max(span.second, at.x + ImGui::GetContentRegionAvail().x + pad - originX);
+            const std::size_t base = static_cast<std::size_t>(tick) * kWaveSlices * 2;
+            if (lane.wave && li < laneSpans.size() && laneSpans[li].second > laneSpans[li].first && base + kWaveSlices * 2 <= lane.wave->size()) {
+              const float mid = originX + 0.5f * (laneSpans[li].first + laneSpans[li].second), half = 0.45f * (laneSpans[li].second - laneSpans[li].first);
+              const float top = at.y - ImGui::GetStyle().CellPadding.y, sliceH = rowPitch / kWaveSlices;
+              ImDrawList* dl = ImGui::GetWindowDrawList();
+              for (int s = 0; s < kWaveSlices; s++) {
+                const float lo = (*lane.wave)[base + 2 * static_cast<std::size_t>(s)], hi = (*lane.wave)[base + 2 * static_cast<std::size_t>(s) + 1];
+                if (lo == 0 && hi == 0) continue;
+                const float x0 = mid + lo * half, x1 = std::max(x0 + 1.0f, mid + hi * half);
+                dl->AddRectFilled(ImVec2(x0, top + sliceH * static_cast<float>(s)), ImVec2(x1, top + sliceH * static_cast<float>(s + 1)), withAlpha(kText, 24));
+              }
+            }
+          }
           const bool here = cursor.show && cursorLane && tick == cursor.tick && c == cursor.cell;
           if (cursor.show && cursorLane && cursor.selected && tick >= cursor.tick0 && tick <= cursor.tick1 && c >= cursor.cell0 && c <= cursor.cell1)
             ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, accentAlpha(55));
@@ -232,6 +257,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
     }
   }
   if (lastTick > firstTick) measuredPitch = (lastY - firstY) / static_cast<float>(lastTick - firstTick);
+  laneSpans = spansNow;
   {   // a press anywhere on the grid is reported at once: a cell is only picked on release, and while the rows scroll under the mouse the release may miss it
     const ImVec2 corner = ImGui::GetWindowPos(), extent = ImGui::GetWindowSize();
     result.pressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsMouseHoveringRect(ImVec2(corner.x, corner.y + rowHeight * 1.5f), ImVec2(corner.x + extent.x, corner.y + extent.y), false);

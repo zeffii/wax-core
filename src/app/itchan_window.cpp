@@ -100,6 +100,13 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
     if (!pool.empty() && textButton("Add sample")) { newList.push_back(pool.front()); w.slot = static_cast<int>(newList.size()) - 1; listChanged = true; }
     if (ids.size() > 1) { ImGui::SameLine(0, 10 * scale); if (textButton("Remove")) { newList.erase(newList.begin() + w.slot); listChanged = true; } }
     if (pool.empty()) ImGui::TextColored(dim, "load a sample in the Samples tab");
+    {   // a faint waveform down this lane's rows in the pattern editor (wave_trace.h); off unless switched on, per node
+      bool wave = node->data.is_object() && node->data.contains("patternWave") && node->data["patternWave"].is_boolean() && node->data["patternWave"].get<bool>();
+      ImGui::Spacing();
+      if (checkbox("wave in pattern", &wave)) { doc.apply(std::make_unique<SetNodeData>(w.instrument, w.node, "patternWave", wave ? Json(true) : Json(), "wave in pattern")); changed = true; }
+      ImGui::SameLine();
+      helpMark("Draws each note's sample faintly down the rows, where it plays. It follows the notes, Ins, Vol, the instrument's keys and the loops; not the effects.");
+    }
     ImGui::EndChild();
     if (listChanged) { doc.apply(std::make_unique<SetNodeSamples>(w.instrument, w.node, newList)); changed = true; }
     ImGui::SameLine();

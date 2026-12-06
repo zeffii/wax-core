@@ -22,6 +22,7 @@
 #include "edit/cell_editor.h"
 #include "app/machines.h"
 #include "app/chord_fitness.h"
+#include "app/wave_trace.h"
 #include "project/samples.h"
 #include "edit/document.h"
 #include "edit/presets.h"
@@ -1012,4 +1013,42 @@ WAX_TEST("document", testChordNameOfNotes) {
   check(ch::nameOfNotes({64, 67, 72}).value_or("") == "C", "an inversion still names its root");
   check(!ch::nameOfNotes({60, 62}), "two notes are no chord the builder knows");
   check(ch::hintOfNotes({62, 50, 65}) == "D F", "a hint lists each pitch class once, lowest first");
+}
+
+WAX_TEST("document", testWaveTrace) {
+  wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/itchan.wax"));
+  wax::Engine engine(doc.project(), 44100);
+  // the lane's rows as the tables show them: each placement's pattern rows, split into cells (as flattenLane, which needs the UI)
+  const auto rowsOf = [&](const wax::Lane& l) {
+    std::vector<std::vector<std::string>> out(static_cast<std::size_t>(doc.project().song.length));
+    for (const wax::Placement& p : l.placements)
+      for (const wax::Pattern& pat : l.patterns) {
+        if (pat.id != p.pattern) continue;
+        for (int r = 0; r < std::min(p.length, static_cast<int>(pat.rows.size())) && p.start + r < static_cast<int>(out.size()); r++) {
+          std::vector<std::string> cells;
+          std::string cell;
+          for (const char c : pat.rows[static_cast<std::size_t>(r)] + " ") { if (c == ' ') { cells.push_back(cell); cell.clear(); } else cell += c; }
+          out[static_cast<std::size_t>(p.start + r)] = cells;
+        }
+      }
+    return out;
+  };
+  const wax::Lane* lane = nullptr;
+  for (const wax::Lane& l : doc.project().lanes) if (l.id == "ch1") lane = &l;
+  check(lane != nullptr, "the IT song has its ch1 lane");
+  wax::app::WaveTraces traces;
+  check(traces.of(doc, engine, *lane, rowsOf(*lane)) == nullptr, "no waveform until it is switched on");
+  doc.apply(std::make_unique<wax::SetNodeData>("ch1", "ch", "patternWave", wax::Json(true)));
+  for (const wax::Lane& l : doc.project().lanes) if (l.id == "ch1") lane = &l;
+  const auto laneRows = rowsOf(*lane);
+  const wax::app::WaveTrace* trace = traces.of(doc, engine, *lane, laneRows);
+  check(trace != nullptr && trace->size() == laneRows.size() * wax::app::kWaveSlices * 2, "switched on: a trace for every row");
+  const auto loud = [&](int tick) {
+    float most = 0;
+    for (int k = 0; k < wax::app::kWaveSlices * 2; k++) most = std::max(most, std::abs((*trace)[static_cast<std::size_t>(tick * wax::app::kWaveSlices * 2 + k)]));
+    return most;
+  };
+  check(loud(0) == 0 && loud(4) == 0, "nothing before the first note");
+  check(loud(5) > 0 && loud(10) > 0, "the notes' samples are traced down the rows");
+  std::printf("ok: wave trace\n");
 }

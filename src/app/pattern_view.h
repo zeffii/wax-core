@@ -23,6 +23,8 @@ struct PatternLane {
   static constexpr unsigned char kStart = 1, kDim = 4, kLocked = 8;   // kLocked: solo-edit keeps the row out of reach: greyed, hatched, no cells to click
   std::vector<unsigned char> marks;
   std::vector<unsigned int> edge;               // on a pattern's first row (kStart): the pattern's colour, for the bar drawn across its top
+  // A faint waveform down the lane's rows (wave_trace.h): per tick, kWaveSlices pairs of (lowest, highest) values; nullptr: none
+  const std::vector<float>* wave = nullptr;
 };
 
 struct CursorView {
