@@ -24,6 +24,11 @@
 Buttons in the status bar: the build type (Release or Debug; Release is the one to listen with, Debug is slow),
 the kit, the target to build, and the target to run.
 
+## One click
+
+Double-click `build.bat` in the repo folder: it finds Visual Studio, configures the first time, builds Release and shows
+where `wax-app.exe` landed. `build.bat run` builds and then starts it.
+
 ## Without VS Code
 
     cmake -S . -B build
