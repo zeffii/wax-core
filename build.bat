@@ -1,5 +1,5 @@
 @echo off
-rem One-click build of native Wax (Release). Double-click it, or run "build.bat run" to start wax-app afterwards.
+rem One-click build of native Wax (Release). Double-click it, or run "build.bat run" to start wax-app afterwards ("build.bat ask": asks).
 rem Needs Visual Studio 2022 or its Build Tools with "Desktop development with C++" (see docs\BUILDING.md).
 setlocal
 cd /d "%~dp0"
@@ -32,6 +32,13 @@ echo.
 echo === Built: %APP% ===
 if /i "%~1"=="run" start "" "%APP%"
 if /i "%~1"=="run" exit /b 0
+if /i not "%~1"=="ask" goto done
+choice /c RQ /n /m "Press R to run wax-app, or Q to close: "
+if errorlevel 2 exit /b 0
+start "" "%APP%"
+exit /b 0
+
+:done
 pause
 exit /b 0
 
