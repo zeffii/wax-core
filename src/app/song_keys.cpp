@@ -207,9 +207,9 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
           else if (block.first != block.last) status = "Select one lane: I makes a pattern as long as the selection there.";
           else if (playsBetween(*current, block.from, block.to)) status = "The selection has patterns in it: G merges them into one.";
           else {   // an empty selection in one lane: a new pattern exactly as long as it (as the web)
-            const int rows = block.to - block.from;
-            if (change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, block.from, rows, true); })) {
-              status = "Inserted a pattern of " + std::to_string(rows) + " rows.";
+            const int blockTicks = block.to - block.from;
+            if (change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, block.from, blockTicks, true); })) {
+              status = "Inserted a pattern of " + std::to_string(blockTicks) + " rows.";
               state.selecting = false;
             }
           }

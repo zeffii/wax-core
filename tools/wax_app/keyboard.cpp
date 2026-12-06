@@ -70,7 +70,6 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
   std::string& selectedLane = env.selectedLane;
   std::map<ImGuiKey, int>& held = env.held;
   bool& requestSave = env.requestSave;
-  const bool playing = env.playing;
   // The computer keyboard plays notes unless a text box has it. With Enter pressed it also types into the cell under the cursor.
   ImGuiIO& io = ImGui::GetIO();
   if (session->screen == Screen::Song || session->screen == Screen::Pattern) session->edit = true;   // the caret is always there to move, on both editors (Esc only clears a selection or goes back)
