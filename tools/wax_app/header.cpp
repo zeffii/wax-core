@@ -1,5 +1,6 @@
 // The header and the rail.
 #include "wax_app/app_state.h"
+#include "build_info.h"   // (generated in the build folder: WAX_BUILD_DATE, WAX_BUILD_HASH)
 
 #include <algorithm>
 #include <vector>
@@ -238,13 +239,23 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave, float&
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "time %d:%02d", seconds / 60, seconds % 60);
   }
-  ImGui::SameLine(ImGui::GetWindowWidth() - 260 * ImGui::GetStyle().FontScaleDpi);
+  // the build's date and commit, small and dim at the right end, with the meters just left of it
+  const char* build = WAX_BUILD_DATE "  " WAX_BUILD_HASH;
+  const float buildSize = ImGui::GetFontSize() * 0.85f;
+  const float buildWidth = ImGui::GetFont()->CalcTextSizeA(buildSize, FLT_MAX, 0, build).x;
+  const float rightPad = 10 * ImGui::GetStyle().FontScaleDpi;
+  ImGui::SameLine(ImGui::GetWindowWidth() - 160 * ImGui::GetStyle().FontScaleDpi - buildWidth - rightPad);
   meterL = std::max(player.levelLeft(), meterL * 0.9f);   // falls back a little each frame
   meterR = std::max(player.levelRight(), meterR * 0.9f);
   ImGui::BeginGroup();
-  drawMeter("##l", meterL, ImVec2(200 * ImGui::GetStyle().FontScaleDpi, 8));
-  drawMeter("##r", meterR, ImVec2(200 * ImGui::GetStyle().FontScaleDpi, 8));
+  drawMeter("##l", meterL, ImVec2(140 * ImGui::GetStyle().FontScaleDpi, 8));
+  drawMeter("##r", meterR, ImVec2(140 * ImGui::GetStyle().FontScaleDpi, 8));
   ImGui::EndGroup();
+  {
+    const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    const ImVec2 at(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - buildWidth - rightPad, (lo.y + hi.y - buildSize) * 0.5f);
+    ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), buildSize, at, app::kDimText, build);
+  }
   {   // the header's line starts at the rail's line (which runs up to the top of the window) and goes on to the right edge
     const float scale = ImGui::GetStyle().FontScaleDpi;
     const ImVec2 at = ImGui::GetCursorScreenPos();

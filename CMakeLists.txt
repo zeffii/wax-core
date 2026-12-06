@@ -329,7 +329,13 @@ if(WAX_LIVE)
   src/app/dx_window.cpp src/app/gate_window.cpp src/app/chord_window.cpp src/app/chord_builder.cpp src/app/itchan_window.cpp src/app/machine_help.cpp src/app/wavetable_window.cpp src/app/shape_window.cpp
   src/app/graph_view.cpp src/app/graph_toolbar.cpp src/app/toolbar.cpp src/app/pattern_toolbar.cpp src/app/sequence_toolbar.cpp
   src/app/node_look.cpp src/app/node_trail.cpp src/app/shortcut_sheet.cpp src/app/pattern_list.cpp src/app/curve_view.cpp src/app/sample_browser.cpp src/app/sample_view.cpp src/app/pattern_colour.cpp src/app/config.cpp src/app/file_association.cpp src/app/insert_menu.cpp src/app/machine_tree.cpp src/app/icons.cpp src/app/node_help.cpp src/app/draw_stats.cpp src/app/node_envelope.cpp src/app/node_pictures.cpp src/app/node_response.cpp src/app/node_strip.cpp src/app/pogue_picture.cpp src/app/offline_render.cpp src/app/cardinal_picture.cpp src/app/space_pictures.cpp)
-    target_include_directories(wax-app PRIVATE third_party/imgui third_party tools)
+    target_include_directories(wax-app PRIVATE third_party/imgui third_party tools ${CMAKE_BINARY_DIR}/generated)
+    # the build's date and commit, shown at the right of the header (rewritten on every build, see cmake/build_info.cmake)
+    add_custom_target(wax_build_info
+      COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/generated/build_info.h -P ${CMAKE_SOURCE_DIR}/cmake/build_info.cmake
+      BYPRODUCTS ${CMAKE_BINARY_DIR}/generated/build_info.h
+      COMMENT "Build date and commit")
+    add_dependencies(wax-app wax_build_info)
     target_compile_definitions(wax-app PRIVATE WAX_ICON_DIR="${CMAKE_SOURCE_DIR}/art/icons")
     target_link_libraries(wax-app PRIVATE waxcore waxlive waximgui)
     if(WIN32)
