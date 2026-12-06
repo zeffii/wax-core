@@ -457,6 +457,11 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     const std::vector<std::string> problems = syncLanes(doc, player.engine());
     if (!problems.empty()) session->editStatus = problems.front();
   }
+  if (!session->mixer.gotoInstrument.empty()) {   // a strip's goto button: that instrument in the instrument editor
+    session->instrument = session->mixer.gotoInstrument;
+    session->screen = Screen::Instrument;
+    session->mixer.gotoInstrument.clear();
+  }
   {   // the wiring changed (an edit, undo or redo): the engine takes the new graph; when it cannot be compiled the change is taken back
     const std::vector<std::string> wiring = syncGraphs(doc, player.engine());
     if (!wiring.empty()) {

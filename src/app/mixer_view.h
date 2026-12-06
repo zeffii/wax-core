@@ -16,6 +16,7 @@ struct MixerState {
   std::map<std::string, float> held;   // per instrument, the level drawn: it rises at once and falls away
   float dragHeight = 0;          // while the grip is dragged: the height the pointer asks for (web pixels), which may go under the size it is allowed
   bool hide = false;             // set when the grip was pulled right down: the caller hides the mixer
+  std::string gotoInstrument;    // set when a strip's goto button was pressed: the caller opens that instrument in the editor
 };
 
 // The height the dock wants, and the room above it for the grip (the dock takes both).

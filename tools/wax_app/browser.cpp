@@ -1,4 +1,5 @@
 // The browser down the left of every screen.
+#include <algorithm>
 #include "wax_app/app_state.h"
 
 namespace wax::tool {
@@ -48,9 +49,27 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
     listed2 = app::drawPatternList(session->patternList, listed, ImGui::GetContentRegionAvail().y);
   } else if (session->browserTab == 1) {
     if (app::textButton("+ add")) session->wantTree = true;
+    // in the order of the lanes that play them (as the mixer shows them); below a divider those no lane plays, in the song's order
+    // (which Move earlier/later changes), and the master last
+    std::vector<std::string> laned, unlaned;
+    for (const Lane& l : doc.project().lanes)
+      if (l.instrument != kMaster && std::find(laned.begin(), laned.end(), l.instrument) == laned.end()) laned.push_back(l.instrument);
+    bool masterListed = false;
     for (const Instrument& inst : doc.project().instruments) {
-      if (app::textButton(inst.id.c_str(), inst.id == session->instrument)) session->instrument = inst.id;
+      if (inst.id == kMaster) masterListed = true;
+      else if (std::find(laned.begin(), laned.end(), inst.id) == laned.end()) unlaned.push_back(inst.id);
     }
+    laned.erase(std::remove_if(laned.begin(), laned.end(), [&](const std::string& id) {
+      return std::none_of(doc.project().instruments.begin(), doc.project().instruments.end(), [&](const Instrument& i) { return i.id == id; });
+    }), laned.end());
+    const auto entry = [&](const std::string& id) { if (app::textButton(id.c_str(), id == session->instrument)) session->instrument = id; };
+    for (const std::string& id : laned) entry(id);
+    if (!laned.empty() && !unlaned.empty()) {
+      ImGui::Separator();
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Below: machines that no lane plays");
+    }
+    for (const std::string& id : unlaned) entry(id);
+    if (masterListed) entry(kMaster);
   } else {   // the project's samples, then the folders of the computer to load more from
     const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(app::kDimText);
     ImGui::TextColored(dim, "samples in this song");

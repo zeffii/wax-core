@@ -280,6 +280,9 @@ bool drawMixer(MixerState& state, Document& doc, Engine& engine, const std::stri
       ImGui::SetCursorScreenPos(ImVec2(side, track.y + 3 * (lineHeight + 5 * scale)));
       const bool leadOn = current(engine, base + "lead", 0) >= 0.5;
       if (button("##lead", "lead", leadOn, sideWidth, scale)) cx.setParam(lane.instrument, out->id, "lead", leadOn ? 0 : 1, false);
+      ImGui::SetCursorScreenPos(ImVec2(side, track.y + 4 * (lineHeight + 5 * scale)));
+      if (button("##goto", "goto", false, sideWidth, scale)) state.gotoInstrument = lane.instrument;   // (opens it in the instrument editor)
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open %s in the instrument editor", lane.instrument.c_str());
     }
     draw->AddLine(ImVec2(origin.x + kStripWidth * scale - 1, origin.y - 2 * scale), ImVec2(origin.x + kStripWidth * scale - 1, origin.y + mixerHeight() - 12 * scale), kRule);
     ImGui::EndChild();
