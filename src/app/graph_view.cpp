@@ -239,6 +239,8 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
   const float nameSize = 11 * scale, labelSize = 10 * scale;
   auto textWidth = [&](float size, const char* s) { return font->CalcTextSizeA(size, FLT_MAX, 0, s).x; };
 
+  if (state.backdrop) state.backdrop(dl, ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - state.bottomInset));
+
   // a very faint grid of dots, a brighter one every few
   if (settings().graphGrid) {
     const ImVec2 lo = dl->GetClipRectMin(), hi = dl->GetClipRectMax();

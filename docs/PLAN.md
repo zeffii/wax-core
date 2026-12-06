@@ -397,3 +397,9 @@ src/app/node_blurbs.inc (hand-written; falls back to the help page's first sente
 A code machine with tracks: each note column is a track with up to 4 copies (voices) of one GenExpr program; the code reads
 `track` and `voice` besides freq/gate/vel/note/trig. 12 group Params shared by every track. Native renders the web reference
 bit for bit (tests/songs/genline). Later: per-track parameters (their own pattern columns per track).
+
+## Code window colours, pattern backdrop (native)
+
+The code window colours GenExpr as the web's does (src/app/genexpr_highlight.cpp, word lists generated from the web compiler by
+tools/gen-genexpr-words.mjs). The Instrument screen shows, faintly behind the graph, the pattern rows the machine's lanes are
+playing (read only). The web Instrument screen has no backdrop yet.

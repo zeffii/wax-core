@@ -1,5 +1,6 @@
 // The Instrument screen.
 #include "wax_app/app_state.h"
+#include "app/pattern_backdrop.h"
 
 namespace wax::tool {
 
@@ -32,7 +33,10 @@ void drawInstrumentScreen(FrameContext& f) {
   session->graphView.bottomInset = app::nodeStripHeight(doc, laneInstrument, ImGui::GetContentRegionAvail().y);
   session->graphView.dockMin = session->panel.dock.min; session->graphView.dockMax = session->panel.dock.max;
   session->graphView.probeOf = [&](const std::string& instrument, const std::string& node) { return session->player->engine().runtime().probe(instrument, node); };
+  // behind the graph, faintly: the pattern rows this machine is playing (read only)
+  session->graphView.backdrop = [&](ImDrawList* dl, ImVec2 min, ImVec2 max) { app::drawPatternBackdrop(dl, min, max, doc.project(), laneInstrument, tick, playing); };
   app::drawGraphView(session->graphView, doc, laneInstrument, session->panel.node, 0);
+  session->graphView.backdrop = nullptr;
   if (session->graphView.tileDoubleClicked) session->panel.open = true;   // a double-click on a node shows its parameters (a single click only selects it)
   if (!session->graphView.openDrawings.empty()) session->panel.drawNode = std::exchange(session->graphView.openDrawings, std::string());
   const ImVec2 graphMin = ImGui::GetWindowPos();
