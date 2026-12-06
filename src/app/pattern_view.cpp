@@ -25,6 +25,9 @@ std::vector<std::vector<std::string>> flattenLane(const Lane& lane, int songLeng
 }
 
 // A cell with nothing in it: only dots (and blanks).
+// How bright an empty cell's dots are against a cell with something in it.
+static constexpr float kDotBrightness = 0.45f;
+
 static bool cellIsEmpty(const std::string& cell) {
   for (const char ch : cell) if (ch != '.' && ch != ' ') return false;
   return true;
@@ -227,6 +230,9 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
             if (cursor.scrollTo && revealTop < 0) ImGui::SetScrollHereY(0.5f);
           }
           const bool filled = c < static_cast<int>(cells.size());
+          // a row of a pattern that stops short of this column (a parameter exposed after it was written) shows the column's empty cell
+          const char* text = filled ? cells[static_cast<std::size_t>(c)].c_str()
+                             : !cells.empty() && lane.blanks && static_cast<std::size_t>(c) < lane.blanks->size() ? (*lane.blanks)[static_cast<std::size_t>(c)].c_str() : "   ";
           if (marks & PatternLane::kStart) {   // where a pattern starts: a bar across its top, in the pattern's colour
             const ImVec2 at = ImGui::GetCursorScreenPos();
             const float wide = ImGui::GetContentRegionAvail().x + charWidth, top = at.y - ImGui::GetStyle().CellPadding.y;
@@ -243,13 +249,18 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
             for (float x = -h; x < w; x += 5.0f) dl->AddLine(ImVec2(at.x + x, at.y + h), ImVec2(at.x + x + h, at.y), textAlpha(28));
             dl->PopClipRect();
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(textAlpha(55)));
-            ImGui::TextUnformatted(filled ? cells[static_cast<std::size_t>(c)].c_str() : "   ");
+            ImGui::TextUnformatted(text);
             ImGui::PopStyleColor();
             if (dimmed) ImGui::PopStyleColor();
             continue;
           }
+          // an empty cell's dots are fainter than a cell with something in it, so what is written stands out
+          const bool dots = text[0] == '.' || (text[0] == ' ' && text[1] == ' ');
+          if (dots) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(withAlpha(kText, static_cast<int>((dimmed ? 105 : 255) * kDotBrightness))));
           ImGui::PushID(tick * 4096 + firstColumn[li] + c);   // (a cell is picked at the press, as the web does: rows that scroll under the mouse cannot lose the click)
-          if (ImGui::Selectable(filled ? cells[static_cast<std::size_t>(c)].c_str() : "   ", false, ImGuiSelectableFlags_SelectOnClick)) { result.cellTick = tick; result.cell = c; result.lane = static_cast<int>(li); }
+          const bool picked = ImGui::Selectable(text, false, ImGuiSelectableFlags_SelectOnClick);
+          if (dots) ImGui::PopStyleColor();
+          if (picked) { result.cellTick = tick; result.cell = c; result.lane = static_cast<int>(li); }
           if (dragFromGrid && ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax())) { result.dragTick = tick; result.dragCell = c; result.dragLane = static_cast<int>(li); }   // (the held cell keeps the hover, so the rectangle is asked)
           if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { result.menuTick = tick; result.menuCell = c; result.menuLane = static_cast<int>(li); }
           ImGui::PopID();

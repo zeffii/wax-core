@@ -18,6 +18,7 @@ struct PatternLane {
   std::string id;
   const std::vector<std::vector<std::string>>* rows = nullptr;
   const std::vector<std::string>* labels = nullptr;
+  const std::vector<std::string>* blanks = nullptr;   // each column's empty cell, shown where a pattern's row stops short of it (nullptr: nothing)
   std::vector<unsigned int> tint;   // per tick, an ImU32 colour (0: none); empty: no tint
   // per tick: where patterns start and end, and which rows belong to a pattern other than the one under the cursor; empty: none
   static constexpr unsigned char kStart = 1, kDim = 4, kLocked = 8;   // kLocked: solo-edit keeps the row out of reach: greyed, hatched, no cells to click

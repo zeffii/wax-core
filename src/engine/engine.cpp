@@ -124,6 +124,9 @@ void Engine::rememberLane(const PreparedLane& lane) {
   laneInstrument_[lane.id] = lane.instrument;
   std::vector<std::string>& names = labels_[lane.id];
   names.clear();
+  std::vector<std::string>& blanks = blanks_[lane.id];
+  blanks.clear();
+  for (const Column& column : lane.columns) blanks.push_back(column.kind == ColumnKind::Spacer ? std::string() : tokenBlank(column.token));
   std::set<std::string> taken;   // a header differs from the others in the lane
   for (const Column& column : lane.columns) {
     if (column.kind == ColumnKind::Spacer) { names.push_back(""); continue; }
@@ -246,6 +249,12 @@ const std::vector<Column>& Engine::laneColumns(const std::string& laneId) const 
   static const std::vector<Column> none;
   const auto found = columns_.find(laneId);
   return found == columns_.end() ? none : found->second;
+}
+
+const std::vector<std::string>& Engine::columnBlanks(const std::string& laneId) const {
+  static const std::vector<std::string> none;
+  const auto found = blanks_.find(laneId);
+  return found == blanks_.end() ? none : found->second;
 }
 
 const std::vector<std::string>& Engine::columnLabels(const std::string& laneId) const {

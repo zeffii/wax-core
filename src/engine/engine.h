@@ -37,6 +37,8 @@ public:
   const std::vector<std::string>& instrumentIds() const { return instrumentIds_; }   // in the order of the file
   // Short headings for the cells of a lane's rows ("N1", "V1", "T2", the parameter's name, "CMD"); empty for an unknown lane.
   const std::vector<std::string>& columnLabels(const std::string& laneId) const;
+  // Each column's empty cell ("...", ".."): what a row too short to reach a column shows there (a parameter exposed after it was written).
+  const std::vector<std::string>& columnBlanks(const std::string& laneId) const;
   // The columns of a lane (their kinds say what each cell holds); empty for an unknown lane.
   const std::vector<Column>& laneColumns(const std::string& laneId) const;
 
@@ -72,6 +74,7 @@ private:
   std::vector<std::string> warnings_;
   std::vector<std::string> instrumentIds_;
   std::map<std::string, std::vector<std::string>> labels_;
+  std::map<std::string, std::vector<std::string>> blanks_;
   std::map<std::string, std::vector<Column>> columns_;
   std::map<std::string, std::string> laneInstrument_;   // the instrument each lane plays, so a lane taken away can be replaced by an empty one
   void rememberLane(const PreparedLane& lane);          // its columns, their labels and its instrument, for the grid

@@ -39,6 +39,7 @@ void drawPatternScreen(FrameContext& f) {
       grid.id = shownLane->id;
       grid.rows = &session->rows.of(shownLane->id);
       grid.labels = &session->player->engine().columnLabels(shownLane->id);
+      grid.blanks = &session->player->engine().columnBlanks(shownLane->id);
       grid.wave = session->waves.of(doc, session->player->engine(), *shownLane, *grid.rows);   // an IT channel's faint waveform, when switched on
       if (app::settings().tintPatterns) {   // each pattern's rows in the pattern's colour, faintly
         grid.tint.assign(static_cast<std::size_t>(song.length), 0);
