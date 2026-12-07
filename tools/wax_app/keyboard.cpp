@@ -273,9 +273,14 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         edited |= (text && *text) ? editor.paste(text) : editor.paste();
       }
       if (ImGui::IsKeyPressed(ImGuiKey_A, false)) editor.selectAll();
-      if (!io.KeyShift && session->screen == Screen::Pattern && editor.selection().active && ImGui::IsKeyPressed(ImGuiKey_D)) {   // Ctrl+D: the selection repeated below it (held or pressed again: on down)
-        if (editor.repeatSelectionDown()) { edited = true; session->handoff.scrollToCursor(); }
-        else session->editStatus = "No room below the selection.";
+      if (session->screen == Screen::Pattern && ImGui::IsKeyPressed(ImGuiKey_D)) {   // Ctrl+D (Shift may still be held from selecting): the selection repeated below it, held or pressed again: on down
+        const CellEditor::Selection block = editor.selection();
+        if (!block.active) session->editStatus = "Ctrl+D repeats a selection: select rows first (Shift+arrows or a drag).";
+        else if (editor.repeatSelectionDown()) {
+          edited = true;
+          session->handoff.scrollToCursor();
+          session->editStatus = "Repeated " + std::to_string(block.tick1 - block.tick0 + 1) + " rows down.";
+        } else session->editStatus = "No room below the selection.";
       }
     }
     const bool typing = focusNow().gridEditing && !ctrl && !io.KeyAlt;   // (only the pattern editor types into the grid: on the Instrument, Info and Config screens the keys only play; the sequence has its own keys, above)
