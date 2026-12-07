@@ -19,7 +19,7 @@ namespace {
 
 using namespace pianosim;
 
-enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvSaw, kOvAmount, kOvRatio, kOvOnset, kBoard };
+enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvSaw, kOvAmount, kOvRatio, kOvEvery, kOvOnset, kBoard };
 
 std::vector<ParamSpec> stringParams() {
   return {
@@ -37,9 +37,10 @@ std::vector<ParamSpec> stringParams() {
     {"tune", -48, 48, 0},
     {"width", 0, 1, 0.5},         // the keys spread from left (bass) to right (treble)
     {"quality", 0, 1, 0, true},   // 0 standard, 1 eco (one string fewer, a shorter dispersion chain)
-    {"ovsaw", 0, 1, 0, true},     // the overtone saw on (1) or off: every partial modulated by a saw at c x its own frequency
-    {"ovamt", 0, 1, 0.5},         // how strong the modulation is
-    {"ovratio", 0, 1, 0.5},       // c, the saw's rate as a share of each partial's frequency: 0.003 at 0 to 0.3 at 1 (log)
+    {"ovsaw", 0, 1, 0, true},     // the overtone saw on (1) or off: each overtone's level pulses with a saw at c x its own frequency
+    {"ovamt", 0, 1, 0.5},         // how deep: 1 takes an overtone to silence between its pulses
+    {"ovratio", 0, 1, 0.5},       // c, the saw's rate as a share of each overtone's frequency: 0.0005 at 0 to 0.05 at 1 (log)
+    {"ovevery", 1, 5, 1, true},   // the overtone sounds on every n-th cycle of its saw
     {"ovonset", 10, 1000, 120},   // ms it takes to come in after the strike (it shapes the body, not the transient)
   };
 }
@@ -50,7 +51,7 @@ VoiceSettings settingsOf(const float* params, const int* slots) {
   s.velSense = g(kVel); s.hard = g(kHard); s.pos = g(kPos); s.decay = g(kDecay); s.bright = g(kBright); s.inharm = g(kInharm);
   s.detune = g(kDetune); s.longAmount = g(kLong); s.release = g(kRelease); s.pedal = g(kPedal); s.tune = g(kTune);
   s.eco = g(kQuality) >= 0.5;
-  s.sawOn = g(kOvSaw) >= 0.5; s.sawAmount = g(kOvAmount); s.sawRatio = 0.003 * std::pow(100.0, g(kOvRatio)); s.sawOnset = g(kOvOnset);
+  s.sawOn = g(kOvSaw) >= 0.5; s.sawAmount = g(kOvAmount); s.sawRatio = 0.0005 * std::pow(100.0, g(kOvRatio)); s.sawEvery = static_cast<int>(std::lround(g(kOvEvery))); s.sawOnset = g(kOvOnset);
   return s;
 }
 
@@ -60,13 +61,12 @@ public:
   PianoSimNode(const NodeContext& context, bool body)
       : fs_(context.sampleRate), body_(body), pitchOn_(!context.connected.empty() && context.connected[0]), voice_(context.sampleRate) {
     if (body_) board_.set(fs_, 0x5eed1234u);
-    saw_.reset(fs_);   // (its delay line is taken here, never on a note)
   }
 
   void note(const NoteEvent& event) override {
     if (event.type == NoteType::On) { pending_ = true; note_ = event.note; velocity_ = event.vel; }
     else if (event.type == NoteType::Off || event.type == NoteType::AllOff) released_ = true;
-    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); saw_.clear(); dcIn_ = dcOut_ = 0; }
+    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); dcIn_ = dcOut_ = 0; }
   }
 
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
@@ -74,7 +74,7 @@ public:
     if (pending_) {
       pending_ = false;
       voice_.strike(note_, velocity_, pitchOn_ ? inputs[0][0] : 0.0, s);
-      saw_.strike();
+      saw_.strike(fs_, voice_.fundamental(), voice_.inharmonicity());
       // the keys spread across the stereo field like a piano seen from the player's seat
       const double pan = std::clamp((note_ - 64) / 44.0, -1.0, 1.0) * params[slots[kWidth]];
       panL_ = std::cos((pan + 1) * kPi / 4); panR_ = std::sin((pan + 1) * kPi / 4);

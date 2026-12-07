@@ -238,78 +238,72 @@ private:
 struct VoiceSettings {
   double hard = 0.5, pos = 0.12, decay = 12, bright = 0.6, inharm = 0.5, detune = 1.5, longAmount = 0.35;
   double release = 150, pedal = 0, tune = 0, velSense = 1;
-  // the overtone saw (see OvertoneSaw): on, how much, the ratio c, and the ms it takes to come in after the strike
+  // the overtone saw (see OvertoneSaw): on, how deep, c (its rate as a share of each overtone's frequency), every n-th cycle, and
+  // the ms it takes to come in after the strike
   bool sawOn = false;
-  double sawAmount = 0.5, sawRatio = 0.03, sawOnset = 120;
+  int sawEvery = 1;   // the overtone sounds on every n-th cycle of its saw (1 to 5)
+  double sawAmount = 0.5, sawRatio = 0.005, sawOnset = 120;
   bool eco = false;
 };
 
-// The overtone saw. Every partial of the note is amplitude-modulated by a saw whose rate is in proportion to that partial's own
-// frequency (c x f_n). At such rates it is no longer a wobble but sidebands: a partial times the k-th harmonic of its saw lands at
-// f_n (1 - k c) and f_n (1 + k c), so the whole sound gains copies of itself scaled in pitch by 1 -+ k c, weighted 1/k as a saw's
-// harmonics are. That is how it is made: three pairs of pitch shifters (k = 1..3) read the voice's own output from a short delay
-// line, each with two taps crossfading under a Hann window (the read point sweeps at 1 - ratio). Copies of a harmonic sound at a
-// ratio that is not simple are inharmonic against it: the metallic shimmer. It fades in after the strike, so the transient is clean.
+// The overtone saw: an amplitude LFO on each overtone of the note (partials 2 and up; the fundamental is left alone). Each overtone
+// is picked out by a bandpass at its own frequency (f_n = n f0 sqrt(1 + B n^2), the string's stretched partials) and its level
+// follows a falling saw whose rate is in proportion to that overtone's frequency (c x f_n): the higher the overtone, the faster
+// it pulses. With `every` above 1 it sounds only on every 2nd (3rd ...) cycle of its saw and is silent in between. The saw's jumps
+// are softened (about 2 ms), and it fades in after the strike, so the hammer's transient is untouched.
 class OvertoneSaw {
 public:
-  void reset(double fs) {
-    fs_ = fs;
-    window_ = std::max(64.0, 0.03 * fs);   // 30 ms grains
-    std::size_t size = 1;
-    while (size < static_cast<std::size_t>(window_) * 2 + 8) size <<= 1;
-    buffer_.assign(size, 0.0);
-    mask_ = size - 1;
-    clear();
-  }
-  void clear() {
-    std::fill(buffer_.begin(), buffer_.end(), 0.0);
-    for (std::size_t i = 0; i < phase_.size(); i++) phase_[i] = (i % 2) * 0.25;   // the shifters start apart, so their grains do not line up
-    age_ = 0;
-  }
-  void strike() { clear(); }   // (a fresh note: nothing of the last one in the delay line)
+  static constexpr int kPartials = 16;
 
-  // One sample in, the note with its sidebands out.
+  // A note starts: the bands are tuned to its overtones (those below 9 kHz).
+  void strike(double fs, double f0, double B) {
+    fs_ = fs;
+    age_ = 0;
+    count_ = 0;
+    const double width = std::max(8.0, f0 * 0.35);                 // each band's width, well inside the gap to its neighbours
+    const double t60 = 6.91 / (kPi * width);
+    for (int n = 2; n <= kPartials + 1 && count_ < kPartials; n++) {
+      const double fn = n * f0 * std::sqrt(1 + B * n * n);
+      if (fn > std::min(9000.0, fs * 0.4)) break;
+      Band& b = bands_[static_cast<std::size_t>(count_++)];
+      b.freq = fn;
+      b.filter.set(fs, fn, t60);
+      b.filter.clear();
+      b.phase = 0;
+      b.gain = 1;
+    }
+  }
+
+  // One sample in, the note with its overtones pulsing out.
   double step(double x, const VoiceSettings& s) {
-    buffer_[write_ & mask_] = x;
-    write_++;
     if (age_ < 10 * fs_) age_++;
-    if (!s.sawOn || s.sawAmount <= 0) return x;
+    if (!s.sawOn || s.sawAmount <= 0 || count_ == 0) return x;
     double in = std::clamp((age_ - 0.012 * fs_) / std::max(1.0, s.sawOnset * 0.001 * fs_), 0.0, 1.0);
     in = in * in * (3 - 2 * in);
-    if (in <= 0) return x;
-    double side = 0;
-    for (int k = 1; k <= 3; k++) {
-      for (int sign = 0; sign < 2; sign++) {
-        const double ratio = sign ? 1 + k * s.sawRatio : std::max(0.05, 1 - k * s.sawRatio);
-        const std::size_t at = static_cast<std::size_t>((k - 1) * 2 + sign);
-        side += (sign ? 0.5 : -0.5) / k * shifted(at, ratio);
-      }
+    const int every = std::clamp(s.sawEvery, 1, 5);
+    const double soften = 1 - std::exp(-1 / (0.002 * fs_)), depth = s.sawAmount * in;
+    double change = 0;
+    for (int i = 0; i < count_; i++) {
+      Band& b = bands_[static_cast<std::size_t>(i)];
+      const double band = b.filter.step(x);
+      b.phase += s.sawRatio * b.freq / fs_;                        // counted in cycles, so every n-th can be told apart
+      if (b.phase >= every) b.phase -= every;
+      const double target = b.phase < 1 ? 1 - b.phase : 0;         // a falling saw in the cycle it sounds, silence in the others
+      b.gain += (target - b.gain) * soften;
+      change += band * (b.gain - 1) * depth;                       // (1 everywhere: the overtone as it was)
     }
-    return x + s.sawAmount * in * side * 1.5;
+    return x + change;
   }
 
 private:
-  double read(double delay) const {   // linear between samples, `delay` samples back
-    const double pos = static_cast<double>(write_) - 1 - delay;
-    const double base = std::floor(pos), f = pos - base;
-    const std::size_t i = static_cast<std::size_t>(static_cast<long long>(base)) & mask_;
-    return buffer_[i] + (buffer_[(i + 1) & mask_] - buffer_[i]) * f;
-  }
-  double shifted(std::size_t at, double ratio) {
-    double& p = phase_[at];
-    p += (1 - ratio) / window_;   // the read point sweeps: slower than the writing raises the pitch, faster lowers it
-    p -= std::floor(p);
-    const double q = p + 0.5 - std::floor(p + 0.5);
-    const double ga = std::sin(kPi * p), gb = std::sin(kPi * q);
-    return read(1 + p * window_) * ga * ga + read(1 + q * window_) * gb * gb;
-  }
-
-  double fs_ = 48000, window_ = 1440, age_ = 0;
-  std::vector<double> buffer_;
-  std::size_t mask_ = 0, write_ = 0;
-  std::array<double, 6> phase_{};
+  struct Band {
+    Resonator filter;
+    double freq = 0, phase = 0, gain = 1;
+  };
+  double fs_ = 48000, age_ = 0;
+  int count_ = 0;
+  std::array<Band, kPartials> bands_{};
 };
-
 
 // The hammer and the strings of one key, with the longitudinal part: what one note puts on the bridge.
 class PianoVoice {
@@ -347,6 +341,8 @@ public:
   void release(const VoiceSettings& s) { keyDown_ = false; applyDamper(s); }
   void cut() { sounding_ = false; hammerOn_ = false; for (auto& str : strings_) str.clear(); longi_.clear(); }
   bool sounding() const { return sounding_; }
+  double fundamental() const { return key_.f0; }
+  double inharmonicity() const { return key_.inharmonicity; }
   // The pedal or the release time changed while the key is up: the dampers follow.
   void applyDamper(const VoiceSettings& s) {
     const bool damped = !keyDown_ && s.pedal < 0.5 && key_.damped;
