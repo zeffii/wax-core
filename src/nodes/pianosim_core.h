@@ -235,7 +235,8 @@ private:
 };
 
 // The noises of the strike that are not the string (Askenfelt, "Observations on the transient components of the piano tone"):
-//   knock  the hammer hitting the strings: a few milliseconds of bright noise, strongest in the treble, louder the faster the blow
+//   knock  the hammer hitting the strings: one short click (a half-sine push, shorter the harder the blow, as the felt stiffens)
+//          ringing two brief resonances of the plate; no noise. Strongest in the treble, louder the faster the blow
 //   thump  the key hitting the keybed: a dull wooden knock (a few low resonances of the keybed and frame). At about mezzo forte
 //          it lands with the strike; the harder the blow, the later it comes after it (up to 15 ms), as measured.
 // Both go into the soundboard with the strings, as on the instrument.
@@ -245,15 +246,17 @@ public:
     fs_ = fs;
     const double freqs[kThumpModes] = {95, 210, 520, 1250}, t60s[kThumpModes] = {0.09, 0.07, 0.045, 0.025};
     for (int i = 0; i < kThumpModes; i++) thump_[static_cast<std::size_t>(i)].set(fs, freqs[i], t60s[i]);
-    bright_.set(fs, 2600, 0.004);
+    ping_[0].set(fs, 1850, 0.018);
+    ping_[1].set(fs, 3400, 0.010);
   }
-  void clear() { for (auto& m : thump_) m.clear(); bright_.clear(); knockLeft_ = thumpWait_ = thumpLeft_ = 0; lp_ = 0; }
+  void clear() { for (auto& m : thump_) m.clear(); for (auto& m : ping_) m.clear(); knockLeft_ = thumpWait_ = thumpLeft_ = 0; }
 
   // A key is struck: `speed` 0..1 (the blow's strength), `midi` its key.
   void strike(double speed, double midi, double knock, double thump) {
     const double treble = std::clamp((midi - 21) / 87, 0.0, 1.0);
     knockAmp_ = knock * std::pow(speed, 2.0) * (0.3 + 0.7 * treble) * kKnockScale;
-    knockLeft_ = static_cast<int>(0.008 * fs_);
+    knockLength_ = std::max(2.0, (1.2 - 0.8 * speed) * 0.001 * fs_);   // 1.2 ms soft to 0.4 ms at a full blow
+    knockLeft_ = static_cast<int>(knockLength_);
     knockAge_ = 0;
     thumpAmp_ = thump * std::pow(speed, 1.8) * kThumpScale;
     thumpWait_ = static_cast<int>(std::clamp((speed - 0.55) * 0.035, 0.0, 0.015) * fs_);
@@ -263,14 +266,12 @@ public:
 
   double step() {
     double x = 0;
+    double click = 0;
     if (knockLeft_ > 0) {
       knockLeft_--;
-      seed_ = seed_ * 1664525u + 1013904223u;
-      const double n = static_cast<double>(seed_ >> 8) / 8388608.0 - 1;
-      lp_ += (n - lp_) * 0.25;
-      const double env = std::exp(-knockAge_++ / (0.0025 * fs_));
-      x += ((n - lp_) + 2 * bright_.step(n)) * env * knockAmp_;   // bright noise and a ring near the hammer's own resonance
-    } else x += 2 * bright_.step(0) * knockAmp_;
+      click = std::sin(kPi * knockAge_++ / knockLength_) * knockAmp_;
+    }
+    x += 0.3 * click + ping_[0].step(click) + 0.6 * ping_[1].step(click);   // the click itself, and the plate it rings
     double push = 0;
     if (thumpWait_ > 0) thumpWait_--;
     else if (thumpLeft_ > 0) {
@@ -285,11 +286,10 @@ public:
 private:
   static constexpr int kThumpModes = 4;
   static constexpr double kKnockScale = 300, kThumpScale = 480;   // against the strings' bridge force at a full blow
-  double fs_ = 48000, knockAmp_ = 0, thumpAmp_ = 0, knockAge_ = 0, thumpAge_ = 0, lp_ = 0;
+  double fs_ = 48000, knockAmp_ = 0, thumpAmp_ = 0, knockAge_ = 0, thumpAge_ = 0, knockLength_ = 20;
   int knockLeft_ = 0, thumpWait_ = 0, thumpLeft_ = 0;
-  std::uint32_t seed_ = 0x2545f491u;
   std::array<Resonator, kThumpModes> thump_{};
-  Resonator bright_;
+  std::array<Resonator, 2> ping_{};
 };
 
 // The dense part of the soundboard: Van Duyne and Smith build the soundboard's response as noise that decays faster in the highs.

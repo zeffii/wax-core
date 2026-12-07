@@ -44,7 +44,7 @@ std::vector<ParamSpec> stringParams() {
     {"ovevery", 1, 5, 1, true},
     {"ovspread", 0, 1, 0.6},      // how far apart the overtones' cycles start (0: all together)   // the overtone sounds on every n-th cycle of its LFO
     {"ovonset", 10, 1000, 120},
-    {"knock", 0, 1, 0.5},         // the hammer hitting the strings: bright noise of a few ms, strongest in the treble
+    {"knock", 0, 1, 0.3},         // the hammer hitting the strings: a short click ringing the plate, strongest in the treble
     {"thump", 0, 1, 0.5},         // the key hitting the keybed: a dull wooden knock, later after the strike the harder the blow   // ms it takes to come in after the strike (it shapes the body, not the transient)
   };
 }
@@ -166,7 +166,7 @@ void registerPianoSim(NodeRegistry& registry) {
     type.kinds = {{"pitch", PortKind::Control}, {"out", PortKind::Stereo}};
     type.params = stringParams();
     if (body) type.params.push_back({"board", 0, 1, 0.6});
-    if (body) type.params.push_back({"dense", 0, 1, 0.6});   // the board's dense part (many overlapping resonances) against its modal part   // its own soundboard: 0 the bare strings, 1 all body
+    if (body) type.params.push_back({"dense", 0, 1, 0.4});   // the board's dense part (many overlapping resonances) against its modal part   // its own soundboard: 0 the bare strings, 1 all body
     type.create = [body](const NodeContext& context) { return std::make_unique<PianoSimNode>(context, body); };
     registry.add(std::move(type));
   }
