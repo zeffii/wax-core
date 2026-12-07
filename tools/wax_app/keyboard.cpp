@@ -286,9 +286,10 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         const int cellBefore = editor.cell();
         editor.move(rows, cells);
         if (!cells || editor.cell() != cellBefore || session->screen != Screen::Pattern || !app::settings().patternAll) return;
-        // Left or Right at the first or last column of a lane: on into the next lane (when all lanes are shown), the cursor at the same row
+        // Left or Right at the first or last column of a lane: on into the next lane (when all lanes are shown), the cursor at the same row.
+        // Every lane shown counts, the master lane and lanes without a pattern included: the caret goes wherever the grid shows a lane.
         std::vector<std::string> order;
-        for (const Lane& l : doc.project().lanes) if (l.id != kMaster) order.push_back(l.id);
+        for (const Lane& l : doc.project().lanes) order.push_back(l.id);
         const auto at = std::find(order.begin(), order.end(), editor.lane());
         if (at == order.end() || order.size() < 2) return;
         std::ptrdiff_t next = (at - order.begin()) + cells;
