@@ -38,7 +38,7 @@ inline constexpr int kMaxDispersion = 12;     // allpass stages at most
 inline constexpr int kHammerSteps = 4;        // hammer steps per sample
 inline constexpr int kLongTaps = 31;          // the longitudinal FIR
 inline constexpr int kLongModes = 3;
-inline constexpr int kBodyModes = 18;         // the modal body of the complete pianosim
+inline constexpr int kBodyModes = 40;         // the modal body of the complete pianosim
 
 // What a key's strings and hammer are, from its MIDI number and the knobs that shape them.
 struct KeyModel {
@@ -215,12 +215,16 @@ class ModalBody {
 public:
   // `decay` scales how long the modes ring (1: as built; the treble's short, stiff stretch of bridge rings the body less long)
   void set(double fs, std::uint32_t seed, double decay = 1) {
+    // a soundboard, not a box: many modes, closely and unevenly spaced, broad (low Q) and quick to die, of either sign at random,
+    // with a gentle tilt and the lowest held back. Few strong, narrow low modes of alternating sign (as it was) make a guitar's body.
     for (int i = 0; i < kBodyModes; i++) {
       seed = seed * 1664525u + 1013904223u;
-      const double jitter = (static_cast<double>(seed >> 8) / 16777216.0 - 0.5) * 0.3;
-      const double u = (i + 0.5 + jitter) / kBodyModes, freq = 70 * std::pow(4000.0 / 70, u);
-      modes_[static_cast<std::size_t>(i)].set(fs, freq, 0.16 * std::pow(0.1, u) * decay);
-      gains_[static_cast<std::size_t>(i)] = (i % 2 ? -1.0 : 1.0) * std::pow(freq / 70, -0.25);
+      const double jitter = (static_cast<double>(seed >> 8) / 16777216.0 - 0.5) * 0.6;
+      const double u = (i + 0.5 + jitter) / kBodyModes, freq = 55 * std::pow(5000.0 / 55, u);
+      modes_[static_cast<std::size_t>(i)].set(fs, freq, 0.09 * std::pow(0.12, u) * decay);
+      seed = seed * 1664525u + 1013904223u;
+      const double sign = (seed >> 31) ? -1.0 : 1.0, low = 1 - std::exp(-freq / 220);
+      gains_[static_cast<std::size_t>(i)] = sign * std::pow(freq / 70, -0.15) * low * kLevel;
     }
   }
   void clear() { for (auto& m : modes_) m.clear(); }
@@ -231,6 +235,7 @@ public:
   }
 
 private:
+  static constexpr double kLevel = 0.9;   // (keeps the body about as loud as the eighteen-mode one was)
   std::array<Resonator, kBodyModes> modes_{};
   std::array<double, kBodyModes> gains_{};
 };
@@ -488,7 +493,9 @@ public:
     if (!restrike) longi_.clear();
     longi_.set(fs_, key_.longFreq);
     hammerY_ = 0; stringY_ = 0;
-    hammerV_ = 0.15 + 5.85 * vel * vel;   // m/s: pianissimo to fortissimo
+    // m/s: pianissimo (0.15) to fortissimo (6). The curve is gentler than a square: a tracker's middling velocities are a mezzo forte (1.5 to
+    // 2 m/s), where the felt is firm enough to bring out the upper partials (squared, they were a soft piano: a dull note)
+    hammerV_ = 0.15 + 5.85 * std::pow(vel, 1.5);
     hammerOn_ = true;
     age_ = 0;
     keyDown_ = true;

@@ -89,6 +89,7 @@ public:
         // up the keyboard the strings sit on a short, stiff stretch of bridge: the board's modes ring less and less long, and the
         // ring is more and more the frame's and the case's: a short, bright, plate-like diffuse one (from middle C up)
         treble_ = std::clamp((note_ + s.tune - 60) / 48.0, 0.0, 1.0) * params[slots[kPlate]];
+        middle_ = std::exp(-std::pow((note_ + s.tune - 60) / 14.0, 2));   // around middle C
         board_.set(fs_, 0x5eed1234u, 1 - 0.75 * treble_);
         dense_.tune(0.32 - 0.12 * treble_, 2500 + 8000 * treble_);   // short and bright up there
       }
@@ -105,7 +106,7 @@ public:
     for (int i = 0; i < n; i++) {
       double y = voice_.sounding() ? voice_.step(s.longAmount) + noise_.step() : 0;   // the strings, and the strike's own noises
       if (body_) {
-        const double plate = dense + (1 - dense) * 0.4 * treble_;   // (the treble leans a little more on the plate-like ring)
+        const double plate = dense + (1 - dense) * (0.4 * treble_ + 0.25 * middle_);   // (the middle and the treble lean a little more on the dense ring)
         y = y * (1 - 0.7 * board) + board * ((1 - plate) * (1 - 0.3 * treble_) * board_.step(y) + plate * dense_.step(y) * kDenseGain) * kBodyGain;
       }
       if (voice_.sounding()) y = lfo_.step(y, s);
@@ -133,7 +134,7 @@ private:
   double velocity_ = 1, panL_ = 0.7071, panR_ = 0.7071, lastPedal_ = -1, lastRelease_ = -1;
   double dcIn_ = 0, dcOut_ = 0;
   OvertoneLfo lfo_;
-  double treble_ = 0;   // how far up the keyboard (from middle C), times the plate setting
+  double treble_ = 0, middle_ = 0;   // how far up the keyboard (from middle C), times the plate setting
   StrikeNoise noise_;
   AttackSparkle sparkle_;
   DenseBoard dense_;   // the DC blocker's last input and output
