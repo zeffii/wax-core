@@ -87,10 +87,10 @@ public:
       sparkle_.strike(fs_, voice_.fundamental(), speed, params[slots[kSparkle]], params[slots[kSparkleLength]]);
       if (body_) {
         // up the keyboard the strings sit on a short, stiff stretch of bridge: the board's modes ring less and less long, and the
-        // ring is more and more the frame's and the case's: a longer, brighter, plate-like diffuse one (from middle C up)
+        // ring is more and more the frame's and the case's: a short, bright, plate-like diffuse one (from middle C up)
         treble_ = std::clamp((note_ + s.tune - 60) / 48.0, 0.0, 1.0) * params[slots[kPlate]];
         board_.set(fs_, 0x5eed1234u, 1 - 0.75 * treble_);
-        dense_.tune(0.32 + 0.9 * treble_, 2500 + 4500 * treble_);
+        dense_.tune(0.32 - 0.12 * treble_, 2500 + 8000 * treble_);   // short and bright up there
       }
       // the keys spread across the stereo field like a piano seen from the player's seat
       const double pan = std::clamp((note_ - 64) / 44.0, -1.0, 1.0) * params[slots[kWidth]];
@@ -105,8 +105,8 @@ public:
     for (int i = 0; i < n; i++) {
       double y = voice_.sounding() ? voice_.step(s.longAmount) + noise_.step() : 0;   // the strings, and the strike's own noises
       if (body_) {
-        const double plate = dense + (1 - dense) * 0.75 * treble_;   // (the treble leans on the plate-like ring)
-        y = y * (1 - 0.7 * board) + board * ((1 - plate) * (1 - 0.5 * treble_) * board_.step(y) + plate * dense_.step(y) * kDenseGain) * kBodyGain;
+        const double plate = dense + (1 - dense) * 0.4 * treble_;   // (the treble leans a little more on the plate-like ring)
+        y = y * (1 - 0.7 * board) + board * ((1 - plate) * (1 - 0.3 * treble_) * board_.step(y) + plate * dense_.step(y) * kDenseGain) * kBodyGain;
       }
       if (voice_.sounding()) y = lfo_.step(y, s);
       y = sparkle_.step(y);   // the burst of brightness after the strike   // the overtones' LFO (nothing when it is off, or the voice is silent)
