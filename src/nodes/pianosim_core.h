@@ -238,20 +238,20 @@ private:
 struct VoiceSettings {
   double hard = 0.5, pos = 0.12, decay = 12, bright = 0.6, inharm = 0.5, detune = 1.5, longAmount = 0.35;
   double release = 150, pedal = 0, tune = 0, velSense = 1;
-  // the overtone saw (see OvertoneSaw): on, how deep, c (its rate as a share of each overtone's frequency), every n-th cycle, and
+  // the overtone LFO (see OvertoneLfo): on, how deep, c (its rate as a share of each overtone's frequency), every n-th cycle, and
   // the ms it takes to come in after the strike
-  bool sawOn = false;
-  int sawEvery = 1;   // the overtone sounds on every n-th cycle of its saw (1 to 5)
-  double sawAmount = 0.5, sawRatio = 0.005, sawOnset = 120;
+  bool lfoOn = false;
+  int lfoEvery = 1;   // the overtone sounds on every n-th cycle of its LFO (1 to 5)
+  double lfoAmount = 0.5, lfoRatio = 0.005, lfoOnset = 120;
   bool eco = false;
 };
 
-// The overtone saw: an amplitude LFO on each overtone of the note (partials 2 and up; the fundamental is left alone). Each overtone
+// The overtone LFO: an amplitude LFO on each overtone of the note (partials 2 and up; the fundamental is left alone). Each overtone
 // is picked out by a bandpass at its own frequency (f_n = n f0 sqrt(1 + B n^2), the string's stretched partials) and its level
-// follows a falling saw whose rate is in proportion to that overtone's frequency (c x f_n): the higher the overtone, the faster
-// it pulses. With `every` above 1 it sounds only on every 2nd (3rd ...) cycle of its saw and is silent in between. The saw's jumps
-// are softened (about 2 ms), and it fades in after the strike, so the hammer's transient is untouched.
-class OvertoneSaw {
+// swells up and down smoothly (a sine-squared bump) at a rate in proportion to that overtone's frequency (c x f_n): the higher the
+// overtone, the faster it pulses. With `every` above 1 it sounds only on every 2nd (3rd ...) cycle and is silent in between. It
+// fades in after the strike, so the hammer's transient is untouched.
+class OvertoneLfo {
 public:
   static constexpr int kPartials = 16;
 
@@ -277,19 +277,19 @@ public:
   // One sample in, the note with its overtones pulsing out.
   double step(double x, const VoiceSettings& s) {
     if (age_ < 10 * fs_) age_++;
-    if (!s.sawOn || s.sawAmount <= 0 || count_ == 0) return x;
-    double in = std::clamp((age_ - 0.012 * fs_) / std::max(1.0, s.sawOnset * 0.001 * fs_), 0.0, 1.0);
+    if (!s.lfoOn || s.lfoAmount <= 0 || count_ == 0) return x;
+    double in = std::clamp((age_ - 0.012 * fs_) / std::max(1.0, s.lfoOnset * 0.001 * fs_), 0.0, 1.0);
     in = in * in * (3 - 2 * in);
-    const int every = std::clamp(s.sawEvery, 1, 5);
-    const double soften = 1 - std::exp(-1 / (0.002 * fs_)), depth = s.sawAmount * in;
+    const int every = std::clamp(s.lfoEvery, 1, 5);
+    const double depth = s.lfoAmount * in;
     double change = 0;
     for (int i = 0; i < count_; i++) {
       Band& b = bands_[static_cast<std::size_t>(i)];
       const double band = b.filter.step(x);
-      b.phase += s.sawRatio * b.freq / fs_;                        // counted in cycles, so every n-th can be told apart
+      b.phase += s.lfoRatio * b.freq / fs_;                        // counted in cycles, so every n-th can be told apart
       if (b.phase >= every) b.phase -= every;
-      const double target = b.phase < 1 ? 1 - b.phase : 0;         // a falling saw in the cycle it sounds, silence in the others
-      b.gain += (target - b.gain) * soften;
+      const double bump = b.phase < 1 ? std::sin(kPi * b.phase) : 0;   // a smooth swell up and down in the cycle it sounds, silence in the others
+      b.gain = bump * bump;
       change += band * (b.gain - 1) * depth;                       // (1 everywhere: the overtone as it was)
     }
     return x + change;
