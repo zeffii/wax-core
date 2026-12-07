@@ -451,6 +451,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   if (!session->panel.gateNode.empty()) { app::showGate(session->gate, laneInstrument, session->panel.gateNode); session->panel.gateNode.clear(); }
   if (app::drawGateWindow(session->gate, doc, player.engine())) syncData(doc, player.engine());
   if (!session->panel.vectorNode.empty()) { app::showVector(session->vector, laneInstrument, session->panel.vectorNode); session->panel.vectorNode.clear(); }
+  if (!session->graphView.editCode.empty()) { session->panel.genexprNode = session->graphView.editCode; session->graphView.editCode.clear(); }   // a node's right-click "edit code"
   if (!session->panel.genexprNode.empty()) { app::showGenExpr(session->genexpr, laneInstrument, session->panel.genexprNode); session->panel.genexprNode.clear(); }
   if (app::drawGenExprWindow(session->genexpr, doc, player.engine())) syncData(doc, player.engine());
   if (app::drawVectorWindow(session->vector, doc, player.engine())) { syncData(doc, player.engine()); syncParams(doc, player.engine()); }

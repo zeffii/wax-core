@@ -9,6 +9,7 @@
 #include <memory>
 #include <span>
 
+#include "app/config.h"
 #include "app/genexpr_highlight.h"
 #include "app/theme.h"
 #include "app/widgets.h"
@@ -173,7 +174,18 @@ bool drawGenExprWindow(GenExprWindow& w, Document& doc, const Engine&) {
     if (!chosen.empty()) { load(w, chosen); w.changedAt = 1e-9; w.typing = false; }   // (a template is one undo step of its own)
 
     const float boxHeight = std::max(120.0f * scale, ImGui::GetContentRegionAvail().y - 150 * scale);
-    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.95f);
+    {   // Ctrl + / - / 0: the code's text size, while this window has the keyboard
+      const ImGuiIO& io = ImGui::GetIO();
+      float& size = settings().codeText;
+      const float before = size;
+      if (io.KeyCtrl && !io.KeyAlt && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) size = std::min(3.0f, size + 0.1f);
+        if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) size = std::max(0.5f, size - 0.1f);
+        if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) size = 1.0f;
+      }
+      if (size != before) saveSettings();
+    }
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.95f * settings().codeText);
     const ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackCharFilter | ImGuiInputTextFlags_CallbackAlways;
     const ImGuiID codeId = ImGui::GetID("##code");
     ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));   // the text is drawn again, coloured, just after

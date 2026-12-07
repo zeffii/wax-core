@@ -626,6 +626,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
       else if (ImGui::GetTime() - state.tipSince >= kNodeTooltipDelay && !ImGui::IsPopupOpen("tilemenu")) drawNodeTooltip(n.type);
     }
     if (n.type != "out" && ImGui::BeginPopupContextItem("tilemenu")) {
+      if ((n.type == "genexpr" || n.type == "genline") && textButton("edit code")) { state.editCode = n.id; ImGui::CloseCurrentPopup(); }
       if (textButton("extract")) { doc.apply(std::make_unique<ExtractNode>(instrumentId, n.id)); ImGui::CloseCurrentPopup(); }
       if (textButton("replace with ->")) { state.replacing = n.id; openInsertMenu(state.replaceMenu, "replacenode"); ImGui::CloseCurrentPopup(); }
       if (textButton("delete")) { doc.apply(std::make_unique<DeleteNode>(instrumentId, n.id)); if (picked == n.id) picked.clear(); ImGui::CloseCurrentPopup(); ImGui::EndPopup(); ImGui::PopID(); ImGui::EndChild(); return true; }

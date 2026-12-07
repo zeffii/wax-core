@@ -223,7 +223,7 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
       app::saveSettings();
       session->editStatus = app::settings().tintPatterns ? "Pattern tint on." : "Pattern tint off.";
     }
-    if (session->screen == Screen::Pattern && ctrl && !io.KeyAlt) {   // Ctrl + / - / 0: the grid's text size (as the web)
+    if (session->screen == Screen::Pattern && ctrl && !io.KeyAlt && !io.WantTextInput) {   // Ctrl + / - / 0: the grid's text size (as the web; not while typing, e.g. in the code window)
       float& size = app::settings().patternText;
       const float before = size;
       if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) size = std::min(2.0f, size + 0.1f);

@@ -69,6 +69,7 @@ struct GraphViewState {
   bool responseFresh = false;   // the drag has not changed anything yet (its first change starts the undo step)
   bool paramEdited = false;  // a parameter was set by dragging in a picture: the caller runs syncParams (and clears this)
   NodeTrailState trail;      // the quick-node trail at the right edge
+  std::string editCode;      // set by a genexpr / genline node's right-click "edit code"; the caller opens the code window and clears it
   std::string deleteNode;    // set by the right-click menu; the caller never needs to clear it
 };
 
