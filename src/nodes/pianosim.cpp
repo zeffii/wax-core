@@ -26,7 +26,7 @@ std::vector<ParamSpec> stringParams() {
   return {
     {"gain", 0, 1, 0.75},         // the overall level (1 is what 0.333 was: the old top end was far too loud)
     {"vel", 0, 1, 1},             // how much a note's velocity sets the hammer's speed (0: every note at full speed)
-    {"hard", 0, 1, 0.5},          // the felt: soft and mellow to hard and bright
+    {"hard", 0, 1, 0.7},          // the felt: soft and mellow to hard and bright (0.7: a firm, voiced-up felt)
     {"pos", 0.04, 0.4, 0.12},     // where the hammer strikes, as a fraction of the string from the agraffe
     {"decay", 1, 40, 12},         // seconds for the after sound to fall 60 dB at middle C
     {"bright", 0, 1, 0.6},        // the loss FIR: how long the high partials last
