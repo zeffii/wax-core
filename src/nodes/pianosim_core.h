@@ -140,12 +140,6 @@ public:
   double atHammer() const { return buffer_[(write_ - lagNear_) & mask_] + buffer_[(write_ - lagFar_) & mask_]; }
   // The hammer's push: each of the two waves passing it gets `v` added.
   void drive(double v) { buffer_[(write_ - lagNear_) & mask_] += v; buffer_[(write_ - lagFar_) & mask_] += v; }
-  // The overtone wobble: the dispersion allpasses' coefficient moved by `delta` from where tuning put it, so the upper partials
-  // slide sharper or flatter (more against less stretch) while the fundamental barely moves. 0 puts them back.
-  void wobble(double delta) {
-    const double a = std::clamp(dispA_ + delta, -0.97, 0.97);
-    for (int i = 0; i < stages_; i++) disp_[static_cast<std::size_t>(i)].a = a;
-  }
   // The damper: from now on the loop loses `damp` of its amplitude per round trip on top of the string's own loss (1: none).
   void setDamp(double damp) { damp_ = damp; }
 
@@ -244,12 +238,78 @@ private:
 struct VoiceSettings {
   double hard = 0.5, pos = 0.12, decay = 12, bright = 0.6, inharm = 0.5, detune = 1.5, longAmount = 0.35;
   double release = 150, pedal = 0, tune = 0, velSense = 1;
-  // the overtone LFO: a rising saw whose rate follows the note (rate x f0), sliding the upper partials; it comes in after the
-  // hammer's transient, over `onset` ms, so it colours the body of the note and not the strike
-  bool wobbleOn = false;
-  double wobbleAmount = 0.5, wobbleRate = 0.01, wobbleOnset = 120;
+  // the overtone saw (see OvertoneSaw): on, how much, the ratio c, and the ms it takes to come in after the strike
+  bool sawOn = false;
+  double sawAmount = 0.5, sawRatio = 0.03, sawOnset = 120;
   bool eco = false;
 };
+
+// The overtone saw. Every partial of the note is amplitude-modulated by a saw whose rate is in proportion to that partial's own
+// frequency (c x f_n). At such rates it is no longer a wobble but sidebands: a partial times the k-th harmonic of its saw lands at
+// f_n (1 - k c) and f_n (1 + k c), so the whole sound gains copies of itself scaled in pitch by 1 -+ k c, weighted 1/k as a saw's
+// harmonics are. That is how it is made: three pairs of pitch shifters (k = 1..3) read the voice's own output from a short delay
+// line, each with two taps crossfading under a Hann window (the read point sweeps at 1 - ratio). Copies of a harmonic sound at a
+// ratio that is not simple are inharmonic against it: the metallic shimmer. It fades in after the strike, so the transient is clean.
+class OvertoneSaw {
+public:
+  void reset(double fs) {
+    fs_ = fs;
+    window_ = std::max(64.0, 0.03 * fs);   // 30 ms grains
+    std::size_t size = 1;
+    while (size < static_cast<std::size_t>(window_) * 2 + 8) size <<= 1;
+    buffer_.assign(size, 0.0);
+    mask_ = size - 1;
+    clear();
+  }
+  void clear() {
+    std::fill(buffer_.begin(), buffer_.end(), 0.0);
+    for (std::size_t i = 0; i < phase_.size(); i++) phase_[i] = (i % 2) * 0.25;   // the shifters start apart, so their grains do not line up
+    age_ = 0;
+  }
+  void strike() { clear(); }   // (a fresh note: nothing of the last one in the delay line)
+
+  // One sample in, the note with its sidebands out.
+  double step(double x, const VoiceSettings& s) {
+    buffer_[write_ & mask_] = x;
+    write_++;
+    if (age_ < 10 * fs_) age_++;
+    if (!s.sawOn || s.sawAmount <= 0) return x;
+    double in = std::clamp((age_ - 0.012 * fs_) / std::max(1.0, s.sawOnset * 0.001 * fs_), 0.0, 1.0);
+    in = in * in * (3 - 2 * in);
+    if (in <= 0) return x;
+    double side = 0;
+    for (int k = 1; k <= 3; k++) {
+      for (int sign = 0; sign < 2; sign++) {
+        const double ratio = sign ? 1 + k * s.sawRatio : std::max(0.05, 1 - k * s.sawRatio);
+        const std::size_t at = static_cast<std::size_t>((k - 1) * 2 + sign);
+        side += (sign ? 0.5 : -0.5) / k * shifted(at, ratio);
+      }
+    }
+    return x + s.sawAmount * in * side * 1.5;
+  }
+
+private:
+  double read(double delay) const {   // linear between samples, `delay` samples back
+    const double pos = static_cast<double>(write_) - 1 - delay;
+    const double base = std::floor(pos), f = pos - base;
+    const std::size_t i = static_cast<std::size_t>(static_cast<long long>(base)) & mask_;
+    return buffer_[i] + (buffer_[(i + 1) & mask_] - buffer_[i]) * f;
+  }
+  double shifted(std::size_t at, double ratio) {
+    double& p = phase_[at];
+    p += (1 - ratio) / window_;   // the read point sweeps: slower than the writing raises the pitch, faster lowers it
+    p -= std::floor(p);
+    const double q = p + 0.5 - std::floor(p + 0.5);
+    const double ga = std::sin(kPi * p), gb = std::sin(kPi * q);
+    return read(1 + p * window_) * ga * ga + read(1 + q * window_) * gb * gb;
+  }
+
+  double fs_ = 48000, window_ = 1440, age_ = 0;
+  std::vector<double> buffer_;
+  std::size_t mask_ = 0, write_ = 0;
+  std::array<double, 6> phase_{};
+};
+
 
 // The hammer and the strings of one key, with the longitudinal part: what one note puts on the bridge.
 class PianoVoice {
@@ -279,10 +339,6 @@ public:
     hammerV_ = 0.15 + 5.85 * vel * vel;   // m/s: pianissimo to fortissimo
     hammerOn_ = true;
     age_ = 0;
-    for (int i = 0; i < kMaxStrings; i++) {   // each string's saw a third apart: they shimmer against each other
-      sawPhase_[static_cast<std::size_t>(i)] = i / 3.0;
-      sawSmooth_[static_cast<std::size_t>(i)] = 2 * sawPhase_[static_cast<std::size_t>(i)] - 1;
-    }
     keyDown_ = true;
     sounding_ = true;
     applyDamper(s);
@@ -299,11 +355,9 @@ public:
   }
 
   // One sample: the force on the bridge.
-  double step(double longAmount, const VoiceSettings* lfo = nullptr) {
+  double step(double longAmount) {
     if (!sounding_) return 0;
     if (hammerOn_) hammer();
-    if (lfo && lfo->wobbleOn && lfo->wobbleAmount > 0) { wobbleStrings(*lfo); wobbling_ = true; }
-    else if (wobbling_) { for (int i = 0; i < count_; i++) strings_[static_cast<std::size_t>(i)].wobble(0); wobbling_ = false; }   // turned off: the partials go back
     double bridge = 0, tension = 0;
     for (int i = 0; i < count_; i++) {
       const double w = strings_[static_cast<std::size_t>(i)].step();
@@ -340,26 +394,6 @@ private:
     if (force == 0 && hammerV_ < 0 && hammerY_ < stringY_ - 1e-4) hammerOn_ = false;   // it has bounced off and is falling back
   }
 
-  // The overtone LFO, one saw per string (a third of a cycle apart), faded in after the transient. The saw's edge is softened
-  // (a one-pole at about 1 ms) so the jump back does not click.
-  void wobbleStrings(const VoiceSettings& s) {
-    const double startAt = 0.012 * fs_, ramp = std::max(1.0, s.wobbleOnset * 0.001 * fs_);
-    double in = std::clamp((age_ - startAt) / ramp, 0.0, 1.0);
-    in = in * in * (3 - 2 * in);   // (smooth)
-    if (in <= 0) return;
-    const double step = std::min(0.25, key_.f0 * s.wobbleRate / fs_), soften = 1 - std::exp(-1 / (0.001 * fs_));
-    for (int i = 0; i < count_; i++) {
-      double& phase = sawPhase_[static_cast<std::size_t>(i)];
-      phase += step;
-      if (phase >= 1) phase -= 1;
-      double& smooth = sawSmooth_[static_cast<std::size_t>(i)];
-      smooth += (2 * phase - 1 - smooth) * soften;
-      strings_[static_cast<std::size_t>(i)].wobble(0.3 * s.wobbleAmount * in * smooth);
-    }
-  }
-
-  std::array<double, kMaxStrings> sawPhase_{}, sawSmooth_{};
-  bool wobbling_ = false;
   double fs_;
   KeyModel key_;
   std::array<StringLoop, kMaxStrings> strings_{};

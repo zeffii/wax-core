@@ -19,7 +19,7 @@ namespace {
 
 using namespace pianosim;
 
-enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRate, kOvOnset, kBoard };
+enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvSaw, kOvAmount, kOvRatio, kOvOnset, kBoard };
 
 std::vector<ParamSpec> stringParams() {
   return {
@@ -37,9 +37,9 @@ std::vector<ParamSpec> stringParams() {
     {"tune", -48, 48, 0},
     {"width", 0, 1, 0.5},         // the keys spread from left (bass) to right (treble)
     {"quality", 0, 1, 0, true},   // 0 standard, 1 eco (one string fewer, a shorter dispersion chain)
-    {"ovlfo", 0, 1, 0, true},     // the overtone LFO on (1) or off
-    {"ovamt", 0, 1, 0.5},         // how far it slides the upper partials
-    {"ovrate", 0, 1, 0.4},        // its rate, as a share of the note's frequency: f0 / 1000 at 0 to f0 / 10 at 1 (a saw)
+    {"ovsaw", 0, 1, 0, true},     // the overtone saw on (1) or off: every partial modulated by a saw at c x its own frequency
+    {"ovamt", 0, 1, 0.5},         // how strong the modulation is
+    {"ovratio", 0, 1, 0.5},       // c, the saw's rate as a share of each partial's frequency: 0.003 at 0 to 0.3 at 1 (log)
     {"ovonset", 10, 1000, 120},   // ms it takes to come in after the strike (it shapes the body, not the transient)
   };
 }
@@ -50,7 +50,7 @@ VoiceSettings settingsOf(const float* params, const int* slots) {
   s.velSense = g(kVel); s.hard = g(kHard); s.pos = g(kPos); s.decay = g(kDecay); s.bright = g(kBright); s.inharm = g(kInharm);
   s.detune = g(kDetune); s.longAmount = g(kLong); s.release = g(kRelease); s.pedal = g(kPedal); s.tune = g(kTune);
   s.eco = g(kQuality) >= 0.5;
-  s.wobbleOn = g(kOvLfo) >= 0.5; s.wobbleAmount = g(kOvAmount); s.wobbleRate = std::pow(10.0, -3 + 2 * g(kOvRate)); s.wobbleOnset = g(kOvOnset);
+  s.sawOn = g(kOvSaw) >= 0.5; s.sawAmount = g(kOvAmount); s.sawRatio = 0.003 * std::pow(100.0, g(kOvRatio)); s.sawOnset = g(kOvOnset);
   return s;
 }
 
@@ -60,12 +60,13 @@ public:
   PianoSimNode(const NodeContext& context, bool body)
       : fs_(context.sampleRate), body_(body), pitchOn_(!context.connected.empty() && context.connected[0]), voice_(context.sampleRate) {
     if (body_) board_.set(fs_, 0x5eed1234u);
+    saw_.reset(fs_);   // (its delay line is taken here, never on a note)
   }
 
   void note(const NoteEvent& event) override {
     if (event.type == NoteType::On) { pending_ = true; note_ = event.note; velocity_ = event.vel; }
     else if (event.type == NoteType::Off || event.type == NoteType::AllOff) released_ = true;
-    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); dcIn_ = dcOut_ = 0; }
+    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); saw_.clear(); dcIn_ = dcOut_ = 0; }
   }
 
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
@@ -73,6 +74,7 @@ public:
     if (pending_) {
       pending_ = false;
       voice_.strike(note_, velocity_, pitchOn_ ? inputs[0][0] : 0.0, s);
+      saw_.strike();
       // the keys spread across the stereo field like a piano seen from the player's seat
       const double pan = std::clamp((note_ - 64) / 44.0, -1.0, 1.0) * params[slots[kWidth]];
       panL_ = std::cos((pan + 1) * kPi / 4); panR_ = std::sin((pan + 1) * kPi / 4);
@@ -84,8 +86,9 @@ public:
     float* left = outputs[0];
     float* right = outputs[1];
     for (int i = 0; i < n; i++) {
-      double y = voice_.sounding() ? voice_.step(s.longAmount, &s) : 0;
+      double y = voice_.sounding() ? voice_.step(s.longAmount) : 0;
       if (body_) y = y * (1 - 0.7 * board) + board * board_.step(y) * kBodyGain;
+      if (voice_.sounding()) y = saw_.step(y, s);   // the overtone saw's sidebands (nothing when it is off, or the voice is silent)
       // the string's bridge force has an offset that follows the note's level (it pushed the output well off centre): taken out here
       const double centred = y - dcIn_ + dcPole * dcOut_;
       dcIn_ = y;
@@ -107,7 +110,8 @@ private:
   bool pending_ = false, released_ = false;
   int note_ = 60;
   double velocity_ = 1, panL_ = 0.7071, panR_ = 0.7071, lastPedal_ = -1, lastRelease_ = -1;
-  double dcIn_ = 0, dcOut_ = 0;   // the DC blocker's last input and output
+  double dcIn_ = 0, dcOut_ = 0;
+  OvertoneSaw saw_;   // the DC blocker's last input and output
 };
 
 // One FIR body per channel, shared by all the notes that reach it.
