@@ -19,7 +19,7 @@ namespace {
 
 using namespace pianosim;
 
-enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kBoard };
+enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRate, kOvOnset, kBoard };
 
 std::vector<ParamSpec> stringParams() {
   return {
@@ -37,6 +37,10 @@ std::vector<ParamSpec> stringParams() {
     {"tune", -48, 48, 0},
     {"width", 0, 1, 0.5},         // the keys spread from left (bass) to right (treble)
     {"quality", 0, 1, 0, true},   // 0 standard, 1 eco (one string fewer, a shorter dispersion chain)
+    {"ovlfo", 0, 1, 0, true},     // the overtone LFO on (1) or off
+    {"ovamt", 0, 1, 0.5},         // how far it slides the upper partials
+    {"ovrate", 0, 1, 0.4},        // its rate, as a share of the note's frequency: f0 / 1000 at 0 to f0 / 10 at 1 (a saw)
+    {"ovonset", 10, 1000, 120},   // ms it takes to come in after the strike (it shapes the body, not the transient)
   };
 }
 
@@ -46,6 +50,7 @@ VoiceSettings settingsOf(const float* params, const int* slots) {
   s.velSense = g(kVel); s.hard = g(kHard); s.pos = g(kPos); s.decay = g(kDecay); s.bright = g(kBright); s.inharm = g(kInharm);
   s.detune = g(kDetune); s.longAmount = g(kLong); s.release = g(kRelease); s.pedal = g(kPedal); s.tune = g(kTune);
   s.eco = g(kQuality) >= 0.5;
+  s.wobbleOn = g(kOvLfo) >= 0.5; s.wobbleAmount = g(kOvAmount); s.wobbleRate = std::pow(10.0, -3 + 2 * g(kOvRate)); s.wobbleOnset = g(kOvOnset);
   return s;
 }
 
@@ -79,7 +84,7 @@ public:
     float* left = outputs[0];
     float* right = outputs[1];
     for (int i = 0; i < n; i++) {
-      double y = voice_.sounding() ? voice_.step(s.longAmount) : 0;
+      double y = voice_.sounding() ? voice_.step(s.longAmount, &s) : 0;
       if (body_) y = y * (1 - 0.7 * board) + board * board_.step(y) * kBodyGain;
       // the string's bridge force has an offset that follows the note's level (it pushed the output well off centre): taken out here
       const double centred = y - dcIn_ + dcPole * dcOut_;
