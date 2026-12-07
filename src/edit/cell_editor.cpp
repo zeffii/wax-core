@@ -599,6 +599,23 @@ bool CellEditor::paste() {
   return true;
 }
 
+bool CellEditor::repeatSelectionDown() {
+  const Selection s = selection();
+  if (!s.active) return false;
+  const int height = s.tick1 - s.tick0 + 1;
+  const auto kept = clipboard_;
+  const std::string block = copy();
+  moveTo(s.tick1 + 1, s.cell0);
+  if (tick_ != s.tick1 + 1) { clipboard_ = kept; moveTo(s.tick1, s.cell1); anchorTick_ = s.tick0; anchorCell_ = s.cell0; selecting_ = true; return false; }
+  const bool written = paste(block);
+  clipboard_ = kept;
+  moveTo(s.tick1 + height, s.cell1);   // the selection, now on the copy
+  anchorTick_ = s.tick1 + 1;
+  anchorCell_ = s.cell0;
+  selecting_ = true;
+  return written;
+}
+
 bool CellEditor::paste(const std::string& text) {
   std::vector<std::vector<std::string>> rows;
   std::istringstream lines(text);

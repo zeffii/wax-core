@@ -74,6 +74,9 @@ public:
   bool blankSelection();              // blank the selected cells (or the cursor's), the clipboard left alone
   bool paste();                       // the kept cells, with their top left at the cursor (rows where no pattern plays are skipped)
   bool paste(const std::string& text);   // text as copy() makes it
+  // Ctrl+D: the selection's cells written again just below it, and the selection moved onto the copy, so pressing again repeats it on
+  // down. The clipboard is left alone. False with no selection, or with no room below (the song's end).
+  bool repeatSelectionDown();
   bool hasClipboard() const { return !clipboard_.empty(); }
 
   // Rows the cursor moves down after a cell is filled (0 stays where it is).

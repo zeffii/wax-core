@@ -273,6 +273,10 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         edited |= (text && *text) ? editor.paste(text) : editor.paste();
       }
       if (ImGui::IsKeyPressed(ImGuiKey_A, false)) editor.selectAll();
+      if (!io.KeyShift && session->screen == Screen::Pattern && editor.selection().active && ImGui::IsKeyPressed(ImGuiKey_D)) {   // Ctrl+D: the selection repeated below it (held or pressed again: on down)
+        if (editor.repeatSelectionDown()) { edited = true; session->handoff.scrollToCursor(); }
+        else session->editStatus = "No room below the selection.";
+      }
     }
     const bool typing = focusNow().gridEditing && !ctrl && !io.KeyAlt;   // (only the pattern editor types into the grid: on the Instrument, Info and Config screens the keys only play; the sequence has its own keys, above)
     if (session->screen == Screen::Pattern && !ctrl && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !editor.selection().active && !session->envelopes.wantsKeys()) {   // Esc with nothing selected: back to the sequence (as the web)

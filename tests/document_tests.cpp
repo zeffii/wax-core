@@ -199,6 +199,20 @@ WAX_TEST("document", testBlockEdit) {
   check(ed.paste("C-4\t40\r\nD-4\t41\r\n"), "text from the Windows clipboard pastes");
   check(row(2).substr(0, 6) == "C-4 40" && row(3).substr(0, 6) == "D-4 41" && row(3).find('\r') == std::string::npos, "its carriage returns do not end up in the cells");
   doc.undo();
+  {   // Ctrl+D: the selection repeated just below it, again and again
+    const std::string first = row(0).substr(0, 6), second = row(1).substr(0, 6);
+    ed.moveTo(2, 0);
+    ed.extend(1, 1);   // rows 0 and 1
+    check(ed.repeatSelectionDown() && row(2).substr(0, 6) == first && row(3).substr(0, 6) == second, "Ctrl+D writes the selection again below it");
+    check(ed.selection().active && ed.selection().tick0 == 4 && ed.selection().tick1 == 5, "and the selection moves onto the copy");
+    doc.undo();
+    ed.moveTo(2, 0);
+    ed.extend(0, 1);   // row 0 alone
+    check(ed.repeatSelectionDown() && ed.repeatSelectionDown() && row(1).substr(0, 6) == first && row(2).substr(0, 6) == first, "pressed again, it repeats on down");
+    doc.undo();
+    doc.undo();
+    ed.clearSelection();
+  }
   ed.moveTo(2, 0);
   ed.extend(1, 1);
   check(ed.cut(), "cut works");
