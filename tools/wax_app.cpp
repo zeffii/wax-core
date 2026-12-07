@@ -387,6 +387,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     if (listEdited) { const std::vector<std::string> problems = syncLanes(doc, player.engine()); session->editStatus = problems.empty() ? std::string() : problems.front(); }
   ImGui::BeginChild("screen", ImVec2(0, below), false);
   for (const Lane& lane : doc.project().lanes) if (lane.id == selectedLane) laneInstrument = lane.instrument;   // (after the browser: it may have picked another lane)
+  app::drainRecording(session->sampleView, player.recorder());   // (a recording keeps going on every screen)
   switch (session->screen) {
     case Screen::Song: drawSongScreen(frame); break;
     case Screen::Pattern: drawPatternScreen(frame); break;
@@ -395,11 +396,11 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
       if (session->showKeys) {   // the keys at the right, as on the other screens
         const float sheetW = 300 * scale;
         ImGui::BeginChild("samplescreen", ImVec2(ImGui::GetContentRegionAvail().x - sheetW - 8 * scale, 0), false);
-        app::drawSampleScreen(session->sampleView, doc, player.preview(), scale);
+        app::drawSampleScreen(session->sampleView, doc, player.preview(), player.recorder(), player.rate(), scale);
         ImGui::EndChild();
         ImGui::SameLine(0, 8 * scale);
         app::drawShortcutSheet("samplekeys", app::sampleShortcuts(), 0, 0);
-      } else app::drawSampleScreen(session->sampleView, doc, player.preview(), scale);
+      } else app::drawSampleScreen(session->sampleView, doc, player.preview(), player.recorder(), player.rate(), scale);
       break;
     case Screen::Info: drawInfoScreen(frame); break;
     case Screen::Config: drawConfigScreen(frame); break;

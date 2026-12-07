@@ -200,12 +200,63 @@ void audition(SampleView& v, Preview& preview, int note, int from) {
 
 }  // namespace
 
-bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float scale) {
+void drainRecording(SampleView& v, Recorder& recorder) {
+  if (recorder.recording()) recorder.drain(v.recLeft, v.recRight);
+}
+
+namespace {
+
+// Ends the recording: what came in, without the silence at its ends, becomes a new sample ("rec", "rec2", ...), chosen. True when one was made.
+bool finishRecording(SampleView& v, Document& document, Recorder& recorder, double rate) {
+  recorder.stop();
+  recorder.drain(v.recLeft, v.recRight);
+  std::vector<float> left = std::move(v.recLeft), right = std::move(v.recRight);
+  v.recLeft.clear(); v.recRight.clear();
+  const auto loud = [&](std::size_t i) { return std::fabs(left[i]) > 1e-4f || std::fabs(right[i]) > 1e-4f; };
+  std::size_t from = 0, to = left.size();
+  while (from < to && !loud(from)) from++;
+  while (to > from && !loud(to - 1)) to--;
+  if (to - from < 2) { v.status = "Nothing was heard: play the song or some notes while recording."; return false; }
+  left = std::vector<float>(left.begin() + static_cast<std::ptrdiff_t>(from), left.begin() + static_cast<std::ptrdiff_t>(to));
+  right = std::vector<float>(right.begin() + static_cast<std::ptrdiff_t>(from), right.begin() + static_cast<std::ptrdiff_t>(to));
+  const bool stereo = left != right;
+  const std::string id = uniqueSampleId(document.project().samples, "rec");
+  document.apply(std::make_unique<AddSample>(id, encodeSample(rate, left, stereo ? right : std::vector<float>())));
+  select(v, id);
+  v.scrollList = true;
+  char text[96];
+  std::snprintf(text, sizeof text, "Recorded %.2f s into \"%s\"%s.", static_cast<double>(left.size()) / rate, id.c_str(), recorder.dropped() ? " (some was lost: the window fell behind)" : "");
+  v.status = text;
+  return true;
+}
+
+}  // namespace
+
+bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recorder& recorder, double rate, float scale) {
   bool changed = false;
   const std::vector<std::string> ids = sampleIds(document.project());
+  const auto recordButton = [&]() {   // record what you hear (the song, the keys, the preview) into a new sample; again: stop and keep it
+    bool made = false;
+    char label[48];
+    if (recorder.recording()) std::snprintf(label, sizeof label, "stop recording %.1f s", static_cast<double>(v.recLeft.size()) / rate);
+    else std::snprintf(label, sizeof label, "record what you hear");
+    ImGui::PushStyleColor(ImGuiCol_Text, recorder.recording() ? ImGui::ColorConvertU32ToFloat4(kSliceColour) : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    const bool pressed = textButton(label, recorder.recording());
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Records the output, as you hear it, into a new sample (the silence at its ends is cut). Ctrl+R");
+    const ImGuiIO& keys = ImGui::GetIO();
+    const bool key = !keys.WantTextInput && keys.KeyCtrl && !keys.KeyShift && !keys.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_R, false);
+    if (pressed || key) {
+      if (!recorder.recording()) { v.recLeft.clear(); v.recRight.clear(); recorder.start(); v.status = "Recording what you hear: press again to stop."; }
+      else made = finishRecording(v, document, recorder, rate);
+    }
+    return made;
+  };
   if (ids.empty()) {
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "No samples yet. Load a sound file in the browser's Samples tab.");
-    return false;
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "No samples yet. Load a sound file in the browser's Samples tab, or record one:");
+    const bool made = recordButton();
+    if (!v.status.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarm), "%s", v.status.c_str());
+    return made;
   }
   if (std::find(ids.begin(), ids.end(), v.selected) == ids.end()) select(v, ids.front());
   if (v.cacheId != v.selected || v.cacheRevision != document.revision()) {   // decode once per change, not once per frame
@@ -261,6 +312,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
   }
   ImGui::Spacing();
   if (textButton("remove")) { if (removeSample()) return true; }
+  if (recordButton()) { ImGui::EndChild(); return true; }
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the chosen sample from the song, when no instrument plays it (Delete in the list)");
   ImGui::EndChild();
   ImGui::SameLine();

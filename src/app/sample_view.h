@@ -8,6 +8,7 @@
 
 #include "edit/document.h"
 #include "live/preview.h"
+#include "live/recorder.h"
 #include "project/sample_edit.h"
 
 namespace wax::app {
@@ -60,10 +61,17 @@ struct SampleView {
   int typing = -1;                     // the field being typed into, -1 none
   char typed[64] = {};
   bool typeFocus = false;              // (the text box takes the keys on its first frame)
-  bool scrollList = false;             // the list scrolls to the chosen sample (it was moved to with the keys)
+  bool scrollList = false;
+
+  // recording what you hear into a new sample: what has come in so far (emptied from the recorder every frame, on any screen)
+  std::vector<float> recLeft, recRight;             // the list scrolls to the chosen sample (it was moved to with the keys)
 };
 
 // Draws the screen filling the space it is called in. True when the project changed (the caller then runs syncSamples).
-bool drawSampleScreen(SampleView& view, Document& document, Preview& preview, float scale);
+// `recorder` and `rate`: the output's, for recording what you hear into a new sample.
+bool drawSampleScreen(SampleView& view, Document& document, Preview& preview, Recorder& recorder, double rate, float scale);
+
+// Keeps a recording going while another screen is shown: call once per frame.
+void drainRecording(SampleView& view, Recorder& recorder);
 
 }  // namespace wax::app

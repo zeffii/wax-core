@@ -206,6 +206,7 @@ const std::vector<Shortcut>& sampleShortcuts() {
       {"Tab, Shift+Tab", "the list, the settings, the waveform (the lit bar has the keys)"},
       {"List: Up, Down", "another sample; PgUp/PgDn, Home/End jump; Enter: its settings"},
       {"List: Delete", "remove the sample (when no instrument plays it)"},
+      {"Ctrl+R", "record what you hear into a new sample; again: stop"},
       {"Settings: Up, Down", "another field"},
       {"Settings: Left, Right", "change it (Shift, Ctrl: bigger steps); on a loop: on/off"},
       {"Settings: Enter", "type a value (Esc lets it be); Space flips a loop"},
