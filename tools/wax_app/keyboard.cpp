@@ -356,6 +356,15 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
       };
       if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) sideways(-1);
       if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) sideways(1);
+      // Shift+< and Shift+>: the running sample index, down and up, in a lane with a sample index column (IT and XM channels): new
+      // notes write it beside them; 0 turns it off
+      if (io.KeyShift && session->screen == Screen::Pattern && editor.hasSampleIndexColumn() && (ImGui::IsKeyPressed(ImGuiKey_Comma) || ImGui::IsKeyPressed(ImGuiKey_Period))) {
+        editor.setSampleIndex(editor.sampleIndex() + (ImGui::IsKeyPressed(ImGuiKey_Period) ? 1 : -1));
+        char line[96];
+        if (editor.sampleIndex() > 0) std::snprintf(line, sizeof line, "Sample %02X: new notes write it (Shift+< >; down to 00 turns it off).", editor.sampleIndex());
+        else std::snprintf(line, sizeof line, "Sample index off: new notes leave the column alone.");
+        session->editStatus = line;
+      }
       if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {   // Esc: drops a selection; then leaves solo-edit; then goes back to the sequence, as in the web
         if (editor.selection().active) editor.clearSelection();
         else if (session->solo.on) { session->solo.end(editor); session->editStatus = "Solo-edit ended."; }   // (the web: solo first, then back)

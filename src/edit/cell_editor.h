@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <optional>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,11 @@ public:
   // Ctrl+D: the selection's cells written again just below it, and the selection moved onto the copy, so pressing again repeats it on
   // down. The clipboard is left alone. False with no selection, or with no room below (the song's end).
   bool repeatSelectionDown();
+  // The running sample index (Shift+< and Shift+> in a lane with a sample index column, the IT and XM channels' "ins"): while it is
+  // above 0, every note typed into a note column also writes it into that column on the same row (one undo step). 0: off.
+  void setSampleIndex(int index) { sampleIndex_ = std::clamp(index, 0, 255); }
+  int sampleIndex() const { return sampleIndex_; }
+  bool hasSampleIndexColumn() const { return sampleIndexColumn() >= 0; }
   bool hasClipboard() const { return !clipboard_.empty(); }
 
   // Rows the cursor moves down after a cell is filled (0 stays where it is).
@@ -136,6 +142,8 @@ private:
   int firstTick() const;   // the first and last row the cursor may be on
   int lastTick() const;
   int anchorTick_ = 0, anchorCell_ = 0;
+  int sampleIndex_ = 0;
+  int sampleIndexColumn() const;   // the lane's "ins" parameter column, or -1
   std::vector<std::vector<std::string>> clipboard_;   // rows of cell texts
 
   struct Place {

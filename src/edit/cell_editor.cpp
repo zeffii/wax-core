@@ -221,8 +221,20 @@ bool CellEditor::typeNote(int midi) {
   else if (column.rel) text = hexText(std::clamp(0x80 + midi - column.root, 1, 255), 2);
   else return false;
   if (!setCell(text, false)) return false;
+  if (const int ins = sampleIndexColumn(); sampleIndex_ > 0 && ins >= 0) {   // the running sample index, on the same row (same undo step)
+    const int noteCell = cell_;
+    cell_ = ins;
+    setCell(hexText(sampleIndex_, cellWidth(columns_[static_cast<std::size_t>(ins)].token)), true);
+    cell_ = noteCell;
+  }
   advance();
   return true;
+}
+
+int CellEditor::sampleIndexColumn() const {
+  for (std::size_t c = 0; c < columns_.size(); c++)
+    if (columns_[c].kind == ColumnKind::Param && columns_[c].param == "ins") return static_cast<int>(c);
+  return -1;
 }
 
 bool CellEditor::moveChar(int d) {

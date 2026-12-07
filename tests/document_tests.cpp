@@ -199,6 +199,19 @@ WAX_TEST("document", testBlockEdit) {
   check(ed.paste("C-4\t40\r\nD-4\t41\r\n"), "text from the Windows clipboard pastes");
   check(row(2).substr(0, 6) == "C-4 40" && row(3).substr(0, 6) == "D-4 41" && row(3).find('\r') == std::string::npos, "its carriage returns do not end up in the cells");
   doc.undo();
+  {   // the running sample index: a typed note also writes it into the lane's "ins" column (one undo step)
+    std::vector<wax::Column> withIns = columns;
+    withIns[2].param = "ins";
+    withIns[2].token = wax::Token::Hex2;
+    ed.setLane("L1", withIns);
+    ed.setSampleIndex(3);
+    ed.moveTo(5, 0);
+    check(ed.typeNote(64) && row(3).substr(0, 10) == "E-4 .. 03 ", "a typed note writes the running sample index beside it: " + row(3));
+    doc.undo();
+    check(row(3).substr(0, 3) == "...", "one undo takes back both");
+    ed.setSampleIndex(0);
+    ed.setLane("L1", columns);
+  }
   {   // Ctrl+D: the selection repeated just below it, again and again
     const std::string first = row(0).substr(0, 6), second = row(1).substr(0, 6);
     ed.moveTo(2, 0);
