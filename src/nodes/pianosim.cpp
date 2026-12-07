@@ -20,7 +20,7 @@ namespace {
 
 using namespace pianosim;
 
-enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvSpread, kOvOnset, kKnock, kThump, kSparkle, kSparkleLength, kBoard, kDense };
+enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvSpread, kOvOnset, kKnock, kThump, kSparkle, kSparkleLength, kBoard, kDense, kPlate };
 
 std::vector<ParamSpec> stringParams() {
   return {
@@ -85,6 +85,13 @@ public:
       const double speed = 1 - s.velSense + s.velSense * std::clamp(velocity_, 0.0, 1.0);
       noise_.strike(speed, note_ + s.tune, params[slots[kKnock]], params[slots[kThump]]);
       sparkle_.strike(fs_, voice_.fundamental(), speed, params[slots[kSparkle]], params[slots[kSparkleLength]]);
+      if (body_) {
+        // up the keyboard the strings sit on a short, stiff stretch of bridge: the board's modes ring less and less long, and the
+        // ring is more and more the frame's and the case's: a longer, brighter, plate-like diffuse one (from middle C up)
+        treble_ = std::clamp((note_ + s.tune - 60) / 48.0, 0.0, 1.0) * params[slots[kPlate]];
+        board_.set(fs_, 0x5eed1234u, 1 - 0.75 * treble_);
+        dense_.tune(0.32 + 0.9 * treble_, 2500 + 4500 * treble_);
+      }
       // the keys spread across the stereo field like a piano seen from the player's seat
       const double pan = std::clamp((note_ - 64) / 44.0, -1.0, 1.0) * params[slots[kWidth]];
       panL_ = std::cos((pan + 1) * kPi / 4); panR_ = std::sin((pan + 1) * kPi / 4);
@@ -97,7 +104,10 @@ public:
     float* right = outputs[1];
     for (int i = 0; i < n; i++) {
       double y = voice_.sounding() ? voice_.step(s.longAmount) + noise_.step() : 0;   // the strings, and the strike's own noises
-      if (body_) y = y * (1 - 0.7 * board) + board * ((1 - dense) * board_.step(y) + dense * dense_.step(y) * kDenseGain) * kBodyGain;
+      if (body_) {
+        const double plate = dense + (1 - dense) * 0.75 * treble_;   // (the treble leans on the plate-like ring)
+        y = y * (1 - 0.7 * board) + board * ((1 - plate) * (1 - 0.5 * treble_) * board_.step(y) + plate * dense_.step(y) * kDenseGain) * kBodyGain;
+      }
       if (voice_.sounding()) y = lfo_.step(y, s);
       y = sparkle_.step(y);   // the burst of brightness after the strike   // the overtones' LFO (nothing when it is off, or the voice is silent)
       // the string's bridge force has an offset that follows the note's level (it pushed the output well off centre): taken out here
@@ -123,6 +133,7 @@ private:
   double velocity_ = 1, panL_ = 0.7071, panR_ = 0.7071, lastPedal_ = -1, lastRelease_ = -1;
   double dcIn_ = 0, dcOut_ = 0;
   OvertoneLfo lfo_;
+  double treble_ = 0;   // how far up the keyboard (from middle C), times the plate setting
   StrikeNoise noise_;
   AttackSparkle sparkle_;
   DenseBoard dense_;   // the DC blocker's last input and output
@@ -171,7 +182,8 @@ void registerPianoSim(NodeRegistry& registry) {
     type.kinds = {{"pitch", PortKind::Control}, {"out", PortKind::Stereo}};
     type.params = stringParams();
     if (body) type.params.push_back({"board", 0, 1, 0.6});
-    if (body) type.params.push_back({"dense", 0, 1, 0.4});   // the board's dense part (many overlapping resonances) against its modal part   // its own soundboard: 0 the bare strings, 1 all body
+    if (body) type.params.push_back({"dense", 0, 1, 0.4});
+    if (body) type.params.push_back({"plate", 0, 1, 0.7});   // how far the treble moves from the board's modes to a plate-like ring   // the board's dense part (many overlapping resonances) against its modal part   // its own soundboard: 0 the bare strings, 1 all body
     type.create = [body](const NodeContext& context) { return std::make_unique<PianoSimNode>(context, body); };
     registry.add(std::move(type));
   }

@@ -213,12 +213,13 @@ private:
 // A small wooden body: resonances spread from 70 Hz to 4 kHz, the low ones ringing longest (the complete pianosim's own soundboard).
 class ModalBody {
 public:
-  void set(double fs, std::uint32_t seed) {
+  // `decay` scales how long the modes ring (1: as built; the treble's short, stiff stretch of bridge rings the body less long)
+  void set(double fs, std::uint32_t seed, double decay = 1) {
     for (int i = 0; i < kBodyModes; i++) {
       seed = seed * 1664525u + 1013904223u;
       const double jitter = (static_cast<double>(seed >> 8) / 16777216.0 - 0.5) * 0.3;
       const double u = (i + 0.5 + jitter) / kBodyModes, freq = 70 * std::pow(4000.0 / 70, u);
-      modes_[static_cast<std::size_t>(i)].set(fs, freq, 0.16 * std::pow(0.1, u));
+      modes_[static_cast<std::size_t>(i)].set(fs, freq, 0.16 * std::pow(0.1, u) * decay);
       gains_[static_cast<std::size_t>(i)] = (i % 2 ? -1.0 : 1.0) * std::pow(freq / 70, -0.25);
     }
   }
@@ -346,10 +347,16 @@ public:
       Line& l = lines_[static_cast<std::size_t>(i)];
       l.buffer.assign(size, 0.0);
       l.length = static_cast<int>(ms[i] * 0.001 * fs);
-      l.gain = std::pow(10.0, -3.0 * l.length / (0.32 * fs));   // the low end falls 60 dB in about a third of a second
     }
     mask_ = size - 1;
-    damp_ = std::exp(-kTwoPi * 2500 / fs);   // and the highs much sooner
+    fs_ = fs;
+    tune(0.32, 2500);
+  }
+  // How long it rings (seconds for the low end to fall 60 dB) and where the highs start dying sooner (Hz). The bass's board is
+  // short and dark; for the treble it is tuned towards a plate: longer and brighter.
+  void tune(double t60, double corner) {
+    for (auto& l : lines_) l.gain = std::pow(10.0, -3.0 * l.length / (t60 * fs_));
+    damp_ = std::exp(-kTwoPi * corner / fs_);
   }
   void clear() { for (auto& l : lines_) { std::fill(l.buffer.begin(), l.buffer.end(), 0.0); l.lp = 0; } }
   double step(double x) {
@@ -378,7 +385,7 @@ private:
   struct Line { std::vector<double> buffer; int length = 1; double gain = 0.9, lp = 0; };
   std::array<Line, kLines> lines_{};
   std::size_t mask_ = 0, at_ = 0;
-  double damp_ = 0.7;
+  double damp_ = 0.7, fs_ = 48000;
 };
 
 // The settings a voice reads every block.
