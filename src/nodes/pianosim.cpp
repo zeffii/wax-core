@@ -20,7 +20,7 @@ namespace {
 
 using namespace pianosim;
 
-enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvSpread, kOvOnset, kKnock, kThump, kSparkle, kSparkleLength, kBoard, kDense, kPlate };
+enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvSpread, kOvOnset, kKnock, kThump, kSparkle, kSparkleLength, kBloom, kBoard, kDense, kPlate };
 
 std::vector<ParamSpec> stringParams() {
   return {
@@ -47,7 +47,8 @@ std::vector<ParamSpec> stringParams() {
     {"knock", 0, 1, 0.3},         // the hammer hitting the strings: a short click ringing the plate, strongest in the treble
     {"thump", 0, 1, 0.5},
     {"sparkle", 0, 1, 0.4},       // a burst of brightness just after the strike, dying away (how much)
-    {"sparklen", 0.25, 4, 1},     // how long it lasts, times the length the pitch gives it (60 ms at middle C)         // the key hitting the keybed: a dull wooden knock, later after the strike the harder the blow   // ms it takes to come in after the strike (it shapes the body, not the transient)
+    {"sparklen", 0.25, 4, 1},
+    {"bloom", 0, 1, 0.8},         // how much the note swells over its first few ms instead of starting at full level     // how long it lasts, times the length the pitch gives it (60 ms at middle C)         // the key hitting the keybed: a dull wooden knock, later after the strike the harder the blow   // ms it takes to come in after the strike (it shapes the body, not the transient)
   };
 }
 
@@ -85,6 +86,14 @@ public:
       const double speed = 1 - s.velSense + s.velSense * std::clamp(velocity_, 0.0, 1.0);
       noise_.strike(speed, note_ + s.tune, params[slots[kKnock]], params[slots[kThump]]);
       sparkle_.strike(fs_, voice_.fundamental(), speed, params[slots[kSparkle]], params[slots[kSparkleLength]]);
+      // the bloom: a recorded piano note does not start at full level. Measured on a grand (C2, C4): it rises some 30 dB over its
+      // first 3 to 4 ms, then swells by another 6 or 7 dB over the next 10 to 20 ms as the strings hand their energy to the bridge
+      // and the board (the bass slower). Two exponential approaches, the fast one and the swell, both scaled by the note's pitch.
+      bloomDepth_ = params[slots[kBloom]];
+      bloomAge_ = -(1 - s.pos) * 0.5 / voice_.fundamental() * fs_;   // it starts when the first wave reaches the bridge (in the bass, ms after the strike)
+      const double scale = std::clamp(std::pow(261.6 / voice_.fundamental(), 0.6), 0.4, 3.0);
+      bloomFast_ = 0.0012 * std::pow(scale, 1.5) * fs_;   // (the bass rises much more slowly: 4 ms or so at C2)
+      bloomTau_ = 0.008 * scale * fs_;
       if (body_) {
         // up the keyboard the strings sit on a short, stiff stretch of bridge: the board's modes ring less and less long, and the
         // ring is more and more the frame's and the case's: a short, bright, plate-like diffuse one (from middle C up)
@@ -110,7 +119,13 @@ public:
         y = y * (1 - 0.7 * board) + board * ((1 - plate) * (1 - 0.3 * treble_) * board_.step(y) + plate * dense_.step(y) * kDenseGain) * kBodyGain;
       }
       if (voice_.sounding()) y = lfo_.step(y, s);
-      y = sparkle_.step(y);   // the burst of brightness after the strike   // the overtones' LFO (nothing when it is off, or the voice is silent)
+      y = sparkle_.step(y);   // the burst of brightness after the strike
+      if (bloomDepth_ > 0 && bloomAge_ < 12 * bloomTau_) {
+        const double age = std::max(0.0, bloomAge_);
+        const double fast = 1 - std::exp(-age / bloomFast_), swell = 1 - 0.55 * std::exp(-age / bloomTau_);
+        y *= 1 - bloomDepth_ * (1 - fast * swell);
+        bloomAge_++;
+      }   // the overtones' LFO (nothing when it is off, or the voice is silent)
       // the string's bridge force has an offset that follows the note's level (it pushed the output well off centre): taken out here
       const double centred = y - dcIn_ + dcPole * dcOut_;
       dcIn_ = y;
@@ -134,7 +149,7 @@ private:
   double velocity_ = 1, panL_ = 0.7071, panR_ = 0.7071, lastPedal_ = -1, lastRelease_ = -1;
   double dcIn_ = 0, dcOut_ = 0;
   OvertoneLfo lfo_;
-  double treble_ = 0, middle_ = 0;   // how far up the keyboard (from middle C), times the plate setting
+  double treble_ = 0, middle_ = 0, bloomDepth_ = 0, bloomAge_ = 1e12, bloomTau_ = 240, bloomFast_ = 60;   // how far up the keyboard (from middle C), times the plate setting
   StrikeNoise noise_;
   AttackSparkle sparkle_;
   DenseBoard dense_;   // the DC blocker's last input and output

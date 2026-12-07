@@ -38,6 +38,7 @@ const std::vector<ParamNote> kParamNotes = {
   {"pianosim", "thump", "The key hitting the keybed: a dull wooden knock. At about mezzo forte it lands with the strike; the harder the blow, the later it comes (up to 15 ms)."},
   {"pianosim", "sparkle", "A burst of brightness just after the strike: after the first 1.5 ms (the hammer's own transient, untouched) the highs are pushed up and slightly saturated, then fall back smoothly. Louder notes sparkle more."},
   {"pianosim", "sparklen", "How long the sparkle lasts, times the length the note's pitch gives it: about 60 ms at middle C, 180 ms at the bottom, 15 ms at the top."},
+  {"pianosim", "bloom", "How much each note swells over its first few milliseconds (5 ms at middle C, slower in the bass) instead of starting at full level, as a recorded piano does while the strings hand their energy to the board. 0 starts at full level: plucked."},
   {"pianosim", "dense", "The soundboard's dense part (thousands of overlapping resonances, the highs dying first) against its eighteen clear modes. It gives the onset the board and frame's thickness."},
   {"pianosim", "plate", "Up the keyboard (from middle C) the soundboard's modes ring less and less long and the ring moves towards a short, bright, plate-like diffuse one, as a piano's treble leans on the frame and case. 0 treats every note alike."},
   {"pianosim", "board", "The soundboard of each voice: 0 the bare strings on the bridge, 1 all body. For one soundboard shared by every note, use pianostring and a soundboard node after the voices."},

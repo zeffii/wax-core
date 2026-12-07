@@ -488,7 +488,7 @@ public:
       if (!restrike) str.clear();
       const double cents = spread[count_ - 1][i] * s.detune;
       const double t60 = i == 1 ? key_.t60 * 0.3 : key_.t60;   // one string gives its energy away sooner: the prompt sound
-      str.tune(fs_, key_.f0 * std::pow(2.0, cents / 1200), key_.inharmonicity, t60, 0.02 + 0.22 * (1 - s.bright), s.eco ? 4 : 10, s.pos);
+      str.tune(fs_, key_.f0 * std::pow(2.0, cents / 1200), key_.inharmonicity, t60, 0.002 + 0.06 * std::pow(1 - s.bright, 1.5), s.eco ? 4 : 10, s.pos);   // (a real piano's upper partials ring on: the loss FIR is gentle)
     }
     if (!restrike) longi_.clear();
     longi_.set(fs_, key_.longFreq);
