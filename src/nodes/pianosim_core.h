@@ -292,6 +292,46 @@ private:
   std::array<Resonator, 2> ping_{};
 };
 
+// The sparkle: a burst of brightness just after the strike. For the first 1.5 ms the sound is left as it is (the hammer's own
+// transient), then within 3 ms the highs above the note's upper partials are pushed up and slightly saturated (tanh: the louder the
+// note, the more it adds partials of its own), and the push dies away smoothly. How long it lasts follows the pitch, as the high
+// partials of a real string die sooner the higher it is: about 60 ms at middle C, 180 ms at the bottom, 15 ms at the top (times
+// `length`, 0.25 to 4).
+class AttackSparkle {
+public:
+  void strike(double fs, double f0, double speed, double amount, double length) {
+    fs_ = fs;
+    age_ = 0;
+    const double fc = std::clamp(5 * f0, 1500.0, 7000.0);
+    hpPole_ = std::exp(-kTwoPi * fc / fs);
+    hold_ = 0.0015 * fs;
+    rise_ = 0.003 * fs;
+    const double ms = std::clamp(60 * std::sqrt(261.6 / f0), 15.0, 180.0) * length;
+    fall_ = std::exp(-1 / (ms * 0.001 * fs));
+    peak_ = amount * (0.4 + 0.6 * speed) * 3;   // up to about +12 dB on the highs at a full blow
+    env_ = 0;
+  }
+  void clear() { lp1_ = lp2_ = 0; env_ = 0; age_ = 1e12; }
+
+  double step(double x) {
+    // the highs: x minus two one-pole lowpasses at the corner (a gentle highpass)
+    lp1_ = x + hpPole_ * (lp1_ - x);
+    lp2_ = lp1_ + hpPole_ * (lp2_ - lp1_);
+    const double high = x - lp2_;
+    if (peak_ <= 0 || age_ > 4 * fs_) return x;
+    age_++;
+    if (age_ < hold_) return x;
+    if (age_ < hold_ + rise_) env_ = peak_ * (age_ - hold_) / rise_;
+    else env_ *= fall_;
+    if (env_ < 1e-5) return x;
+    const double drive = 1.0 / 12;   // (the bridge force of a loud note runs to some tens: tanh bites on the loud ones)
+    return x + env_ * std::tanh(high * drive) / drive;
+  }
+
+private:
+  double fs_ = 48000, age_ = 1e12, hold_ = 72, rise_ = 144, fall_ = 0.999, peak_ = 0, env_ = 0, hpPole_ = 0.5, lp1_ = 0, lp2_ = 0;
+};
+
 // The dense part of the soundboard: Van Duyne and Smith build the soundboard's response as noise that decays faster in the highs.
 // Here it is a small feedback delay network (four lines, 3 to 9 ms, a Householder matrix) with a lowpass in each line, so the
 // highs die first: thousands of overlapping resonances, where the modal body has eighteen. Its echo density is what a piano's

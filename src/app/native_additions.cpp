@@ -36,6 +36,8 @@ const std::vector<ParamNote> kParamNotes = {
   {"pianosim", "ovonset", "Milliseconds the overtone LFO takes to come in after the strike."},
   {"pianosim", "knock", "The hammer hitting the strings: one short click (shorter the harder the blow) that rings the plate briefly; strongest in the treble. It goes into the soundboard with the strings."},
   {"pianosim", "thump", "The key hitting the keybed: a dull wooden knock. At about mezzo forte it lands with the strike; the harder the blow, the later it comes (up to 15 ms)."},
+  {"pianosim", "sparkle", "A burst of brightness just after the strike: after the first 1.5 ms (the hammer's own transient, untouched) the highs are pushed up and slightly saturated, then fall back smoothly. Louder notes sparkle more."},
+  {"pianosim", "sparklen", "How long the sparkle lasts, times the length the note's pitch gives it: about 60 ms at middle C, 180 ms at the bottom, 15 ms at the top."},
   {"pianosim", "dense", "The soundboard's dense part (thousands of overlapping resonances, the highs dying first) against its eighteen clear modes. It gives the onset the board and frame's thickness."},
   {"pianosim", "board", "The soundboard of each voice: 0 the bare strings on the bridge, 1 all body. For one soundboard shared by every note, use pianostring and a soundboard node after the voices."},
   {"soundboard", "mix", "The body against the bare bridge signal."},

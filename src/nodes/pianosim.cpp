@@ -20,7 +20,7 @@ namespace {
 
 using namespace pianosim;
 
-enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvSpread, kOvOnset, kKnock, kThump, kBoard, kDense };
+enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvSpread, kOvOnset, kKnock, kThump, kSparkle, kSparkleLength, kBoard, kDense };
 
 std::vector<ParamSpec> stringParams() {
   return {
@@ -45,7 +45,9 @@ std::vector<ParamSpec> stringParams() {
     {"ovspread", 0, 1, 0.6},      // how far apart the overtones' cycles start (0: all together)   // the overtone sounds on every n-th cycle of its LFO
     {"ovonset", 10, 1000, 120},
     {"knock", 0, 1, 0.3},         // the hammer hitting the strings: a short click ringing the plate, strongest in the treble
-    {"thump", 0, 1, 0.5},         // the key hitting the keybed: a dull wooden knock, later after the strike the harder the blow   // ms it takes to come in after the strike (it shapes the body, not the transient)
+    {"thump", 0, 1, 0.5},
+    {"sparkle", 0, 1, 0.4},       // a burst of brightness just after the strike, dying away (how much)
+    {"sparklen", 0.25, 4, 1},     // how long it lasts, times the length the pitch gives it (60 ms at middle C)         // the key hitting the keybed: a dull wooden knock, later after the strike the harder the blow   // ms it takes to come in after the strike (it shapes the body, not the transient)
   };
 }
 
@@ -71,7 +73,7 @@ public:
   void note(const NoteEvent& event) override {
     if (event.type == NoteType::On) { pending_ = true; note_ = event.note; velocity_ = event.vel; }
     else if (event.type == NoteType::Off || event.type == NoteType::AllOff) released_ = true;
-    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); dense_.clear(); noise_.clear(); dcIn_ = dcOut_ = 0; }
+    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); dense_.clear(); noise_.clear(); sparkle_.clear(); dcIn_ = dcOut_ = 0; }
   }
 
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
@@ -82,6 +84,7 @@ public:
       lfo_.strike(fs_, voice_.fundamental(), voice_.inharmonicity(), s.lfoSpread, s.lfoEvery);
       const double speed = 1 - s.velSense + s.velSense * std::clamp(velocity_, 0.0, 1.0);
       noise_.strike(speed, note_ + s.tune, params[slots[kKnock]], params[slots[kThump]]);
+      sparkle_.strike(fs_, voice_.fundamental(), speed, params[slots[kSparkle]], params[slots[kSparkleLength]]);
       // the keys spread across the stereo field like a piano seen from the player's seat
       const double pan = std::clamp((note_ - 64) / 44.0, -1.0, 1.0) * params[slots[kWidth]];
       panL_ = std::cos((pan + 1) * kPi / 4); panR_ = std::sin((pan + 1) * kPi / 4);
@@ -95,7 +98,8 @@ public:
     for (int i = 0; i < n; i++) {
       double y = voice_.sounding() ? voice_.step(s.longAmount) + noise_.step() : 0;   // the strings, and the strike's own noises
       if (body_) y = y * (1 - 0.7 * board) + board * ((1 - dense) * board_.step(y) + dense * dense_.step(y) * kDenseGain) * kBodyGain;
-      if (voice_.sounding()) y = lfo_.step(y, s);   // the overtones' LFO (nothing when it is off, or the voice is silent)
+      if (voice_.sounding()) y = lfo_.step(y, s);
+      y = sparkle_.step(y);   // the burst of brightness after the strike   // the overtones' LFO (nothing when it is off, or the voice is silent)
       // the string's bridge force has an offset that follows the note's level (it pushed the output well off centre): taken out here
       const double centred = y - dcIn_ + dcPole * dcOut_;
       dcIn_ = y;
@@ -120,6 +124,7 @@ private:
   double dcIn_ = 0, dcOut_ = 0;
   OvertoneLfo lfo_;
   StrikeNoise noise_;
+  AttackSparkle sparkle_;
   DenseBoard dense_;   // the DC blocker's last input and output
 };
 
