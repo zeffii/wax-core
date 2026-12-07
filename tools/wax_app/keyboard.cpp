@@ -272,7 +272,7 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         const char* text = ImGui::GetClipboardText();
         edited |= (text && *text) ? editor.paste(text) : editor.paste();
       }
-      if (ImGui::IsKeyPressed(ImGuiKey_A, false)) editor.selectAll();
+      if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_A, false)) editor.selectAll();   // (Ctrl+Shift+A transposes)
       if (session->screen == Screen::Pattern && ImGui::IsKeyPressed(ImGuiKey_D)) {   // Ctrl+D (Shift may still be held from selecting): the selection repeated below it, held or pressed again: on down
         const CellEditor::Selection block = editor.selection();
         if (!block.active) session->editStatus = "Ctrl+D repeats a selection: select rows first (Shift+arrows or a drag).";
@@ -337,8 +337,10 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         if (ImGui::IsKeyPressed(ImGuiKey_Insert)) edited |= editor.shiftSelection(CellEditor::Shift::PushDown);   // the rows from the selection down move down
       }
       if (!io.KeyAlt) {   // (Shift: an octave for notes, a digit for values)
-        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) edited |= editor.transpose(true, 1, io.KeyShift);       // Ctrl+Up/Down: the notes under the cursor or in the selection by one
-        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) edited |= editor.transpose(true, -1, io.KeyShift);
+        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) step(-2, 0);   // Ctrl+Up/Down: two rows at a time (Shift: the selection grows by two)
+        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) step(2, 0);
+        if (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Q)) edited |= editor.transpose(true, 1, true);    // Ctrl+Shift+Q/A: the notes an octave up or down
+        if (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_A)) edited |= editor.transpose(true, -1, true);
         if (ImGui::IsKeyPressed(ImGuiKey_Period)) edited |= editor.transpose(false, 1, io.KeyShift);
         if (ImGui::IsKeyPressed(ImGuiKey_Comma)) edited |= editor.transpose(false, -1, io.KeyShift);
       } else if (editor.selection().active) {   // Ctrl+Alt+Up/Down: the selected rows rotate
@@ -361,6 +363,10 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
       };
       if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) sideways(-1);
       if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) sideways(1);
+      if (io.KeyShift && session->screen == Screen::Pattern) {   // Shift+Q/A: the notes under the cursor or in the selection a semitone up or down
+        if (ImGui::IsKeyPressed(ImGuiKey_Q)) edited |= editor.transpose(true, 1, false);
+        if (ImGui::IsKeyPressed(ImGuiKey_A)) edited |= editor.transpose(true, -1, false);
+      }
       // Shift+< and Shift+>: the running sample index, down and up, in a lane with a sample index column (IT and XM channels): new
       // notes write it beside them; 0 turns it off
       if (io.KeyShift && session->screen == Screen::Pattern && editor.hasSampleIndexColumn() && (ImGui::IsKeyPressed(ImGuiKey_Comma) || ImGui::IsKeyPressed(ImGuiKey_Period))) {

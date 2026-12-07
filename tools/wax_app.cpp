@@ -163,7 +163,7 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
   for (int c = from; c <= to && c < static_cast<int>(columns.size()); c++) hasNotes |= columns[static_cast<std::size_t>(c)].kind == ColumnKind::Note;
   const char* up = hasNotes ? "Transpose up" : "Values up";
   const char* down = hasNotes ? "Transpose down" : "Values down";
-  const float width = app::menuWidth({{"Cut", "Ctrl+X"}, {"Paste", "Ctrl+V"}, {"Transpose down", "Ctrl+Up"}, {"Values down", "Ctrl+,"}, {"Down an octave", "Ctrl+Shift+Down"}, {"Interpolate...", "Ctrl+I"}, {"Chord palette...", "Alt+C"}, {"Chord progression...", "Ctrl+Alt+P"}, {"Machine help", "Ctrl+Alt+H"}});
+  const float width = app::menuWidth({{"Cut", "Ctrl+X"}, {"Paste", "Ctrl+V"}, {"Transpose down", "Shift+A"}, {"Values down", "Ctrl+,"}, {"Down an octave", "Ctrl+Shift+A"}, {"Interpolate...", "Ctrl+I"}, {"Chord palette...", "Alt+C"}, {"Chord progression...", "Ctrl+Alt+P"}, {"Machine help", "Ctrl+Alt+H"}});
   bool changed = false;
   const auto stub = [&](const char* what) { session->editStatus = std::string(what) + " is not in this app yet."; ImGui::CloseCurrentPopup(); };
   {   // the lane's machine, in the Instrument screen (as a mixer strip's goto does)
@@ -180,11 +180,11 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
   }
   if (app::menuRow("Clear", "Delete", width)) { changed |= editor.clearCell(false); ImGui::CloseCurrentPopup(); }
   ImGui::Separator();
-  if (app::menuRow(up, hasNotes ? "Ctrl+Up" : "Ctrl+.", width)) { changed |= editor.transpose(hasNotes, 1, false); ImGui::CloseCurrentPopup(); }
-  if (app::menuRow(down, hasNotes ? "Ctrl+Down" : "Ctrl+,", width)) { changed |= editor.transpose(hasNotes, -1, false); ImGui::CloseCurrentPopup(); }
+  if (app::menuRow(up, hasNotes ? "Shift+Q" : "Ctrl+.", width)) { changed |= editor.transpose(hasNotes, 1, false); ImGui::CloseCurrentPopup(); }
+  if (app::menuRow(down, hasNotes ? "Shift+A" : "Ctrl+,", width)) { changed |= editor.transpose(hasNotes, -1, false); ImGui::CloseCurrentPopup(); }
   if (hasNotes) {
-    if (app::menuRow("Up an octave", "Ctrl+Shift+Up", width)) { changed |= editor.transpose(true, 1, true); ImGui::CloseCurrentPopup(); }
-    if (app::menuRow("Down an octave", "Ctrl+Shift+Down", width)) { changed |= editor.transpose(true, -1, true); ImGui::CloseCurrentPopup(); }
+    if (app::menuRow("Up an octave", "Ctrl+Shift+Q", width)) { changed |= editor.transpose(true, 1, true); ImGui::CloseCurrentPopup(); }
+    if (app::menuRow("Down an octave", "Ctrl+Shift+A", width)) { changed |= editor.transpose(true, -1, true); ImGui::CloseCurrentPopup(); }
   }
   ImGui::Separator();
   if (app::menuRow("Interpolate...", "Ctrl+I", width)) stub("Interpolate");
@@ -380,7 +380,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
         if (listed) for (const Pattern& pat : listed->patterns) if (pat.id == toPlace) editor.moveTo(std::min(before + static_cast<int>(pat.rows.size()), song.length - 1), editor.cell());   // on to where it ends
       }
     }
-    if (session->screen == Screen::Song && ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyAlt && !ImGui::GetIO().KeyShift && !ImGui::GetIO().WantTextInput) {   // Ctrl+Up / Ctrl+Down step through the pattern list (on the Song screen; on the Pattern screen they transpose, as in the web)
+    if (session->screen == Screen::Song && ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyAlt && !ImGui::GetIO().KeyShift && !ImGui::GetIO().WantTextInput) {   // Ctrl+Up / Ctrl+Down step through the pattern list (on the Song screen; on the Pattern screen they move two rows)
       if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) app::stepPatternList(session->patternList, listed, -1);
       if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) app::stepPatternList(session->patternList, listed, 1);
     }
