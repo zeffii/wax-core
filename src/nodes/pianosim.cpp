@@ -23,7 +23,7 @@ enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetu
 
 std::vector<ParamSpec> stringParams() {
   return {
-    {"gain", 0, 2, 0.7},          // the overall level
+    {"gain", 0, 1, 0.75},         // the overall level (1 is what 0.333 was: the old top end was far too loud)
     {"vel", 0, 1, 1},             // how much a note's velocity sets the hammer's speed (0: every note at full speed)
     {"hard", 0, 1, 0.5},          // the felt: soft and mellow to hard and bright
     {"pos", 0.04, 0.4, 0.12},     // where the hammer strikes, as a fraction of the string from the agraffe
@@ -60,7 +60,7 @@ public:
   void note(const NoteEvent& event) override {
     if (event.type == NoteType::On) { pending_ = true; note_ = event.note; velocity_ = event.vel; }
     else if (event.type == NoteType::Off || event.type == NoteType::AllOff) released_ = true;
-    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); }
+    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); dcIn_ = dcOut_ = 0; }
   }
 
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
@@ -75,11 +75,17 @@ public:
     if (released_) { released_ = false; voice_.release(s); }
     if (s.pedal != lastPedal_ || s.release != lastRelease_) { voice_.applyDamper(s); lastPedal_ = s.pedal; lastRelease_ = s.release; }
     const double gain = params[slots[kGain]] * kOutScale, board = body_ ? params[slots[kBoard]] : 0;
+    const double dcPole = 1 - 2 * kPi * 8 / fs_;   // the DC blocker: a highpass at 8 Hz
     float* left = outputs[0];
     float* right = outputs[1];
     for (int i = 0; i < n; i++) {
       double y = voice_.sounding() ? voice_.step(s.longAmount) : 0;
       if (body_) y = y * (1 - 0.7 * board) + board * board_.step(y) * kBodyGain;
+      // the string's bridge force has an offset that follows the note's level (it pushed the output well off centre): taken out here
+      const double centred = y - dcIn_ + dcPole * dcOut_;
+      dcIn_ = y;
+      dcOut_ = centred;
+      y = centred;
       left[i] = static_cast<float>(y * gain * panL_);
       right[i] = static_cast<float>(y * gain * panR_);
     }
@@ -88,7 +94,7 @@ public:
   bool busy() const override { return voice_.sounding(); }
 
 private:
-  static constexpr double kOutScale = 0.008, kBodyGain = 6;
+  static constexpr double kOutScale = 0.008 / 3, kBodyGain = 6;   // (gain 1 = the old 0.333)
   double fs_;
   bool body_, pitchOn_;
   PianoVoice voice_;
@@ -96,6 +102,7 @@ private:
   bool pending_ = false, released_ = false;
   int note_ = 60;
   double velocity_ = 1, panL_ = 0.7071, panR_ = 0.7071, lastPedal_ = -1, lastRelease_ = -1;
+  double dcIn_ = 0, dcOut_ = 0;   // the DC blocker's last input and output
 };
 
 // One FIR body per channel, shared by all the notes that reach it.

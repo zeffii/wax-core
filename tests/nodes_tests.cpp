@@ -123,6 +123,34 @@ WAX_TEST("nodes", testPianoSim) {
   }
   check(outE > 0.5 * inE && outE < 2 * inE, "the shared soundboard colours the sound but keeps its level (within 3 dB on noise)");
 
+  {   // the piano is centred (no DC offset riding on loud notes) and its gain's top end is sane
+    const wax::NodeType* piano = wax::builtinNodes().find("pianosim");
+    wax::NodeContext context;
+    context.sampleRate = 48000;
+    context.connected = {false};
+    auto node = piano->create(context);
+    std::vector<float> params;
+    for (const wax::ParamSpec& p : piano->params) params.push_back(static_cast<float>(p.name == "gain" ? p.max : p.def));
+    std::vector<int> slots(params.size());
+    for (std::size_t i = 0; i < slots.size(); i++) slots[i] = static_cast<int>(i);
+    std::vector<float> pitch(128, 0.0f), left(128), right(128);
+    const float* inputs[] = {pitch.data()};
+    float* outputs[] = {left.data(), right.data()};
+    wax::NoteEvent on;
+    on.type = wax::NoteType::On;
+    on.note = 48;
+    on.vel = 1;
+    node->note(on);
+    double sum = 0, peak = 0;
+    int count = 0;
+    for (int block = 0; block < 375; block++) {   // a second
+      node->process(inputs, outputs, 128, params.data(), slots.data());
+      for (int i = 0; i < 128; i++) { if (block > 37) { sum += left[static_cast<std::size_t>(i)]; count++; } peak = std::max(peak, std::abs(static_cast<double>(left[static_cast<std::size_t>(i)]))); }
+    }
+    check(std::abs(sum / count) < 0.002 * std::max(peak, 1e-9) * 50, "the piano is centred: no DC under the note (mean " + std::to_string(sum / count) + ", peak " + std::to_string(peak) + ")");
+    check(peak > 0.02 && peak < 0.5, "one loud note at full gain stays well under full scale (peak " + std::to_string(peak) + ")");
+  }
+
   for (const char* kind : {"pianosim", "pianosimboard"}) {
     const wax::Json machine = wax::app::machineJson(kind, {});
     bool known = machine.contains("graph");
