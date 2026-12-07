@@ -19,7 +19,7 @@ namespace {
 
 using namespace pianosim;
 
-enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvOnset, kBoard };
+enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvSpread, kOvOnset, kBoard };
 
 std::vector<ParamSpec> stringParams() {
   return {
@@ -40,7 +40,8 @@ std::vector<ParamSpec> stringParams() {
     {"ovlfo", 0, 1, 0, true},     // the overtone LFO on (1) or off: each overtone's level swells at c x its own frequency
     {"ovamt", 0, 1, 0.5},         // how deep: 1 takes an overtone to silence between its pulses
     {"ovratio", 0, 1, 0.5},       // c, the LFO's rate as a share of each overtone's frequency: 0.0005 at 0 to 0.05 at 1 (log)
-    {"ovevery", 1, 5, 1, true},   // the overtone sounds on every n-th cycle of its LFO
+    {"ovevery", 1, 5, 1, true},
+    {"ovspread", 0, 1, 0.6},      // how far apart the overtones' cycles start (0: all together)   // the overtone sounds on every n-th cycle of its LFO
     {"ovonset", 10, 1000, 120},   // ms it takes to come in after the strike (it shapes the body, not the transient)
   };
 }
@@ -51,7 +52,7 @@ VoiceSettings settingsOf(const float* params, const int* slots) {
   s.velSense = g(kVel); s.hard = g(kHard); s.pos = g(kPos); s.decay = g(kDecay); s.bright = g(kBright); s.inharm = g(kInharm);
   s.detune = g(kDetune); s.longAmount = g(kLong); s.release = g(kRelease); s.pedal = g(kPedal); s.tune = g(kTune);
   s.eco = g(kQuality) >= 0.5;
-  s.lfoOn = g(kOvLfo) >= 0.5; s.lfoAmount = g(kOvAmount); s.lfoRatio = 0.0005 * std::pow(100.0, g(kOvRatio)); s.lfoEvery = static_cast<int>(std::lround(g(kOvEvery))); s.lfoOnset = g(kOvOnset);
+  s.lfoOn = g(kOvLfo) >= 0.5; s.lfoAmount = g(kOvAmount); s.lfoRatio = 0.0005 * std::pow(100.0, g(kOvRatio)); s.lfoEvery = static_cast<int>(std::lround(g(kOvEvery))); s.lfoSpread = g(kOvSpread); s.lfoOnset = g(kOvOnset);
   return s;
 }
 
@@ -74,7 +75,7 @@ public:
     if (pending_) {
       pending_ = false;
       voice_.strike(note_, velocity_, pitchOn_ ? inputs[0][0] : 0.0, s);
-      lfo_.strike(fs_, voice_.fundamental(), voice_.inharmonicity());
+      lfo_.strike(fs_, voice_.fundamental(), voice_.inharmonicity(), s.lfoSpread, s.lfoEvery);
       // the keys spread across the stereo field like a piano seen from the player's seat
       const double pan = std::clamp((note_ - 64) / 44.0, -1.0, 1.0) * params[slots[kWidth]];
       panL_ = std::cos((pan + 1) * kPi / 4); panR_ = std::sin((pan + 1) * kPi / 4);

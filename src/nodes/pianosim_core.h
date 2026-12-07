@@ -242,7 +242,7 @@ struct VoiceSettings {
   // the ms it takes to come in after the strike
   bool lfoOn = false;
   int lfoEvery = 1;   // the overtone sounds on every n-th cycle of its LFO (1 to 5)
-  double lfoAmount = 0.5, lfoRatio = 0.005, lfoOnset = 120;
+  double lfoSpread = 0.6, lfoAmount = 0.5, lfoRatio = 0.005, lfoOnset = 120;
   bool eco = false;
 };
 
@@ -250,13 +250,14 @@ struct VoiceSettings {
 // is picked out by a bandpass at its own frequency (f_n = n f0 sqrt(1 + B n^2), the string's stretched partials) and its level
 // swells up and down smoothly (a sine-squared bump) at a rate in proportion to that overtone's frequency (c x f_n): the higher the
 // overtone, the faster it pulses. With `every` above 1 it sounds only on every 2nd (3rd ...) cycle and is silent in between. It
-// fades in after the strike, so the hammer's transient is untouched.
+// fades in after the strike, so the hammer's transient is untouched. The overtones start at staggered points of their cycles, as
+// a real string's overtones trade energy with each other at their own times.
 class OvertoneLfo {
 public:
   static constexpr int kPartials = 16;
 
   // A note starts: the bands are tuned to its overtones (those below 9 kHz).
-  void strike(double fs, double f0, double B) {
+  void strike(double fs, double f0, double B, double spread, int every) {
     fs_ = fs;
     age_ = 0;
     count_ = 0;
@@ -269,7 +270,10 @@ public:
       b.freq = fn;
       b.filter.set(fs, fn, t60);
       b.filter.clear();
-      b.phase = 0;
+      // where each overtone's cycle starts: spread out (by the golden ratio, so no two land together), so they do not all swell at
+      // once; `spread` 0 starts them together, 1 anywhere in the whole every-n cycle
+      const double start = n * 0.6180339887498949;
+      b.phase = (start - std::floor(start)) * spread * std::clamp(every, 1, 5);
       b.gain = 1;
     }
   }

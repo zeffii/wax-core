@@ -32,6 +32,7 @@ const std::vector<ParamNote> kParamNotes = {
   {"pianosim", "ovamt", "How deep the overtone LFO goes: at 1 an overtone falls to silence between its pulses."},
   {"pianosim", "ovratio", "The LFO's rate as a share of each overtone's frequency, from 0.0005 (an overtone at 1 kHz pulses every 2 s) to 0.05 (50 times a second)."},
   {"pianosim", "ovevery", "The overtone sounds on every cycle of its LFO (1), or only every 2nd, 3rd, 4th or 5th, silent in between."},
+  {"pianosim", "ovspread", "How far apart the overtones' cycles start: 0 all swell together, 1 each starts at its own point, as a real string's overtones trade energy at their own times."},
   {"pianosim", "ovonset", "Milliseconds the overtone LFO takes to come in after the strike."},
   {"pianosim", "board", "The soundboard of each voice: 0 the bare strings on the bridge, 1 all body. For one soundboard shared by every note, use pianostring and a soundboard node after the voices."},
   {"soundboard", "mix", "The body against the bare bridge signal."},
