@@ -68,7 +68,7 @@ inline KeyModel keyModel(double midi, double hard, double inharm, double decay) 
   k.feltK = k1 / (k.feltP * std::pow(1e-3, k.feltP - 1));
   k.impedance = 14 * std::pow(0.11, t);
   k.t60 = std::clamp(decay * std::pow(2.0, -(m - 60) / 14), 0.4, decay * 4);
-  k.longWeight = std::clamp((64 - m) / 30, 0.0, 1.0);
+  k.longWeight = std::clamp((72 - m) / 36, 0.0, 1.0);   // strongest in the bass, gone by C5 (the precursor reaches the tenor too)
   k.longFreq = std::clamp(17 * k.f0, 500.0, 3500.0);
   k.damped = m < 89;
   return k;
@@ -232,6 +232,113 @@ public:
 private:
   std::array<Resonator, kBodyModes> modes_{};
   std::array<double, kBodyModes> gains_{};
+};
+
+// The noises of the strike that are not the string (Askenfelt, "Observations on the transient components of the piano tone"):
+//   knock  the hammer hitting the strings: a few milliseconds of bright noise, strongest in the treble, louder the faster the blow
+//   thump  the key hitting the keybed: a dull wooden knock (a few low resonances of the keybed and frame). At about mezzo forte
+//          it lands with the strike; the harder the blow, the later it comes after it (up to 15 ms), as measured.
+// Both go into the soundboard with the strings, as on the instrument.
+class StrikeNoise {
+public:
+  void set(double fs) {
+    fs_ = fs;
+    const double freqs[kThumpModes] = {95, 210, 520, 1250}, t60s[kThumpModes] = {0.09, 0.07, 0.045, 0.025};
+    for (int i = 0; i < kThumpModes; i++) thump_[static_cast<std::size_t>(i)].set(fs, freqs[i], t60s[i]);
+    bright_.set(fs, 2600, 0.004);
+  }
+  void clear() { for (auto& m : thump_) m.clear(); bright_.clear(); knockLeft_ = thumpWait_ = thumpLeft_ = 0; lp_ = 0; }
+
+  // A key is struck: `speed` 0..1 (the blow's strength), `midi` its key.
+  void strike(double speed, double midi, double knock, double thump) {
+    const double treble = std::clamp((midi - 21) / 87, 0.0, 1.0);
+    knockAmp_ = knock * std::pow(speed, 2.0) * (0.3 + 0.7 * treble) * kKnockScale;
+    knockLeft_ = static_cast<int>(0.008 * fs_);
+    knockAge_ = 0;
+    thumpAmp_ = thump * std::pow(speed, 1.8) * kThumpScale;
+    thumpWait_ = static_cast<int>(std::clamp((speed - 0.55) * 0.035, 0.0, 0.015) * fs_);
+    thumpLeft_ = static_cast<int>(0.002 * fs_);   // a 2 ms push into the keybed
+    thumpAge_ = 0;
+  }
+
+  double step() {
+    double x = 0;
+    if (knockLeft_ > 0) {
+      knockLeft_--;
+      seed_ = seed_ * 1664525u + 1013904223u;
+      const double n = static_cast<double>(seed_ >> 8) / 8388608.0 - 1;
+      lp_ += (n - lp_) * 0.25;
+      const double env = std::exp(-knockAge_++ / (0.0025 * fs_));
+      x += ((n - lp_) + 2 * bright_.step(n)) * env * knockAmp_;   // bright noise and a ring near the hammer's own resonance
+    } else x += 2 * bright_.step(0) * knockAmp_;
+    double push = 0;
+    if (thumpWait_ > 0) thumpWait_--;
+    else if (thumpLeft_ > 0) {
+      const double total = 0.002 * fs_;
+      push = std::sin(kPi * thumpAge_++ / total) * thumpAmp_;
+      thumpLeft_--;
+    }
+    for (int i = 0; i < kThumpModes; i++) x += thump_[static_cast<std::size_t>(i)].step(push) * (i == 0 ? 1.0 : 0.7 / i);
+    return x;
+  }
+
+private:
+  static constexpr int kThumpModes = 4;
+  static constexpr double kKnockScale = 300, kThumpScale = 480;   // against the strings' bridge force at a full blow
+  double fs_ = 48000, knockAmp_ = 0, thumpAmp_ = 0, knockAge_ = 0, thumpAge_ = 0, lp_ = 0;
+  int knockLeft_ = 0, thumpWait_ = 0, thumpLeft_ = 0;
+  std::uint32_t seed_ = 0x2545f491u;
+  std::array<Resonator, kThumpModes> thump_{};
+  Resonator bright_;
+};
+
+// The dense part of the soundboard: Van Duyne and Smith build the soundboard's response as noise that decays faster in the highs.
+// Here it is a small feedback delay network (four lines, 3 to 9 ms, a Householder matrix) with a lowpass in each line, so the
+// highs die first: thousands of overlapping resonances, where the modal body has eighteen. Its echo density is what a piano's
+// board and frame give the onset.
+class DenseBoard {
+public:
+  void set(double fs) {
+    const double ms[kLines] = {3.13, 4.71, 6.37, 8.93};
+    std::size_t size = 1;
+    while (size < static_cast<std::size_t>(0.01 * fs) + 4) size <<= 1;
+    for (int i = 0; i < kLines; i++) {
+      Line& l = lines_[static_cast<std::size_t>(i)];
+      l.buffer.assign(size, 0.0);
+      l.length = static_cast<int>(ms[i] * 0.001 * fs);
+      l.gain = std::pow(10.0, -3.0 * l.length / (0.32 * fs));   // the low end falls 60 dB in about a third of a second
+    }
+    mask_ = size - 1;
+    damp_ = std::exp(-kTwoPi * 2500 / fs);   // and the highs much sooner
+  }
+  void clear() { for (auto& l : lines_) { std::fill(l.buffer.begin(), l.buffer.end(), 0.0); l.lp = 0; } }
+  double step(double x) {
+    std::array<double, kLines> out{};
+    double sum = 0;
+    for (int i = 0; i < kLines; i++) {
+      Line& l = lines_[static_cast<std::size_t>(i)];
+      const double y = l.buffer[(at_ - static_cast<std::size_t>(l.length)) & mask_];
+      l.lp = y + damp_ * (l.lp - y);
+      out[static_cast<std::size_t>(i)] = l.lp * l.gain;
+      sum += out[static_cast<std::size_t>(i)];
+    }
+    double y = 0;
+    for (int i = 0; i < kLines; i++) {
+      Line& l = lines_[static_cast<std::size_t>(i)];
+      const double v = out[static_cast<std::size_t>(i)];
+      l.buffer[at_ & mask_] = v - 0.5 * sum + (i % 2 ? -x : x);   // Householder: v - 2/N sum
+      y += i < 2 ? v : -v;
+    }
+    at_++;
+    return y;
+  }
+
+private:
+  static constexpr int kLines = 4;
+  struct Line { std::vector<double> buffer; int length = 1; double gain = 0.9, lp = 0; };
+  std::array<Line, kLines> lines_{};
+  std::size_t mask_ = 0, at_ = 0;
+  double damp_ = 0.7;
 };
 
 // The settings a voice reads every block.

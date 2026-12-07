@@ -8,6 +8,7 @@
 // Each note's velocity is its hammer's speed (`vel` sets how much it counts); `gain` is the overall level.
 // Monophonic like the other synths: the voices node gives each key its own copy. Not in the web app yet.
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <memory>
 
@@ -19,7 +20,7 @@ namespace {
 
 using namespace pianosim;
 
-enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvSpread, kOvOnset, kBoard };
+enum StringParam { kGain = 0, kVel, kHard, kPos, kDecay, kBright, kInharm, kDetune, kLong, kRelease, kPedal, kTune, kWidth, kQuality, kOvLfo, kOvAmount, kOvRatio, kOvEvery, kOvSpread, kOvOnset, kKnock, kThump, kBoard, kDense };
 
 std::vector<ParamSpec> stringParams() {
   return {
@@ -42,7 +43,9 @@ std::vector<ParamSpec> stringParams() {
     {"ovratio", 0, 1, 0.5},       // c, the LFO's rate as a share of each overtone's frequency: 0.0005 at 0 to 0.05 at 1 (log)
     {"ovevery", 1, 5, 1, true},
     {"ovspread", 0, 1, 0.6},      // how far apart the overtones' cycles start (0: all together)   // the overtone sounds on every n-th cycle of its LFO
-    {"ovonset", 10, 1000, 120},   // ms it takes to come in after the strike (it shapes the body, not the transient)
+    {"ovonset", 10, 1000, 120},
+    {"knock", 0, 1, 0.5},         // the hammer hitting the strings: bright noise of a few ms, strongest in the treble
+    {"thump", 0, 1, 0.5},         // the key hitting the keybed: a dull wooden knock, later after the strike the harder the blow   // ms it takes to come in after the strike (it shapes the body, not the transient)
   };
 }
 
@@ -61,13 +64,14 @@ class PianoSimNode final : public Node {
 public:
   PianoSimNode(const NodeContext& context, bool body)
       : fs_(context.sampleRate), body_(body), pitchOn_(!context.connected.empty() && context.connected[0]), voice_(context.sampleRate) {
-    if (body_) board_.set(fs_, 0x5eed1234u);
+    if (body_) { board_.set(fs_, 0x5eed1234u); dense_.set(fs_); }
+    noise_.set(fs_);
   }
 
   void note(const NoteEvent& event) override {
     if (event.type == NoteType::On) { pending_ = true; note_ = event.note; velocity_ = event.vel; }
     else if (event.type == NoteType::Off || event.type == NoteType::AllOff) released_ = true;
-    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); dcIn_ = dcOut_ = 0; }
+    else if (event.type == NoteType::Cut) { voice_.cut(); board_.clear(); dense_.clear(); noise_.clear(); dcIn_ = dcOut_ = 0; }
   }
 
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
@@ -76,19 +80,21 @@ public:
       pending_ = false;
       voice_.strike(note_, velocity_, pitchOn_ ? inputs[0][0] : 0.0, s);
       lfo_.strike(fs_, voice_.fundamental(), voice_.inharmonicity(), s.lfoSpread, s.lfoEvery);
+      const double speed = 1 - s.velSense + s.velSense * std::clamp(velocity_, 0.0, 1.0);
+      noise_.strike(speed, note_ + s.tune, params[slots[kKnock]], params[slots[kThump]]);
       // the keys spread across the stereo field like a piano seen from the player's seat
       const double pan = std::clamp((note_ - 64) / 44.0, -1.0, 1.0) * params[slots[kWidth]];
       panL_ = std::cos((pan + 1) * kPi / 4); panR_ = std::sin((pan + 1) * kPi / 4);
     }
     if (released_) { released_ = false; voice_.release(s); }
     if (s.pedal != lastPedal_ || s.release != lastRelease_) { voice_.applyDamper(s); lastPedal_ = s.pedal; lastRelease_ = s.release; }
-    const double gain = params[slots[kGain]] * kOutScale, board = body_ ? params[slots[kBoard]] : 0;
+    const double gain = params[slots[kGain]] * kOutScale, board = body_ ? params[slots[kBoard]] : 0, dense = body_ ? params[slots[kDense]] : 0;
     const double dcPole = 1 - 2 * kPi * 8 / fs_;   // the DC blocker: a highpass at 8 Hz
     float* left = outputs[0];
     float* right = outputs[1];
     for (int i = 0; i < n; i++) {
-      double y = voice_.sounding() ? voice_.step(s.longAmount) : 0;
-      if (body_) y = y * (1 - 0.7 * board) + board * board_.step(y) * kBodyGain;
+      double y = voice_.sounding() ? voice_.step(s.longAmount) + noise_.step() : 0;   // the strings, and the strike's own noises
+      if (body_) y = y * (1 - 0.7 * board) + board * ((1 - dense) * board_.step(y) + dense * dense_.step(y) * kDenseGain) * kBodyGain;
       if (voice_.sounding()) y = lfo_.step(y, s);   // the overtones' LFO (nothing when it is off, or the voice is silent)
       // the string's bridge force has an offset that follows the note's level (it pushed the output well off centre): taken out here
       const double centred = y - dcIn_ + dcPole * dcOut_;
@@ -103,7 +109,7 @@ public:
   bool busy() const override { return voice_.sounding(); }
 
 private:
-  static constexpr double kOutScale = 0.008 / 3, kBodyGain = 6;   // (gain 1 = the old 0.333)
+  static constexpr double kOutScale = 0.008 / 3, kBodyGain = 6, kDenseGain = 0.1;   // (gain 1 = the old 0.333)
   double fs_;
   bool body_, pitchOn_;
   PianoVoice voice_;
@@ -112,7 +118,9 @@ private:
   int note_ = 60;
   double velocity_ = 1, panL_ = 0.7071, panR_ = 0.7071, lastPedal_ = -1, lastRelease_ = -1;
   double dcIn_ = 0, dcOut_ = 0;
-  OvertoneLfo lfo_;   // the DC blocker's last input and output
+  OvertoneLfo lfo_;
+  StrikeNoise noise_;
+  DenseBoard dense_;   // the DC blocker's last input and output
 };
 
 // One FIR body per channel, shared by all the notes that reach it.
@@ -157,7 +165,8 @@ void registerPianoSim(NodeRegistry& registry) {
     type.outputs = {"out"};
     type.kinds = {{"pitch", PortKind::Control}, {"out", PortKind::Stereo}};
     type.params = stringParams();
-    if (body) type.params.push_back({"board", 0, 1, 0.6});   // its own soundboard: 0 the bare strings, 1 all body
+    if (body) type.params.push_back({"board", 0, 1, 0.6});
+    if (body) type.params.push_back({"dense", 0, 1, 0.6});   // the board's dense part (many overlapping resonances) against its modal part   // its own soundboard: 0 the bare strings, 1 all body
     type.create = [body](const NodeContext& context) { return std::make_unique<PianoSimNode>(context, body); };
     registry.add(std::move(type));
   }
