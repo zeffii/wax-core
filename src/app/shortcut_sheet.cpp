@@ -200,4 +200,30 @@ const std::vector<Shortcut>& songShortcuts() {
   return list;
 }
 
+const std::vector<Shortcut>& sampleShortcuts() {
+  static const std::vector<Shortcut> list = {
+      {"Tab, Shift+Tab", "the list, the settings, the waveform (the lit bar has the keys)"},
+      {"List: Up, Down", "another sample; PgUp/PgDn, Home/End jump; Enter: its settings"},
+      {"List: Delete", "remove the sample (when no instrument plays it)"},
+      {"Settings: Up, Down", "another field"},
+      {"Settings: Left, Right", "change it (Shift, Ctrl: bigger steps); on a loop: on/off"},
+      {"Settings: Enter", "type a value (Esc lets it be); Space flips a loop"},
+      {"Wave: Left, Right", "the playhead a frame (Ctrl: a pixel); Home, End"},
+      {"Wave: Shift+arrows", "grow the selection with the playhead; Ctrl+A all"},
+      {"Wave: L, Shift+L", "loop, sustain loop on the selection"},
+      {"Wave: Delete, Esc", "cut the selection; Esc drops it"},
+      {"Shift+C X S R N", "crop, cut, silence, reverse, normalise"},
+      {"Shift+I O D B", "fade in, fade out, remove DC, bake crossfade"},
+      {"Ctrl+C X V", "copy, cut, paste at the playhead (Shift: over it)"},
+      {"Shift+Z A W", "zoom to the selection, out, whole"},
+      {"Shift+E", "auto-slice"},
+      {"Shift+M, Shift+U", "a slice marker at the selection, remove the nearest"},
+      {"Shift+< >, - +", "pick a slice marker, move it"},
+      {"Space", "play from the playhead (Alt: from the slice left of the mouse)"},
+      {"Piano keys", "play the sample; [ ] change the octave"},
+      {"Ctrl+Z, Ctrl+Y", "undo and redo"},
+  };
+  return list;
+}
+
 }  // namespace wax::app

@@ -49,10 +49,18 @@ struct SampleView {
   int pickFrom = -1, pickTo = -1;
   int rangeDrag = 0, rangeIndex = -1, rangeGrab = 0, rangeAnchor = 0, rangeA = 0, rangeB = 0;
   bool rangeMoved = false;
-  bool rangeKeys = false;
-  bool waveKeys = false;               // the waveform was clicked last: Left/Right, Home and End move the playhead (as with the mouse over it)              // the strip or the table was clicked last: Delete and Esc act on the picked range
+  bool rangeKeys = false;              // the strip or the table was clicked last: Delete and Esc act on the picked range
 
   int heldKey = -1;                    // the piano key playing the sample (ImGuiKey), -1 for none
+
+  // the keyboard, as on Impulse Tracker's sample screen: which place has the keys (Tab goes round), the settings field picked there,
+  // and a value being typed into it
+  enum class Focus { List, Params, Wave } focus = Focus::List;
+  int field = 0;
+  int typing = -1;                     // the field being typed into, -1 none
+  char typed[64] = {};
+  bool typeFocus = false;              // (the text box takes the keys on its first frame)
+  bool scrollList = false;             // the list scrolls to the chosen sample (it was moved to with the keys)
 };
 
 // Draws the screen filling the space it is called in. True when the project changed (the caller then runs syncSamples).

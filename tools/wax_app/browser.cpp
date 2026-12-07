@@ -72,10 +72,11 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
     if (masterListed) entry(kMaster);
   } else {   // the project's samples, then the folders of the computer to load more from
     const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(app::kDimText);
-    ImGui::TextColored(dim, "samples in this song");
+    const bool songList = session->screen != Screen::Sample;   // the Sample screen lists them itself
+    if (songList) ImGui::TextColored(dim, "samples in this song");
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);
-    bool any = false;
-    if (doc.project().samples.is_object())
+    bool any = !songList;
+    if (songList && doc.project().samples.is_object())
       for (const auto& [id, sample] : doc.project().samples.items()) {
         if (isPoolSample(id)) continue;
         any = true;
@@ -84,7 +85,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
       }
     if (!any) ImGui::TextColored(dim, "none yet: pick a file below");
     ImGui::PopFont();
-    ImGui::Separator();
+    if (songList) ImGui::Separator();
     const app::SampleBrowserResult picked = app::drawSampleBrowser(session->sampleBrowser, player.preview(), std::filesystem::path(options.path).parent_path(), app::settings().sampleAskMB, session->screen == Screen::Sample ? session->sampleView.selected : std::string());
     if (picked.load) {
       try {

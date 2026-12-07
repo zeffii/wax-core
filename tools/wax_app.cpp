@@ -5,7 +5,9 @@
 // Without a sound card (or with --null) it still runs; --screenshot draws some frames, saves the last, and quits,
 // which is how the window is looked at on a machine without a screen (SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software).
 #include "wax_app/app_state.h"
+#include "app/shortcut_sheet.h"
 #include "build_info.h"   // (generated in the build folder: WAX_BUILD_DATE, WAX_BUILD_HASH)
+#include "imgui_internal.h"   // (ConfigNavEnableTabbing)
 
 namespace wax::tool {
 
@@ -389,7 +391,16 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     case Screen::Song: drawSongScreen(frame); break;
     case Screen::Pattern: drawPatternScreen(frame); break;
     case Screen::Instrument: drawInstrumentScreen(frame); break;
-    case Screen::Sample: app::drawSampleScreen(session->sampleView, doc, player.preview(), scale); break;
+    case Screen::Sample:
+      if (session->showKeys) {   // the keys at the right, as on the other screens
+        const float sheetW = 300 * scale;
+        ImGui::BeginChild("samplescreen", ImVec2(ImGui::GetContentRegionAvail().x - sheetW - 8 * scale, 0), false);
+        app::drawSampleScreen(session->sampleView, doc, player.preview(), scale);
+        ImGui::EndChild();
+        ImGui::SameLine(0, 8 * scale);
+        app::drawShortcutSheet("samplekeys", app::sampleShortcuts(), 0, 0);
+      } else app::drawSampleScreen(session->sampleView, doc, player.preview(), scale);
+      break;
     case Screen::Info: drawInfoScreen(frame); break;
     case Screen::Config: drawConfigScreen(frame); break;
   }
@@ -611,7 +622,7 @@ ImGuiKey keyNamed(const std::string& name) {
       {"enter", ImGuiKey_Enter}, {"up", ImGuiKey_UpArrow}, {"down", ImGuiKey_DownArrow}, {"left", ImGuiKey_LeftArrow},
       {"right", ImGuiKey_RightArrow}, {"delete", ImGuiKey_Delete}, {"backspace", ImGuiKey_Backspace}, {"insert", ImGuiKey_Insert},
       {"equal", ImGuiKey_Equal}, {"pagedown", ImGuiKey_PageDown}, {"pageup", ImGuiKey_PageUp}, {"space", ImGuiKey_Space},
-      {"tab", ImGuiKey_Tab}, {"escape", ImGuiKey_Escape}, {"f1", ImGuiKey_F1}, {"f2", ImGuiKey_F2}, {"f3", ImGuiKey_F3}, {"f4", ImGuiKey_F4},
+      {"tab", ImGuiKey_Tab}, {"home", ImGuiKey_Home}, {"end", ImGuiKey_End}, {"escape", ImGuiKey_Escape}, {"f1", ImGuiKey_F1}, {"f2", ImGuiKey_F2}, {"f3", ImGuiKey_F3}, {"f4", ImGuiKey_F4},
       {"f5", ImGuiKey_F5}, {"f6", ImGuiKey_F6}, {"f7", ImGuiKey_F7}, {"f8", ImGuiKey_F8}, {"f9", ImGuiKey_F9}, {"insert", ImGuiKey_Insert}};
   const auto found = named.find(name);
   if (found != named.end()) return found->second;
@@ -840,6 +851,7 @@ int main(int argc, char** argv) {
       app::showEnvelopes(session->envelopes, options.envelope.substr(0, dot), options.envelope.substr(dot + 1));
     }
     if (!options.press.empty() && frame >= 4) feedKeys(options.press, frame - 4);   // (the first frames let the window settle)
+    ImGui::GetCurrentContext()->ConfigNavEnableTabbing = !(session && session->screen == Screen::Sample);   // Tab on the Sample screen goes round its own places
     ImGui::NewFrame();
     app::drawStatsOverlay();
     drawFrame(session.get(), options, status, meterL, meterR, held, octave, selectedLane, follow, playFromRequest);

@@ -22,4 +22,7 @@ const std::vector<Shortcut>& songShortcuts();
 // The Instrument screen's keys (the graph; only those the native app has).
 const std::vector<Shortcut>& instrumentShortcuts();
 
+// The Sample screen's keys (list, settings, waveform: Tab goes round them).
+const std::vector<Shortcut>& sampleShortcuts();
+
 }  // namespace wax::app

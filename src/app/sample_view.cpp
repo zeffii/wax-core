@@ -198,16 +198,6 @@ void audition(SampleView& v, Preview& preview, int note, int from) {
   preview.start(std::move(clip));
 }
 
-// A frame count as a spin box: the arrows step by 1, Shift 100, Ctrl 1000. Returns the new value, or `value` when it did not move.
-int spinFrames(const char* id, int value, float width) {
-  char text[24];
-  std::snprintf(text, sizeof text, "%d", value);
-  const int dir = spinBox(id, text, width);
-  if (!dir) return value;
-  const ImGuiIO& io = ImGui::GetIO();
-  return value + dir * (io.KeyCtrl ? 1000 : io.KeyShift ? 100 : 1);
-}
-
 }  // namespace
 
 bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float scale) {
@@ -233,117 +223,224 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
   const ImGuiIO& io = ImGui::GetIO();
   const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(kDimText);
 
-  // ---- the list ----
-  ImGui::BeginChild("samplelist", ImVec2(170 * scale, 0), false);
-  for (const std::string& id : ids) {
-    ImGui::PushID(id.c_str());
-    if (textButton(id.c_str(), id == v.selected)) select(v, id);
+  // Three places take the keyboard, as on Impulse Tracker's sample screen: the list, the settings and the waveform. Tab and Shift+Tab
+  // go round them (a click on one also picks it); the one with the keys has an accent bar at its top.
+  const bool keysFree = !io.WantTextInput && !v.sliceOpen && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+  if (keysFree && !io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
+    v.focus = static_cast<SampleView::Focus>((static_cast<int>(v.focus) + (io.KeyShift ? 2 : 1)) % 3);
+    v.typing = -1;
+  }
+  const auto focusBar = [&](SampleView::Focus zone, float width) {   // the accent bar of the place with the keys
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + width, at.y + 2 * scale), v.focus == zone ? kAccent : dimAlpha(40));
+    ImGui::Dummy(ImVec2(width, 4 * scale));
+  };
+
+  const auto removeSample = [&]() {   // only when no instrument plays it; the neighbour is chosen next
+    const std::vector<std::string> users = instrumentsPlaying(document.project(), v.selected);
+    if (!users.empty()) { v.status = "\"" + v.selected + "\" is used by " + users.front() + (users.size() > 1 ? " and others." : "."); return false; }
+    const auto at = std::find(ids.begin(), ids.end(), v.selected) - ids.begin();
+    document.apply(std::make_unique<RemoveSample>(v.selected));
+    const std::vector<std::string> rest = sampleIds(document.project());
+    v.selected.clear();
+    if (!rest.empty()) select(v, rest[std::min<std::size_t>(static_cast<std::size_t>(at), rest.size() - 1)]);
+    return true;
+  };
+
+  // ---- the list: the song's samples, numbered as the sample column counts them ----
+  const float listW = 190 * scale;
+  ImGui::BeginChild("samplelist", ImVec2(listW, 0), false);
+  focusBar(SampleView::Focus::List, listW - 8 * scale);
+  for (std::size_t i = 0; i < ids.size(); i++) {
+    ImGui::PushID(ids[i].c_str());
+    char line[96];
+    std::snprintf(line, sizeof line, "%02X %s", static_cast<int>(i + 1), ids[i].c_str());
+    if (textButton(line, ids[i] == v.selected)) { select(v, ids[i]); v.focus = SampleView::Focus::List; }
+    if (ids[i] == v.selected && v.scrollList) { ImGui::SetScrollHereY(0.5f); v.scrollList = false; }
     ImGui::PopID();
   }
+  ImGui::Spacing();
+  if (textButton("remove")) { if (removeSample()) return true; }
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the chosen sample from the song, when no instrument plays it (Delete in the list)");
   ImGui::EndChild();
   ImGui::SameLine();
   ImGui::BeginGroup();
+  if (keysFree && v.focus == SampleView::Focus::List && !io.KeyCtrl && !io.KeyAlt && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Delete, false) && removeSample()) { ImGui::EndGroup(); return true; }
+  if (keysFree && v.focus == SampleView::Focus::List && !io.KeyCtrl && !io.KeyAlt) {   // Up/Down, Page Up/Down, Home/End: another sample; Enter: its settings
+    const int at = static_cast<int>(std::find(ids.begin(), ids.end(), v.selected) - ids.begin()), last = static_cast<int>(ids.size()) - 1;
+    int next = at;
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) next--;
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) next++;
+    if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) next -= 8;
+    if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) next += 8;
+    if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) next = 0;
+    if (ImGui::IsKeyPressed(ImGuiKey_End, false)) next = last;
+    next = std::clamp(next, 0, last);
+    if (next != at) { select(v, ids[static_cast<std::size_t>(next)]); v.scrollList = true; }
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) v.focus = SampleView::Focus::Params;
+  }
 
-  // ---- the settings, side by side ----
+  // ---- the settings: one list of fields, walked with Up/Down and changed with Left/Right (Shift and Ctrl: bigger steps), Space flips
+  // the loops on and off, Enter types a value (Esc lets it be). The mouse: a click picks a field, a double-click types, the levels drag. ----
   const bool stereo = s.stereo();
-  {   // the name (Enter renames it; the instruments that play it follow), then what it is, and the remove button
-    char name[64];
-    std::snprintf(name, sizeof name, "%s", v.selected.c_str());
-    ImGui::SetNextItemWidth(150 * scale);
-    if (ImGui::InputText("##samplename", name, sizeof name, ImGuiInputTextFlags_EnterReturnsTrue) && name[0] && v.selected != name) {
-      const std::string wanted = sampleIdFromName(name);
-      const std::string next = document.project().samples.contains(wanted) && wanted != v.selected ? uniqueSampleId(document.project().samples, wanted) : wanted;
-      document.apply(std::make_unique<RenameSample>(v.selected, next));
-      v.selected = v.cacheId = next;
-      changed = true;
-    }
-    ImGui::SameLine();
-    ImGui::TextColored(dim, "%d frames   %.2f s   %s", frames, s.rate > 0 ? frames / s.rate : 0.0, stereo ? "stereo" : "mono");
-    ImGui::SameLine(0, 18 * scale);
-    if (textButton(v.spectrogram ? "Waveform" : "Spectrogram")) v.spectrogram = !v.spectrogram;
-    ImGui::SameLine(0, 18 * scale);
-    if (textButton("Auto-slice")) v.sliceOpen = true;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mark a slice at each hit (Shift+E)");
-    ImGui::SameLine(0, 18 * scale);
-    if (textButton("Remove")) {
-      const std::vector<std::string> users = instrumentsPlaying(document.project(), v.selected);
-      if (!users.empty()) v.status = "\"" + v.selected + "\" is used by " + users.front() + (users.size() > 1 ? " and others." : ".");
-      else {
-        const std::string gone = v.selected;
-        const auto at = std::find(ids.begin(), ids.end(), gone) - ids.begin();
-        document.apply(std::make_unique<RemoveSample>(gone));
-        changed = true;
-        const std::vector<std::string> rest = sampleIds(document.project());
-        v.selected.clear();
-        if (!rest.empty()) select(v, rest[std::min<std::size_t>(static_cast<std::size_t>(at), rest.size() - 1)]);
-        ImGui::EndGroup();
-        return changed;   // the screen is drawn again next frame for the neighbour
-      }
-    }
-  }
-  const auto loopColumn = [&](bool sustain, const char* title, ImU32 colour) {
-    ImGui::BeginGroup();
-    ImGui::PushStyleColor(ImGuiCol_Text, colour);
-    ImGui::TextUnformatted(title);
-    ImGui::PopStyleColor();
-    const char* on = sustain ? "susOn" : "loopOn";
-    const bool has = s.number(sustain ? "susEnd" : "loopEnd") > 0;
-    int start = static_cast<int>(s.number(sustain ? "susStart" : "loopStart")), end = static_cast<int>(s.number(sustain ? "susEnd" : "loopEnd")), xfade = static_cast<int>(s.number(sustain ? "susXfade" : "loopXfade"));
-    ImGui::PushID(on);
-    const bool pressed = textButton(loopActive(s, sustain) ? "on" : "off", loopActive(s, sustain));
-    ImGui::PopID();
-    if (pressed) {
-      const bool turnOn = !loopActive(s, sustain);
-      changed |= commit(v, document, sustain ? "Sustain loop" : "Loop", false, [&](EditableSample& e) {
-        if (!has) setLoopPoints(e, 0, e.frames(), sustain);   // no points yet: loop the whole sample
-        e.props[on] = turnOn;
-      });
-    }
-    ImGui::TextColored(dim, "start"); ImGui::SameLine(46 * scale);
-    const int newStart = spinFrames(sustain ? "##susStart" : "##loopStart", start, 90 * scale);
-    if (newStart != start) changed |= commit(v, document, "Move loop start", false, [&](EditableSample& e) { const int e2 = has ? end : e.frames(); setLoopPoints(e, std::clamp(newStart, 0, e2 - 2), e2, sustain); });
-    ImGui::TextColored(dim, "end"); ImGui::SameLine(46 * scale);
-    const int newEnd = spinFrames(sustain ? "##susEnd" : "##loopEnd", end, 90 * scale);
-    if (newEnd != end) changed |= commit(v, document, "Move loop end", false, [&](EditableSample& e) { if (newEnd < 1) setLoopPoints(e, 0, 0, sustain); else setLoopPoints(e, has ? start : 0, std::clamp(newEnd, (has ? start : 0) + 2, e.frames()), sustain); });
-    ImGui::TextColored(dim, "xfade"); ImGui::SameLine(46 * scale);
-    const int newFade = spinFrames(sustain ? "##susXfade" : "##loopXfade", xfade, 90 * scale);
-    if (newFade != xfade) changed |= commit(v, document, "Loop crossfade", false, [&](EditableSample& e) {
-      const char* key = sustain ? "susXfade" : "loopXfade";
-      if (newFade <= 0) e.props.erase(key); else e.props[key] = std::min(newFade, e.frames());
-    });
-    ImGui::EndGroup();
+  enum Field { kName, kRate, kVolume, kGlobal, kPan, kLoopOn, kLoopStart, kLoopEnd, kLoopFade, kSusOn, kSusStart, kSusEnd, kSusFade, kFields };
+  const auto loopKey = [](bool sustain, const char* plain, const char* sus) { return sustain ? sus : plain; };
+  const auto frameValue = [&](int field) -> int {
+    const bool sus = field >= kSusOn;
+    if (field == kRate) return static_cast<int>(s.rate);
+    if (field == kLoopStart || field == kSusStart) return static_cast<int>(s.number(loopKey(sus, "loopStart", "susStart")));
+    if (field == kLoopEnd || field == kSusEnd) return static_cast<int>(s.number(loopKey(sus, "loopEnd", "susEnd")));
+    return static_cast<int>(s.number(loopKey(sus, "loopXfade", "susXfade")));
   };
-  loopColumn(false, "Loop", kLoopColour);
-  ImGui::SameLine(0, 16 * scale);
-  loopColumn(true, "Sustain loop", kSusColour);
-  ImGui::SameLine(0, 16 * scale);
-  ImGui::BeginGroup();
-  ImGui::TextUnformatted("Selection");
-  ImGui::TextColored(dim, "from"); ImGui::SameLine(46 * scale);
-  const int newFrom = spinFrames("##selFrom", v.selFrom, 90 * scale);
-  if (newFrom != v.selFrom) { v.selFrom = std::clamp(newFrom, 0, frames - 1); v.selTo = v.selTo > v.selFrom ? v.selTo : frames; }
-  ImGui::TextColored(dim, "to"); ImGui::SameLine(46 * scale);
-  const int newTo = spinFrames("##selTo", v.selTo, 90 * scale);
-  if (newTo != v.selTo) { if (newTo < 1) v.selFrom = v.selTo = 0; else { v.selTo = std::clamp(newTo, 1, frames); v.selFrom = std::min(v.selFrom, v.selTo - 1); } }
-  ImGui::TextColored(dim, "rate"); ImGui::SameLine(46 * scale);
-  const int rate = static_cast<int>(s.rate), newRate = spinFrames("##rate", rate, 90 * scale);
-  if (newRate != rate) changed |= commit(v, document, "Sample rate", false, [&](EditableSample& e) { e.rate = std::clamp(newRate, 1000, 384000); });
-  ImGui::EndGroup();
-  ImGui::SameLine(0, 16 * scale);
-  ImGui::BeginGroup();
-  const struct { const char* key; const char* label; double min, max, def; } levels[] = {{"volume", "Volume", 0, 1, 1}, {"globalVolume", "Global volume", 0, 1, 1}, {"pan", "Pan", -1, 1, 0}};
-  for (const auto& level : levels) {
-    double value = s.number(level.key, level.def);
-    SliderSpec spec;
-    spec.min = level.min; spec.max = level.max; spec.def = level.def; spec.width = 150;
-    const SliderResult result = slider((std::string("##") + level.key).c_str(), level.label, value, spec);
-    if (result.changed) changed |= commit(v, document, std::string("Sample ") + level.key, true, [&](EditableSample& e) { setSampleLevel(e, level.key, std::round(value * 100) / 100); });
-  }
-  ImGui::EndGroup();
+  const auto setFrames = [&](int field, int value) {   // the loop's points and fades, and the rate, as the spin boxes did
+    const bool sus = field >= kSusOn;
+    const bool has = s.number(loopKey(sus, "loopEnd", "susEnd")) > 0;
+    const int start = static_cast<int>(s.number(loopKey(sus, "loopStart", "susStart"))), end = static_cast<int>(s.number(loopKey(sus, "loopEnd", "susEnd")));
+    if (field == kRate) return commit(v, document, "Sample rate", true, [&](EditableSample& e) { e.rate = std::clamp(value, 1000, 384000); });
+    if (field == kLoopStart || field == kSusStart)
+      return commit(v, document, "Move loop start", true, [&](EditableSample& e) { const int e2 = has ? end : e.frames(); setLoopPoints(e, std::clamp(value, 0, e2 - 2), e2, sus); });
+    if (field == kLoopEnd || field == kSusEnd)
+      return commit(v, document, "Move loop end", true, [&](EditableSample& e) { if (value < 1) setLoopPoints(e, 0, 0, sus); else setLoopPoints(e, has ? start : 0, std::clamp(value, (has ? start : 0) + 2, e.frames()), sus); });
+    return commit(v, document, "Loop crossfade", true, [&](EditableSample& e) {
+      const char* key = loopKey(sus, "loopXfade", "susXfade");
+      if (value <= 0) e.props.erase(key); else e.props[key] = std::min(value, e.frames());
+    });
+  };
+  const auto toggleLoop = [&](bool sus) {
+    const bool has = s.number(loopKey(sus, "loopEnd", "susEnd")) > 0, turnOn = !loopActive(s, sus);
+    return commit(v, document, sus ? "Sustain loop" : "Loop", false, [&](EditableSample& e) {
+      if (!has) setLoopPoints(e, 0, e.frames(), sus);   // no points yet: loop the whole sample
+      e.props[loopKey(sus, "loopOn", "susOn")] = turnOn;
+    });
+  };
+  const auto levelOf = [&](int field) { return field == kVolume ? s.number("volume", 1) : field == kGlobal ? s.number("globalVolume", 1) : s.number("pan", 0); };
+  const auto setLevel = [&](int field, double value) {
+    const char* key = field == kVolume ? "volume" : field == kGlobal ? "globalVolume" : "pan";
+    const double lo = field == kPan ? -1 : 0;
+    value = std::round(std::clamp(value, lo, 1.0) * 100) / 100;
+    return commit(v, document, std::string("Sample ") + key, true, [&](EditableSample& e) { setSampleLevel(e, key, value); });
+  };
+  const auto rename = [&](const std::string& wanted0) {
+    const std::string wanted = sampleIdFromName(wanted0);
+    if (wanted.empty() || wanted == v.selected) return false;
+    const std::string next = document.project().samples.contains(wanted) ? uniqueSampleId(document.project().samples, wanted) : wanted;
+    document.apply(std::make_unique<RenameSample>(v.selected, next));
+    v.selected = v.cacheId = next;
+    return true;
+  };
+  const auto startTyping = [&](int field) {
+    v.typing = field;
+    v.focus = SampleView::Focus::Params;
+    if (field == kName) std::snprintf(v.typed, sizeof v.typed, "%s", v.selected.c_str());
+    else if (field == kVolume || field == kGlobal || field == kPan) std::snprintf(v.typed, sizeof v.typed, "%.2f", levelOf(field));
+    else std::snprintf(v.typed, sizeof v.typed, "%d", frameValue(field));
+    v.typeFocus = true;
+  };
+  const auto finishTyping = [&]() {
+    const int field = v.typing;
+    v.typing = -1;
+    if (field == kName) return rename(v.typed);
+    char* end = nullptr;
+    const double value = std::strtod(v.typed, &end);
+    if (end == v.typed) { v.status = "Not a number."; return false; }
+    if (field == kVolume || field == kGlobal || field == kPan) return setLevel(field, value);
+    return setFrames(field, static_cast<int>(std::lround(value)));
+  };
+  const auto nudge = [&](int field, int dir) {   // Left/Right on a field
+    if (field == kLoopOn || field == kSusOn) return toggleLoop(field == kSusOn);
+    if (field == kName) return false;
+    if (field == kVolume || field == kGlobal || field == kPan) return setLevel(field, levelOf(field) + dir * (io.KeyShift ? 0.1 : 0.01));
+    return setFrames(field, frameValue(field) + dir * (io.KeyCtrl ? 1000 : io.KeyShift ? 100 : 1));
+  };
 
-  // ---- the edit tools ----
+  const float fieldW = 200 * scale, labelW = 82 * scale, rowH = ImGui::GetTextLineHeightWithSpacing();
+  const auto fieldRow = [&](int field, const char* label, const std::string& shown, ImU32 colour) {
+    ImGui::PushID(field);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const bool current = v.focus == SampleView::Focus::Params && v.field == field;
+    if (current) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(at.x - 3 * scale, at.y), ImVec2(at.x + fieldW, at.y + rowH - 1), dimAlpha(45), 2);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(current ? kText : kDimText), "%s", label);
+    ImGui::SameLine(labelW);
+    if (v.typing == field) {
+      ImGui::SetNextItemWidth(fieldW - labelW - 4 * scale);
+      if (v.typeFocus) { ImGui::SetKeyboardFocusHere(); v.typeFocus = false; }
+      if (ImGui::InputText("##typed", v.typed, sizeof v.typed, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) changed |= finishTyping();
+      else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || (!ImGui::IsItemActive() && !v.typeFocus && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsItemHovered())) v.typing = -1;
+    } else if (field == kVolume || field == kGlobal || field == kPan) {   // a level: a thin bar to drag along, and the number
+      const float barW = fieldW - labelW - 48 * scale, y = at.y + rowH / 2;
+      const ImVec2 bar(at.x + labelW, at.y);
+      ImGui::InvisibleButton("##bar", ImVec2(barW, rowH - 2));
+      const double lo = field == kPan ? -1 : 0, value = levelOf(field);
+      if (ImGui::IsItemActive()) {
+        const double next = lo + std::clamp((io.MousePos.x - bar.x) / barW, 0.0f, 1.0f) * (1 - lo);
+        if (std::abs(next - value) >= 0.005) changed |= setLevel(field, next);
+      }
+      if (ImGui::IsItemClicked()) { v.focus = SampleView::Focus::Params; v.field = field; }
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      const float x0 = bar.x, x1 = bar.x + barW, xv = x0 + static_cast<float>((value - lo) / (1 - lo)) * barW, xz = x0 + static_cast<float>((0 - lo) / (1 - lo)) * barW;
+      dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), dimAlpha(90), 1);
+      dl->AddRectFilled(ImVec2(std::min(xz, xv), y - 2 * scale), ImVec2(std::max(xz, xv), y + 2 * scale), accentAlpha(90));
+      dl->AddLine(ImVec2(xv, at.y + 3 * scale), ImVec2(xv, at.y + rowH - 4 * scale), kAccent, 2);
+      ImGui::SameLine(labelW + barW + 6 * scale);
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(colour), "%s", shown.c_str());
+    } else {
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(colour), "%s", shown.c_str());
+    }
+    if (v.typing != field) {   // the row as a whole: a click picks it, a double-click types into it (a loop's on/off flips)
+      ImGui::SetCursorScreenPos(at);
+      ImGui::InvisibleButton("##row", ImVec2(field == kVolume || field == kGlobal || field == kPan ? labelW : fieldW, rowH - 1));
+      if (ImGui::IsItemClicked()) { v.focus = SampleView::Focus::Params; v.field = field; if (field == kLoopOn || field == kSusOn) changed |= toggleLoop(field == kSusOn); }
+      if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && field != kLoopOn && field != kSusOn) startTyping(field);
+    }
+    ImGui::PopID();
+  };
+  const auto framesText = [&](int field) {
+    const bool sus = field >= kSusOn;
+    const bool has = s.number(loopKey(sus, "loopEnd", "susEnd")) > 0;
+    if (!has && field != kRate) return std::string("-");
+    return std::to_string(frameValue(field));
+  };
+  const auto levelText = [&](int field) { char t[16]; std::snprintf(t, sizeof t, "%.2f", levelOf(field)); return std::string(t); };
+
+  focusBar(SampleView::Focus::Params, 3 * fieldW + 24 * scale);
+  ImGui::BeginGroup();
+  fieldRow(kName, "name", v.selected, kText);
+  {
+    char info[64];
+    std::snprintf(info, sizeof info, "%d frames  %.2f s  %s", frames, s.rate > 0 ? frames / s.rate : 0.0, stereo ? "stereo" : "mono");
+    ImGui::TextColored(dim, "%s", info);
+  }
+  fieldRow(kRate, "rate", std::to_string(static_cast<int>(s.rate)), kText);
+  fieldRow(kVolume, "volume", levelText(kVolume), kText);
+  fieldRow(kGlobal, "global", levelText(kGlobal), kText);
+  fieldRow(kPan, "pan", levelText(kPan), kText);
+  ImGui::EndGroup();
+  ImGui::SameLine(0, 12 * scale);
+  for (const bool sus : {false, true}) {
+    ImGui::BeginGroup();
+    const int base = sus ? kSusOn : kLoopOn;
+    const ImU32 colour = sus ? kSusColour : kLoopColour;
+    fieldRow(base, sus ? "sustain" : "loop", loopActive(s, sus) ? "on" : "off", loopActive(s, sus) ? colour : kDimText);
+    fieldRow(base + 1, "start", framesText(base + 1), colour);
+    fieldRow(base + 2, "end", framesText(base + 2), colour);
+    fieldRow(base + 3, "xfade", framesText(base + 3), colour);
+    ImGui::EndGroup();
+    ImGui::SameLine(0, 12 * scale);
+  }
+  ImGui::NewLine();
+  if (keysFree && v.focus == SampleView::Focus::Params && v.typing < 0 && !io.KeyAlt) {
+    if (!io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_UpArrow)) v.field = (v.field + kFields - 1) % kFields;
+    if (!io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_DownArrow)) v.field = (v.field + 1) % kFields;
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) changed |= nudge(v.field, -1);
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) changed |= nudge(v.field, 1);
+    if (!io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Space, false) && (v.field == kLoopOn || v.field == kSusOn)) changed |= toggleLoop(v.field == kSusOn);
+    if ((ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) && v.field != kLoopOn && v.field != kSusOn) startTyping(v.field);
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) v.focus = SampleView::Focus::List;
+  }
+
+  // ---- the edit tools, and what the display shows (each has its key, in its tooltip) ----
   const struct { const char* label; const char* tool; const char* tip; } tools[] = {
-      {"Crop", "crop", "Keep the selection (or the loop region) (Shift+C)"}, {"Cut", "cut", "Remove the selection (Shift+X)"},
+      {"Crop", "crop", "Keep the selection (or the loop region) (Shift+C)"}, {"Cut", "cut", "Remove the selection (Shift+X, Ctrl+X keeps it)"},
       {"Silence", "silence", "Shift+S"}, {"Reverse", "reverse", "Shift+R"}, {"Normalise", "normalise", "Shift+N"},
       {"Fade in", "fadeIn", "Shift+I"}, {"Fade out", "fadeOut", "Shift+O"}, {"Remove DC", "removeDc", "Shift+D"}, {"Bake crossfade", "bakeCrossfade", "Write the loop crossfades into the audio (Shift+B)"}};
   for (std::size_t i = 0; i < sizeof tools / sizeof tools[0]; i++) {
@@ -351,12 +448,13 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
     if (textButton(tools[i].label)) changed |= runTool(v, document, tools[i].tool, tools[i].label);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tools[i].tip);
   }
-  ImGui::SameLine(0, 18 * scale);
-  if (textButton("Copy")) copySelection(v, document, false);
+  ImGui::SameLine(0, 22 * scale);
+  if (textButton("Auto-slice")) v.sliceOpen = true;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mark a slice at each hit (Shift+E)");
   ImGui::SameLine(0, 10 * scale);
-  if (textButton("Paste")) pasteClipAtHead(v, document, PasteMode::Insert);
-  ImGui::SameLine(0, 10 * scale);
-  if (textButton("Whole")) setView(v, 0, frames, frames);
+  if (textButton(v.spectrogram ? "Waveform" : "Spectrogram")) v.spectrogram = !v.spectrogram;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("F: the other display");
+  focusBar(SampleView::Focus::Wave, ImGui::GetContentRegionAvail().x);
 
   // ---- the waveform ----
   const float statusH = ImGui::GetTextLineHeightWithSpacing();
@@ -491,7 +589,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
   }
   if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && frames > 0) {
     v.rangeKeys = false;
-    v.waveKeys = true;
+    v.focus = SampleView::Focus::Wave;
     const int f = xToFrame(mouse.x);
     v.dragMoved = false;
     v.dragAnchor = f;
@@ -587,7 +685,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
     const auto frameAt = [&](float x) { return std::clamp(xToFrame(x), 0, frames); };
     if (overStrip && v.rangeDrag == 0) { int i = -1; const int k = hitRange(at, i); ImGui::SetMouseCursor(k == 2 || k == 3 ? ImGuiMouseCursor_ResizeEW : k == 4 ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_Arrow); }
     if (ImGui::IsItemActivated() && frames > 2) {
-      v.rangeKeys = true; v.waveKeys = false;
+      v.rangeKeys = true;
       int i = -1;
       const int k = hitRange(at, i);
       v.rangeMoved = false; v.rangeIndex = i; v.rangeAnchor = frameAt(at.x);
@@ -691,15 +789,33 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
 
   // ---- the keys (the text boxes have the keyboard when one is active) ----
   if (!io.WantTextInput && !v.sliceOpen && frames > 0) {   // the waveform's own keys, as the web: with the mouse over it, or after a click on it
-    const bool overWave = hovered || v.waveKeys;
-    if (overWave && !io.KeyCtrl && !io.KeyAlt) {   // Left/Right: the playhead a frame (Shift: a pixel of the view); Home/End: the ends
+    const bool overWave = hovered || v.focus == SampleView::Focus::Wave;
+    if (overWave && !io.KeyAlt && keysFree) {   // Left/Right: the playhead a frame (Ctrl: a pixel of the view); Shift: the selection grows with it; Home/End: the ends
       const int pixel = std::max(1, static_cast<int>(std::lround((span.to - span.from) / std::max(1.0f, size.x))));
-      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) v.head = std::max(0, v.head - (io.KeyShift ? pixel : 1));
-      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) v.head = std::min(frames - 1, v.head + (io.KeyShift ? pixel : 1));
+      const int was = v.head;
+      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) v.head = std::max(0, v.head - (io.KeyCtrl ? pixel : 1));
+      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) v.head = std::min(frames - 1, v.head + (io.KeyCtrl ? pixel : 1));
       if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) v.head = 0;
-      if (ImGui::IsKeyPressed(ImGuiKey_End, false)) v.head = frames - 1;
+      if (ImGui::IsKeyPressed(ImGuiKey_End, false)) v.head = frames;
+      v.head = std::min(v.head, frames);
+      if (v.head != was && io.KeyShift) {   // the end that was at the playhead follows it (a fresh selection starts there)
+        int a = v.selFrom, b = v.selTo;
+        if (b <= a) a = b = was;
+        if (was == a) a = v.head; else b = v.head;
+        v.selFrom = std::min(a, b); v.selTo = std::max(a, b);
+      }
+      if (v.head != was && (v.head < span.from || v.head > span.to) && v.viewTo > 0) setView(v, v.head - (span.to - span.from) / 2, v.head + (span.to - span.from) / 2, frames);
+      if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_A, false)) { v.selFrom = 0; v.selTo = frames; }
+      if (!io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_L, false)) {   // L: the loop on the selection (Shift+L: the sustain loop)
+        if (v.selTo - v.selFrom < 2) v.status = "Select the part to loop first (Shift+Left/Right).";
+        else changed |= commit(v, document, io.KeyShift ? "Sustain loop" : "Loop", false, [&](EditableSample& e) {
+          setLoopPoints(e, v.selFrom, v.selTo, io.KeyShift);
+          e.props[io.KeyShift ? "susOn" : "loopOn"] = true;
+        });
+      }
+      if (!io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { if (v.selTo > v.selFrom) v.selFrom = v.selTo = 0; else v.focus = SampleView::Focus::List; }
     }
-    if (hovered && !io.KeyCtrl && !io.KeyAlt && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {   // Delete over the waveform: the selected part goes (as Shift+X)
+    if (overWave && !io.KeyCtrl && !io.KeyAlt && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {   // Delete on the waveform: the selected part goes (as Shift+X)
       if (v.selTo > v.selFrom) changed |= runTool(v, document, "cut", "Cut");
       else v.status = "Nothing is selected: drag on the waveform to choose what to delete.";
     }
@@ -755,7 +871,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, float
         next[i] = to;
         changed |= commitSlices(next, to);
       }
-      if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) { audition(v, preview, kRootNote, v.head); v.heldKey = ImGuiKey_Space; }   // plays at its root note, from the playhead
+      if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !(v.focus == SampleView::Focus::Params && (v.field == 5 || v.field == 9))) { audition(v, preview, kRootNote, v.head); v.heldKey = ImGuiKey_Space; }   // plays at its root note, from the playhead
       for (int i = 0; i < static_cast<int>(sizeof kKeys / sizeof kKeys[0]); i++) {
         if (!ImGui::IsKeyPressed(kKeys[i], false)) continue;
         const int note = std::clamp(12 * (v.octave + 1) + i, 0, 127);
