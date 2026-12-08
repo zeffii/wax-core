@@ -1,6 +1,7 @@
 #include "app/pogue_picture.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <deque>
@@ -51,8 +52,15 @@ double passGain(double f, double cut, double q, bool high, double sampleRate) {
 
 // ---- the reports from the audio thread ----
 // The node publishes: [report number, voices, level, ratio, fired, left delays (ms)..., right delays...]. A report is kept once.
-struct Report { std::vector<float> left, right; float level = 0, ratio = 1; int fired = 0; };
-struct History { std::deque<Report> reports; float lastNumber = -1; bool live = false; };
+// Reports are placed by their number, not by their order here: a report the window missed (a slow frame) leaves a gap of the right width
+// instead of the picture standing still and then jumping.
+struct Report { std::vector<float> left, right; float level = 0, ratio = 1; int fired = 0; float number = 0; };
+struct History {
+  std::deque<Report> reports;
+  float lastNumber = -1;
+  bool live = false;
+  std::vector<float> in, out;   // (the probe's copies, kept so a frame doesn't allocate)
+};
 
 History& updatedHistory(const GraphNode& node, const PictureTiming& timing) {
   static std::map<std::string, History> histories;
@@ -60,17 +68,19 @@ History& updatedHistory(const GraphNode& node, const PictureTiming& timing) {
   const std::shared_ptr<SpectrumProbe> probe = timing.probeOf ? timing.probeOf(timing.instrument, node.id) : nullptr;
   if (!probe) return history;
   probe->watch();
-  std::vector<float> in, out;
-  if (!probe->read(in, out) || in.size() < 5 || in[0] == history.lastNumber) return history;
+  std::vector<float>& in = history.in;
+  if (!probe->read(in, history.out) || in.size() < 5 || in[0] == history.lastNumber) return history;
   const std::size_t count = static_cast<std::size_t>(in[1]);
   if (in.size() < 5 + 2 * count) return history;
+  if (in[0] < history.lastNumber) history.reports.clear();   // (the node was made again: its numbers start over)
   history.lastNumber = in[0];
   Report report;
+  report.number = in[0];
   report.level = in[2]; report.ratio = in[3]; report.fired = static_cast<int>(in[4]);
   report.left.assign(in.begin() + 5, in.begin() + 5 + static_cast<std::ptrdiff_t>(count));
   report.right.assign(in.begin() + 5 + static_cast<std::ptrdiff_t>(count), in.begin() + 5 + 2 * static_cast<std::ptrdiff_t>(count));
   history.reports.push_back(std::move(report));
-  while (history.reports.size() > static_cast<std::size_t>(kKept)) history.reports.pop_front();
+  while (!history.reports.empty() && history.lastNumber - history.reports.front().number > kKept) history.reports.pop_front();
   history.live = true;
   return history;
 }
@@ -100,28 +110,32 @@ void drawVoices(const Canvas& c, const GraphNode& node, const NodeType& type, co
   c.dl->PushClipRect(c.at(kPadLeft, kTop - 2), c.at(kPadLeft + pw, kTop + kTrace + 2), true);   // (older reports run off the left edge)
   const auto& reports = history.reports;
   const int stored = static_cast<int>(reports.size());
-  const auto hx = [&](int k) { return kPadLeft + pw - static_cast<float>(stored - 1 - k) / kept * pw; };
+  const float newest = stored ? reports.back().number : 0;
+  const auto hx = [&](int k) { return kPadLeft + pw - (newest - reports[static_cast<std::size_t>(k)].number) / kept * pw; };
+  int first = 0;   // the oldest report still in view (and one before it, so the lines run off the left edge)
+  while (first + 1 < stored && newest - reports[static_cast<std::size_t>(first + 1)].number > kept) first++;
+  static std::vector<ImVec2> line;   // (one buffer for every line drawn: no allocation per frame)
   const bool patternOn = std::lround(valueOf(node, type, "pattern")) > 0;
   const ImVec2 rectMin = c.at(kPadLeft, kTop), rectSize(pw * c.scale, kTrace * c.scale);
   if (onset > 0) {   // the fast/slow level ratio on a log scale of its own, the sensitivity line
     const auto ry = [&](double ratio) { return kTop + kTrace - static_cast<float>(std::clamp(std::log(std::max(1.0, ratio)) / std::log(kRatioMax), 0.0, 1.0)) * kTrace; };
-    std::vector<ImVec2> line;
-    for (int k = 0; k < stored; k++) line.push_back(c.at(hx(k), ry(reports[static_cast<std::size_t>(k)].ratio)));
+    line.clear();
+    for (int k = first; k < stored; k++) line.push_back(c.at(hx(k), ry(reports[static_cast<std::size_t>(k)].ratio)));
     if (line.size() > 1) c.dl->AddPolyline(line.data(), static_cast<int>(line.size()), withAlphaF(kAmber, 0.45f), 0, std::max(1.0f, 1.2f * c.scale));
     const float threshold = ry(ratioThreshold(onset));
     c.dashed(kPadLeft, std::round(threshold) + 0.5f, kVoicesW - kPadRight, std::round(threshold) + 0.5f, withAlphaF(kGreen, 0.9f), 1.2f, 5, 4);
     c.label("onset " + number(onset, 2), kPadLeft + 4, threshold - 11, kGreen, 0.95f);
     addLineHandles(handles, node, "@pogonset", c, threshold, kPadLeft, kVoicesW - kPadRight, rectMin, rectSize);
   }
-  for (int k = 0; k < stored; k++) {   // a line through the picture for each trigger that fired
+  for (int k = first; k < stored; k++) {   // a line through the picture for each trigger that fired
     const int fired = reports[static_cast<std::size_t>(k)].fired;
     for (const auto& [bit, colour, show] : {std::tuple<int, ImU32, bool>{1, kGreen, onset > 0}, {2, kCyan, onset > 0}, {4, kOrangeInk, patternOn}})
       if ((fired & bit) && show) c.line(std::round(hx(k)) + 0.5f, kTop, std::round(hx(k)) + 0.5f, kTop + kTrace, withAlphaF(colour, 0.55f));
   }
   const auto trace = [&](bool right, float width, bool dashes, float alpha) {   // the right side (wide mode) first, thin and dashed, so the left lines lie over it
     for (int v = 0; v < count; v++) {
-      std::vector<ImVec2> line;
-      for (int k = 0; k < stored; k++) {
+      line.clear();
+      for (int k = first; k < stored; k++) {
         const std::vector<float>& side = right ? reports[static_cast<std::size_t>(k)].right : reports[static_cast<std::size_t>(k)].left;
         if (static_cast<std::size_t>(v) < side.size()) line.push_back(c.at(hx(k), dy(side[static_cast<std::size_t>(v)])));
       }
@@ -154,11 +168,19 @@ void drawFilters(const Canvas& c, const GraphNode& node, const NodeType& type, R
     c.label(f >= 1000 ? std::to_string(f / 1000) + "k" : std::to_string(f), filterX(f) - 6, kSmallTop + kStrip + 3, kText, 0.45f);
   }
   c.line(8, std::round(filterY(0)) + 0.5f, kSmallW - 8, std::round(filterY(0)) + 0.5f, withAlphaF(kText, 0.13f));
-  std::vector<ImVec2> curve;
-  for (int i = 0; i <= 120; i++) {
-    const double f = 20 * std::pow(1000.0, i / 120.0), gain = 20 * std::log10(std::max(1e-4, passGain(f, hpCut, hpQ, true, 48000) * passGain(f, lpCut, lpQ, false, 48000)));
-    curve.push_back(c.at(filterX(f), filterY(gain)));
+  // the response, worked out again only when a filter setting changes (in the picture's own units; placed on screen every frame)
+  static std::array<double, 4> made{-1, -1, -1, -1};
+  static std::vector<ImVec2> response, curve;
+  if (made != std::array<double, 4>{hpCut, lpCut, hpQ, lpQ}) {
+    made = {hpCut, lpCut, hpQ, lpQ};
+    response.clear();
+    for (int i = 0; i <= 120; i++) {
+      const double f = 20 * std::pow(1000.0, i / 120.0), gain = 20 * std::log10(std::max(1e-4, passGain(f, hpCut, hpQ, true, 48000) * passGain(f, lpCut, lpQ, false, 48000)));
+      response.emplace_back(filterX(f), filterY(gain));
+    }
   }
+  curve.clear();
+  for (const ImVec2& p : response) curve.push_back(c.at(p.x, p.y));
   c.dl->AddPolyline(curve.data(), static_cast<int>(curve.size()), kGreen, 0, std::max(1.0f, 1.6f * c.scale));
   const ImVec2 rectMin = c.at(8, kSmallTop), rectSize((kSmallW - 16) * c.scale, kStrip * c.scale);
   for (const auto& [cut, name, side] : {std::tuple<double, const char*, int>{hpCut, "hp", 1}, {lpCut, "lp", 0}}) {
@@ -180,13 +202,20 @@ void drawShaper(const Canvas& c, const GraphNode& node, const NodeType& type) {
   c.line(x0, kSmallTop + kStrip / 2 + 0.5f, x0 + w, kSmallTop + kStrip / 2 + 0.5f, withAlphaF(kText, 0.25f));
   c.line(x0 + w / 2 + 0.5f, kSmallTop, x0 + w / 2 + 0.5f, kSmallTop + kStrip, withAlphaF(kText, 0.25f));
   c.dashed(x0, kSmallTop + kStrip, x0 + w, kSmallTop, withAlphaF(kText, 0.3f), 1, 2, 3);
-  std::vector<ImVec2> curve;
-  for (int i = 0; i <= 160; i++) {
-    const double in = -1 + 2.0 * i / 160;
-    double out = saturation > 0 ? std::tanh(in * drive) / std::tanh(drive) : in;
-    if (levels > 0) out = std::round(out * levels) / levels;
-    curve.push_back(c.at(x0 + static_cast<float>((in + 1) / 2) * w, kSmallTop + kStrip / 2 - static_cast<float>(std::clamp(out, -1.0, 1.0)) * kStrip / 2));
+  static std::array<double, 2> made{-1, -1};   // the curve, worked out again only when a setting changes
+  static std::vector<ImVec2> shape, curve;
+  if (made != std::array<double, 2>{saturation, degrade}) {
+    made = {saturation, degrade};
+    shape.clear();
+    for (int i = 0; i <= 160; i++) {
+      const double in = -1 + 2.0 * i / 160;
+      double out = saturation > 0 ? std::tanh(in * drive) / std::tanh(drive) : in;
+      if (levels > 0) out = std::round(out * levels) / levels;
+      shape.emplace_back(x0 + static_cast<float>((in + 1) / 2) * w, kSmallTop + kStrip / 2 - static_cast<float>(std::clamp(out, -1.0, 1.0)) * kStrip / 2);
+    }
   }
+  curve.clear();
+  for (const ImVec2& p : shape) curve.push_back(c.at(p.x, p.y));
   c.dl->AddPolyline(curve.data(), static_cast<int>(curve.size()), kOrangeInk, 0, std::max(1.0f, 1.6f * c.scale));
   c.label("sat " + std::to_string(static_cast<int>(std::lround(saturation * 100))) + "%", x0 + 4, kSmallTop + 3, kOrangeInk, 0.9f);
 }

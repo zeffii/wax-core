@@ -53,6 +53,7 @@ public:
         bufL_(static_cast<std::size_t>(size_), 0.0f), bufR_(static_cast<std::size_t>(size_), 0.0f),
         look_(static_cast<int>(jsRound(kLookMs * sampleRate_ / 1000))),
         lookL_(static_cast<std::size_t>(look_), 0.0f), lookR_(static_cast<std::size_t>(look_), 0.0f) {
+    reportValues_.reserve(5 + 2 * kMaxVoices);
     for (auto& set : voices_)
       for (Voice& v : set) {
         v.phase = random();
@@ -156,11 +157,12 @@ private:
   // What the picture is told (see app/pogue_picture.cpp): the report's number, the voices, the loudest level, the highest fast/slow ratio and
   // which triggers fired (1 hit, 2 pitch step, 4 pattern) since the last report, then each voice's delay in ms (left side, right side).
   void report(int count) {
-    std::vector<float> values = {static_cast<float>(++reportNumber_), static_cast<float>(count), static_cast<float>(repLevel_), static_cast<float>(repRatio_), static_cast<float>(repFired_)};
+    std::vector<float>& values = reportValues_;   // (kept between reports: no allocation on the audio thread)
+    values.assign({static_cast<float>(++reportNumber_), static_cast<float>(count), static_cast<float>(repLevel_), static_cast<float>(repRatio_), static_cast<float>(repFired_)});
     const double ms = 1000 / sampleRate_;
     for (const auto& set : voices_)
       for (int v = 0; v < count; v++) values.push_back(static_cast<float>(set[static_cast<std::size_t>(v)].delay * ms));
-    probe_->publish(values, {});
+    probe_->publish(values, noOutput_);
     repLevel_ = 0; repRatio_ = 1; repFired_ = 0;
   }
 
@@ -285,6 +287,7 @@ private:
   double sampleRate_;
   const Clock* clock_;
   std::shared_ptr<SpectrumProbe> probe_;
+  std::vector<float> reportValues_, noOutput_;   // the picture's report, made in place
   int size_;
   std::vector<float> bufL_, bufR_;
   int write_ = 0;
