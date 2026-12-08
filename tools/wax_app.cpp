@@ -425,6 +425,25 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
       if (!problems.empty()) session->editStatus = problems.front();
     }
   }
+  // The code of a code lane as a floating window over the Song and Instrument screens (the Pattern screen has it beside the grid):
+  // the clip under the caret when the caret is in a code lane, otherwise the code lane last shown, at the playhead while playing.
+  if (session->codeFloat && (session->screen == Screen::Song || session->screen == Screen::Instrument)) {
+    std::string lane = app::isCodeLane(doc.project(), editor.lane()) ? editor.lane() : session->codePanel.lane;
+    if (lane.empty() || !app::isCodeLane(doc.project(), lane)) {   // (none shown yet: the song's first code lane)
+      lane.clear();
+      for (const Lane& l : doc.project().lanes) if (app::isCodeLane(doc.project(), l.id)) { lane = l.id; break; }
+    }
+    if (lane == editor.lane()) session->codeFloatTick = editor.tick();
+    else if (playing) session->codeFloatTick = tick;
+    ImGui::SetNextWindowSize(ImVec2(560 * scale, 420 * scale), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetMainViewport()->WorkPos.x + ImGui::GetMainViewport()->WorkSize.x - 600 * scale, ImGui::GetMainViewport()->WorkPos.y + 70 * scale), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Code###codefloat", &session->codeFloat, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoNav)) {
+      if (lane.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "No code lane in this song (add a Code lane machine).");
+      else if (app::drawCodePanel(session->codePanel, doc, player.engine(), lane, session->codeFloatTick, playing ? tick : -1)) syncLanes(doc, player.engine());
+      session->codePanel.leave = false;
+    }
+    ImGui::End();
+  }
   if (!session->panel.drawNode.empty()) { app::showEnvelopes(session->envelopes, laneInstrument, session->panel.drawNode); session->panel.drawNode.clear(); }
   ImGui::Separator();
   {
@@ -635,6 +654,9 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     if (app::iconButton("mixer-toggle", "Mixer: a fader for each lane, along the bottom of the Song, Pattern and Instrument screens", session->showMixer, 16)) session->showMixer = !session->showMixer;
     ImGui::SameLine(0, 10 * scale);
     if (app::textButton("params", session->panel.followOpen)) session->panel.followOpen = !session->panel.followOpen;   // the floating parameter window of the cursor lane's machine (Song and Pattern screens)
+    ImGui::SameLine(0, 10 * scale);
+    if (app::textButton("code", session->codeFloat)) session->codeFloat = !session->codeFloat;   // the floating code window (Song and Instrument screens)
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The code of a code lane in a floating window over the Song and Instrument screens (Ctrl+Alt+L)");
     ImGui::SameLine(0, 10 * scale);
     const double limitOn = player.engine().registry().slotOf("master.m.limit") >= 0 ? player.engine().registry().get("master.m.limit") : 0;
     if (app::textButton("Lim", limitOn > 0.5)) { doc.apply(std::make_unique<SetParam>("master", "m", "limit", limitOn > 0.5 ? 0.0 : 1.0)); syncParams(doc, player.engine()); }

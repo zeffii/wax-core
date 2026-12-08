@@ -197,7 +197,9 @@ struct Session {
   app::GateWindow gate;
   app::VectorWindow vector;
   app::GenExprWindow genexpr;
-  app::CodePanel codePanel;               // the code lane editor beside the pattern grid
+  app::CodePanel codePanel;               // the code lane editor beside the pattern grid (and in the floating code window)
+  bool codeFloat = false;                 // the floating code window over the Song and Instrument screens (Ctrl+Alt+L)
+  int codeFloatTick = 0;                  // (the tick whose clip it shows when the caret is in another lane)
   app::ChordWindow chords;
   app::ChordBuilder chordBuilder;   // the chord progression builder (native only)
   app::ItChanWindow itchan;
