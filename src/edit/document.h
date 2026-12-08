@@ -958,6 +958,20 @@ private:
   std::string lane_, pattern_, name_, old_;
 };
 
+// A code lane's clip with other code (Ctrl+Enter in the code panel). Undo puts the old code back.
+class SetClipCode final : public Edit {
+public:
+  SetClipCode(std::string lane, std::string pattern, std::string code) : lane_(std::move(lane)), pattern_(std::move(pattern)), code_(std::move(code)) {}
+  void apply(Project& project) override;
+  void revert(Project& project) override;
+  std::string label() const override { return "Clip code"; }
+  std::string lane() const override { return lane_; }
+
+private:
+  std::string lane_, pattern_, code_;
+  std::optional<std::string> old_;
+};
+
 // A copy of a pattern (same rows) under a new id, the first free index and the name with "-copy" added. It is not placed.
 class ClonePattern final : public Edit {
 public:

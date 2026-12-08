@@ -1,0 +1,215 @@
+#include "app/code_panel.h"
+
+#include <algorithm>
+#include <cstring>
+#include <set>
+
+#include "app/theme.h"
+#include "app/widgets.h"
+#include "app/config.h"
+#include "codelane/live_js.h"
+#include "imgui_internal.h"   // (ClearActiveID: Esc hands the keys back to the grid)
+#include "edit/sequence_ops.h"
+
+namespace wax::app {
+namespace {
+
+constexpr std::size_t kMaxCode = 64 * 1024;
+// the tracks' colours (as the web's .lv-t0 to .lv-t7)
+const ImU32 kTrackColours[] = {IM_COL32(0xe8, 0xc5, 0x47, 255), IM_COL32(0x8f, 0xd1, 0x4f, 255), IM_COL32(0x3f, 0xc9, 0xb0, 255), IM_COL32(0x4a, 0xa8, 0xf0, 255),
+                               IM_COL32(0x9b, 0x8c, 0xf2, 255), IM_COL32(0xe0, 0x70, 0xc8, 255), IM_COL32(0xf0, 0x6a, 0x6a, 255), IM_COL32(0xf0, 0xa0, 0x50, 255)};
+constexpr int kTrackCount = 8;
+
+enum class Kind : unsigned char { Plain, Comment, String, Number, Keyword, Function, Method };
+
+// What each character of the code is, as the web's highlightLive sees it.
+std::vector<Kind> classify(const std::string& code) {
+  static const std::set<std::string> keywords = {"const", "let", "var", "function", "return", "if", "else", "for", "of", "new", "true", "false", "null", "undefined"};
+  const std::vector<std::string>& lib = codelane::libraryNames();
+  const std::set<std::string> functions(lib.begin(), lib.end());
+  std::vector<Kind> kind(code.size(), Kind::Plain);
+  const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; };
+  std::size_t i = 0;
+  while (i < code.size()) {
+    const char c = code[i], d = i + 1 < code.size() ? code[i + 1] : '\0';
+    std::size_t j = i + 1;
+    Kind k = Kind::Plain;
+    if (c == '/' && d == '/') { j = code.find('\n', i); if (j == std::string::npos) j = code.size(); k = Kind::Comment; }
+    else if (c == '/' && d == '*') { j = code.find("*/", i + 2); j = j == std::string::npos ? code.size() : j + 2; k = Kind::Comment; }
+    else if (c == '"' || c == '\'' || c == '`') {
+      while (j < code.size() && code[j] != c && (c == '`' || code[j] != '\n')) j += code[j] == '\\' ? 2 : 1;
+      j = std::min(code.size(), j + 1);
+      k = Kind::String;
+    } else if (std::isdigit(static_cast<unsigned char>(c)) || (c == '.' && std::isdigit(static_cast<unsigned char>(d)) && (i == 0 || !word(code[i - 1])))) {
+      while (j < code.size() && (std::isdigit(static_cast<unsigned char>(code[j])) || code[j] == '.')) j++;
+      k = i > 0 && word(code[i - 1]) ? Kind::Plain : Kind::Number;
+    } else if (word(c)) {
+      while (j < code.size() && word(code[j])) j++;
+      const std::string w = code.substr(i, j - i);
+      const bool afterDot = i > 0 && code[i - 1] == '.';
+      k = keywords.count(w) ? Kind::Keyword : afterDot ? Kind::Method : functions.count(w) ? Kind::Function : Kind::Plain;
+    }
+    std::fill(kind.begin() + static_cast<std::ptrdiff_t>(i), kind.begin() + static_cast<std::ptrdiff_t>(j), k);
+    i = j;
+  }
+  return kind;
+}
+
+// Tab types two spaces, as in the web app.
+int tabAsSpaces(ImGuiInputTextCallbackData* data) {
+  if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter && data->EventChar == '\t') { data->InsertChars(data->CursorPos, "  "); return 1; }
+  return 0;
+}
+
+void load(CodePanel& p, const std::string& code) {
+  p.buffer.assign(std::max(kMaxCode, code.size() + 4096), 0);
+  std::memcpy(p.buffer.data(), code.data(), code.size());
+  p.applied = code;
+}
+
+}  // namespace
+
+bool isCodeLane(const Project& project, const std::string& laneId) {
+  for (const Lane& lane : project.lanes) {
+    if (lane.id != laneId) continue;
+    const Instrument* machine = project.findInstrument(lane.instrument);
+    return machine && codelane::isCodeMachine(*machine);
+  }
+  return false;
+}
+
+bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std::string& laneId, int caretTick, int playTick) {
+  const Project& project = doc.project();
+  const Lane* lane = nullptr;
+  for (const Lane& l : project.lanes) if (l.id == laneId) lane = &l;
+  if (!lane) return false;
+  const Placement* placement = seq::placementAt(*lane, caretTick);
+  const Pattern* clip = placement ? seq::patternOf(*lane, placement->pattern) : nullptr;
+  const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(kDimText);
+  if (!clip) {
+    ImGui::TextColored(dim, "%s - no clip here", laneId.c_str());
+    ImGui::TextColored(dim, "Enter in the grid puts a clip here.");
+    p.clip.clear();
+    return false;
+  }
+  const std::string held = clip->code.value_or("");
+  const bool boxActive = ImGui::GetActiveID() == ImGui::GetID("##clipcode");
+  if (p.lane != laneId || p.clip != clip->id || p.buffer.empty() || (held != p.applied && !boxActive)) { p.lane = laneId; p.clip = clip->id; load(p, held); }
+  const std::string text = p.buffer.data();
+  const bool clean = text == p.applied;
+
+  // what the applied code makes (compiled again when it or the machines' parameters change)
+  const int ticks = static_cast<int>(clip->rows.size());
+  const std::string key = std::to_string(engine.registry().size()) + "/" + std::to_string(ticks) + "/" + p.applied;
+  if (key != p.resultFor) { p.result = codelane::compileClip(project, engine.registry(), laneId, clip->id, p.applied, ticks); p.resultFor = key; }
+  const Json& r = p.result;
+
+  // the head: whose clip it is, and whether the text is the code playing
+  ImGui::TextColored(dim, "%s - %s", laneId.c_str(), clip->name.c_str());
+  if (!clean) { ImGui::SameLine(0, 16 * ImGui::GetStyle().FontScaleDpi); ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAccent), "edited - Ctrl+Enter applies"); }
+
+  // the box: the text typed in a transparent text box, drawn again coloured behind... over it
+  const float scale = ImGui::GetStyle().FontScaleDpi;
+  const float boxHeight = std::max(120.0f * scale, ImGui::GetContentRegionAvail().y - 3.6f * ImGui::GetTextLineHeightWithSpacing());
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.95f * settings().codeText);
+  ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_InputTextCursor, kText);
+  if (p.wantFocus) { ImGui::SetKeyboardFocusHere(); p.wantFocus = false; }
+  const ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackCharFilter;
+  ImGui::InputTextMultiline("##clipcode", p.buffer.data(), p.buffer.size(), ImVec2(-1, boxHeight), flags, tabAsSpaces, nullptr);
+  ImGui::PopStyleColor(2);
+  ImGuiWindow* box = ImGui::FindWindowByName((std::string(ImGui::GetCurrentWindow()->Name) + "/##clipcode_" + [] { char id[16]; std::snprintf(id, sizeof id, "%08X", ImGui::GetID("##clipcode")); return std::string(id); }()).c_str());
+  const std::string now = p.buffer.data();
+  if (box) {
+    // each character's colour: its kind, its track (by the lines of its statement), and whether it sounds now
+    const std::vector<Kind> kinds = classify(now);
+    std::vector<int> track(now.size(), -1), lit(now.size(), -1);
+    std::vector<std::size_t> lineStart = {0};
+    for (std::size_t i = 0; i < now.size(); i++) if (now[i] == '\n') lineStart.push_back(i + 1);
+    const auto lineAt = [&](int line) { return line - 1 < static_cast<int>(lineStart.size()) ? lineStart[static_cast<std::size_t>(std::max(0, line - 1))] : now.size(); };
+    if (now == p.applied) {
+      const Json& tracks = r.value("shownTracks", Json::array());
+      for (std::size_t t = 0; t < tracks.size(); t++) {
+        const Json& lines = tracks[t].value("lines", Json());
+        if (!lines.is_array() || lines.size() < 2) continue;
+        const std::size_t from = lineAt(lines[0].get<int>()), to = lineAt(lines[1].get<int>() + 1);
+        for (std::size_t i = from; i < std::min(to, now.size()); i++) track[i] = static_cast<int>(t % kTrackCount);
+      }
+      if (playTick >= 0 && placement && playTick >= placement->start && playTick < placement->start + placement->length) {
+        const double rel = playTick - placement->start;
+        for (const Json& step : r.value("steps", Json::array())) {
+          if (!(step.value("at", 0.0) < rel + 1 && rel < step.value("end", 0.0))) continue;
+          for (const Json& loc : step.value("locs", Json::array())) {
+            const std::size_t a = loc[0].get<std::size_t>(), b = std::min(now.size(), loc[1].get<std::size_t>());
+            for (std::size_t i = a; i < b; i++) lit[i] = step.value("track", 0) % kTrackCount;
+          }
+        }
+      }
+    }
+    const int errorLine = now == p.applied && r.contains("error") && r["error"].is_object() && r["error"].value("line", Json()).is_number() ? r["error"]["line"].get<int>() : 0;
+    ImFont* font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const ImVec2 pad = ImGui::GetStyle().FramePadding;
+    const ImVec2 start(box->Pos.x + pad.x - box->Scroll.x, box->Pos.y + pad.y - box->Scroll.y);
+    ImDrawList* dl = box->DrawList;
+    dl->PushClipRect(box->InnerClipRect.Min, box->InnerClipRect.Max, true);
+    float x = start.x, y = start.y;
+    int line = 1;
+    std::size_t i = 0;
+    while (i < now.size()) {
+      if (now[i] == '\n') { x = start.x; y += size; i++; line++; continue; }
+      std::size_t j = i;   // a run of one look on one line
+      while (j < now.size() && now[j] != '\n' && kinds[j] == kinds[i] && track[j] == track[i] && lit[j] == lit[i]) j++;
+      const float w = font->CalcTextSizeA(size, FLT_MAX, 0, now.data() + i, now.data() + j).x;
+      if (y + size >= box->InnerClipRect.Min.y && y <= box->InnerClipRect.Max.y) {
+        ImU32 colour = kinds[i] == Kind::Comment ? dimAlpha(150) : track[i] >= 0 ? kTrackColours[track[i]] : kinds[i] == Kind::String ? kText : withAlpha(kText, 200);
+        if (kinds[i] == Kind::Method || kinds[i] == Kind::Keyword) colour = withAlpha(colour, 200);
+        if (lit[i] >= 0) { dl->AddRectFilled(ImVec2(x - 1, y), ImVec2(x + w + 1, y + size), withAlpha(kTrackColours[lit[i]], 190), 2); colour = kBg; }
+        dl->AddText(font, size, ImVec2(x, y), colour, now.data() + i, now.data() + j);
+        if (kinds[i] == Kind::Function || kinds[i] == Kind::String) dl->AddText(font, size, ImVec2(x + 0.6f, y), colour, now.data() + i, now.data() + j);   // (bold)
+        if (line == errorLine) dl->AddLine(ImVec2(x, y + size - 1), ImVec2(x + w, y + size - 1), IM_COL32(230, 90, 80, 255), 1);
+      }
+      x += w;
+      i = j;
+    }
+    dl->PopClipRect();
+  }
+  ImGui::PopFont();
+
+  bool applied = false;
+  if (ImGui::GetActiveID() == ImGui::GetID("##clipcode") || boxActive) {
+    const ImGuiIO& io = ImGui::GetIO();
+    if ((io.KeyCtrl || io.KeySuper) && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
+      if (now != held) { doc.apply(std::make_unique<SetClipCode>(laneId, clip->id, now)); applied = true; }
+      p.applied = now;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { ImGui::ClearActiveID(); p.leave = true; }
+  }
+
+  // what the code makes: a mistake (the last code that worked keeps playing), the problems, or how many tracks
+  if (clean && r.contains("error") && r["error"].is_object()) {
+    const Json& e = r["error"];
+    const std::string where = e.value("line", Json()).is_number() ? "line " + std::to_string(e["line"].get<int>()) + ": " : std::string();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(ImVec4(0.93f, 0.4f, 0.35f, 1), "%s%s%s", where.c_str(), e.value("message", std::string()).c_str(), r.value("lastGood", Json()).is_string() ? " (the last code that worked keeps playing)" : "");
+    ImGui::PopTextWrapPos();
+  } else if (clean && !r.value("problems", Json::array()).empty()) {
+    std::string all;
+    for (const Json& pr : r["problems"]) all += (all.empty() ? "" : " - ") + pr.value("track", std::string()) + ": " + pr.value("message", std::string());
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(ImVec4(0.93f, 0.4f, 0.35f, 1), "%s", all.c_str());
+    ImGui::PopTextWrapPos();
+  } else if (clean) {
+    const std::size_t n = r.value("tracks", Json::array()).size();
+    ImGui::TextColored(dim, "%zu track%s", n, n == 1 ? "" : "s");
+  } else ImGui::NewLine();
+  ImGui::TextColored(dim, "Ctrl+Enter apply   Esc grid");
+  ImGui::SameLine();
+  helpMark("One cycle is one bar. Each const that holds a pattern with a machine is a track: s(\"kick*4\") plays the machine kick, note(\"c2 eb2\").sound(\"bass\") notes on bass, "
+           "chord(\"<F#3:m7 D3:maj7>\") chords. In the strings: ~ rest, [a b] one step, <a b> one per cycle, *2 /2, (3,8) Euclidean, ? sometimes, @2 wider, !2 twice, , layers. "
+           "Then .gain .velocity .gate .transpose .slow .fast .rev .every(4, fast(2)) .during(\"4-12\") .swing .humanize .arp(8, \"updown\"), and any parameter of the machine by its "
+           "name: .cutoff(800), .p(\"filt1.cutoff\", saw.range(200, 2000).slow(8)). A name starting with _ mutes the track.");
+  return applied;
+}
+
+}  // namespace wax::app

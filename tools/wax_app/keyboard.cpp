@@ -120,6 +120,12 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         else session->editStatus = "No pattern here to solo-edit.";
       } else if (focusNow().sequenceCaret) {   // in the sequence, Enter goes into the pattern under the cursor (a new one where none is)
         edited |= enterPatternUnderCaret(session, selectedLane);
+      } else if (session->screen == Screen::Pattern && !session->solo.on && app::isCodeLane(doc.project(), editor.lane())) {   // a code lane: edit the clip under the caret (a clip of four bars is put there first when there is none)
+        if (!editor.patternHere()) {
+          edited |= editor.createPatternHere(4 * codelane::barTicks(doc.project()), codelane::starterCode(doc.project()));
+          session->editStatus = editor.patternHere() ? "New clip here." : "No clip here, and one cannot start here.";
+        }
+        if (editor.patternHere()) session->codePanel.wantFocus = true;
       } else if (session->screen == Screen::Pattern && !session->solo.on && !editor.patternHere()) {   // Enter on the Pattern screen where no pattern plays: a new one (as the web), at the caret's block of 16 rows or the nearest free one
         edited |= editor.createPatternHere();
         session->edit = true;

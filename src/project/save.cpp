@@ -10,7 +10,8 @@
 namespace wax {
 namespace {
 
-Json laneJson(const Lane& lane) {
+// codeLane: the lane's machine is a code machine, so each of its patterns is a clip of code (saved with its code and length).
+Json laneJson(const Lane& lane, bool codeLane) {
   Json out = lane.raw.is_object() ? lane.raw : Json::object();
   out["id"] = lane.id;
   out["instrument"] = lane.instrument;
@@ -25,8 +26,8 @@ Json laneJson(const Lane& lane) {
     p["index"] = pattern.index;
     if (!pattern.code) p.erase("length");
     if (pattern.color.is_null()) p.erase("color"); else p["color"] = pattern.color;
-    if (pattern.code) {   // a code lane's clip: its code and length, no rows
-      p["code"] = *pattern.code;
+    if (pattern.code || codeLane) {   // a code lane's clip: its code and length, no rows
+      p["code"] = pattern.code.value_or("");
       p["length"] = pattern.rows.size();
       p.erase("rows");
     } else {
@@ -62,7 +63,10 @@ Json laneJson(const Lane& lane) {
 std::string serializeProject(const Project& project) {
   Json out = project.file.is_object() ? project.file : Json::object();
   Json lanes = Json::array();
-  for (const Lane& lane : project.lanes) lanes.push_back(laneJson(lane));
+  for (const Lane& lane : project.lanes) {
+    const Instrument* machine = project.findInstrument(lane.instrument);
+    lanes.push_back(laneJson(lane, machine && machine->raw.is_object() && machine->raw.value("live", false)));
+  }
   out["lanes"] = std::move(lanes);
   if (project.samples.is_object()) {   // the samples as edited (the tap pool's slots are not kept, as in the web app)
     Json samples = Json::object();

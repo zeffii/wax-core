@@ -165,4 +165,19 @@ Json compileClip(const Project& project, const ParamRegistry& registry, const st
   catch (const std::exception& e) { return {{"steps", Json::array()}, {"tracks", Json::array()}, {"shownTracks", Json::array()}, {"problems", Json::array()}, {"error", {{"message", e.what()}, {"line", nullptr}}}}; }
 }
 
+std::string starterCode(const Project& project) {
+  Json machines = Json::array();
+  for (const Instrument& i : project.instruments) if (i.id != "master" && !isCodeMachine(i)) machines.push_back(i.id);
+  std::lock_guard<std::mutex> hold(lock());
+  try { return engine().call("waxStarterCode", machines.dump(), ""); } catch (const std::exception&) { return "// one cycle is one bar of the song\n"; }
+}
+
+const std::vector<std::string>& libraryNames() {
+  static const std::vector<std::string> names = [] {
+    std::lock_guard<std::mutex> hold(lock());
+    try { return Json::parse(engine().call("waxLibraryNames", "", "")).get<std::vector<std::string>>(); } catch (const std::exception&) { return std::vector<std::string>(); }
+  }();
+  return names;
+}
+
 }  // namespace wax::codelane

@@ -1,0 +1,31 @@
+// The code lane editor beside the pattern grid (port of webtracker src/live/panel.js): while the caret is in a code lane it shows the
+// clip under the caret, each track in its own colour, and while the song plays the steps sounding now are lit. Ctrl+Enter applies
+// the code (one undo step), Esc goes back to the grid; a mistake marks its line and the last code that worked keeps playing.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "core/node.h"   // Json
+#include "edit/document.h"
+#include "engine/engine.h"
+
+namespace wax::app {
+
+struct CodePanel {
+  std::string lane, clip;          // what it shows
+  std::vector<char> buffer;        // the text being edited
+  std::string applied;             // the clip's code as it was loaded or last applied
+  Json result;                     // what the applied code makes (steps, tracks, error, problems)
+  std::string resultFor;           // (the code and the parameters it was compiled with)
+  bool wantFocus = false;          // Enter in the grid: the text box takes the keys
+  bool leave = false;              // Esc in the text box: the grid takes the keys again (the caller hands them over)
+};
+
+// Whether a lane of the project plays a code machine.
+bool isCodeLane(const Project& project, const std::string& laneId);
+
+// Draws the panel in the space it is called in. `playTick`: the tick sounding, or -1 when stopped. True when the clip's code was applied.
+bool drawCodePanel(CodePanel& panel, Document& doc, const Engine& engine, const std::string& laneId, int caretTick, int playTick);
+
+}  // namespace wax::app

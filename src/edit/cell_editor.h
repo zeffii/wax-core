@@ -129,7 +129,8 @@ public:
   // Puts the lane's pattern `patternId` at the cursor row (what plays under it is covered); false when there is no room or no such pattern.
   bool placePatternHere(const std::string& patternId);
   // A new blank pattern at the cursor row (rounded down to a multiple of the new-pattern length); false when one starts or plays there.
-  bool createPatternHere();
+  // `rows`: its length (and the blocks it starts on); `code`: a code lane's clip, its code.
+  bool createPatternHere(int rows = kNewPatternRows, std::optional<std::string> code = std::nullopt);
 
 private:
   Document& document_;

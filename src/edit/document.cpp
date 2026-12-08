@@ -313,6 +313,15 @@ void RenamePattern::revert(Project& project) {
   for (Pattern& p : laneNamed(project, lane_).patterns) if (p.id == pattern_) p.name = old_;
 }
 
+void SetClipCode::apply(Project& project) {
+  for (Pattern& p : laneNamed(project, lane_).patterns) if (p.id == pattern_) { old_ = p.code; p.code = code_; return; }
+  throw std::out_of_range("no pattern " + pattern_);
+}
+
+void SetClipCode::revert(Project& project) {
+  for (Pattern& p : laneNamed(project, lane_).patterns) if (p.id == pattern_) p.code = old_;
+}
+
 void ClonePattern::apply(Project& project) {
   Lane& lane = laneNamed(project, lane_);
   const Pattern* source = nullptr;

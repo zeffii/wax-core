@@ -1,6 +1,7 @@
 // The native app's door into the web app's code lanes (webtracker src/live/): the same pattern language, run by QuickJS
 // (src/codelane/live_js.cpp). Each function takes and returns JSON text, so the C++ side needs no JS objects.
-import { livePayload, paramResolver, compiled } from './live/lanes.js';
+import { livePayload, paramResolver, compiled, starterCode } from './live/lanes.js';
+import { LIBRARY } from './live/compile.js';
 
 const lastGood = new Map();   // "lane/clip" -> the last code of a clip that worked (a mistake keeps it playing, as in the web app)
 let tableKey = null, table = null;
@@ -35,3 +36,8 @@ globalThis.waxCompileClip = (code, optionsText) => {
   const shown = r.error && good !== undefined ? compiled(good, { ticks: o.ticks, barTicks: o.barTicks, machines, resolve: resolverOf(o), epoch: o.epoch }) : r;
   return JSON.stringify({ steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
 };
+
+// A new clip's code, for the machines of the song (a JSON list of their ids).
+globalThis.waxStarterCode = machinesText => starterCode(JSON.parse(machinesText));
+// The names the pattern language gives a script (the editor shows them bold).
+globalThis.waxLibraryNames = () => JSON.stringify(Object.keys(LIBRARY));

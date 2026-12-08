@@ -52,6 +52,7 @@
 #include "app/wavetable_window.h"
 #include "app/gate_window.h"
 #include "app/fonts.h"
+#include "app/code_panel.h"
 #include "app/genexpr_window.h"
 #include "app/vector_window.h"
 #include "app/shape_window.h"
@@ -196,6 +197,7 @@ struct Session {
   app::GateWindow gate;
   app::VectorWindow vector;
   app::GenExprWindow genexpr;
+  app::CodePanel codePanel;               // the code lane editor beside the pattern grid
   app::ChordWindow chords;
   app::ChordBuilder chordBuilder;   // the chord progression builder (native only)
   app::ItChanWindow itchan;

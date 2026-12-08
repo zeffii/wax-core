@@ -25,7 +25,10 @@ void drawPatternScreen(FrameContext& f) {
   [[maybe_unused]] const float statusH = f.statusH;
   [[maybe_unused]] const bool mixerShown = f.mixerShown;
   const float sheetW = session->showKeys ? 270 * scale : 0;
-  ImGui::BeginChild("patmain", ImVec2(-sheetW, 0), false, ImGuiWindowFlags_NoNav);
+  // the caret in a code lane: its clip's code beside the grid
+  const bool codeLane = app::isCodeLane(doc.project(), editor.lane());
+  const float codeW = codeLane ? std::max(380 * scale, 0.44f * (ImGui::GetContentRegionAvail().x - sheetW)) : 0;
+  ImGui::BeginChild("patmain", ImVec2(-(sheetW + codeW), 0), false, ImGuiWindowFlags_NoNav);
   {   // the toolbar along the top of the window; the grid starts below it
     const ImVec2 areaMin = ImGui::GetWindowPos();
     const float taken = app::drawPatternToolbar(ImGui::GetWindowDrawList(), areaMin, ImVec2(areaMin.x + ImGui::GetWindowWidth(), areaMin.y + ImGui::GetWindowHeight()), scale, follow);
@@ -164,6 +167,13 @@ void drawPatternScreen(FrameContext& f) {
     ImGui::EndTabBar();
   }
   ImGui::EndChild();
+  if (codeLane) {   // the clip under the caret, its code
+    ImGui::SameLine(0, 8 * scale);
+    ImGui::BeginChild("codepanel", ImVec2(codeW - 8 * scale, 0), false, ImGuiWindowFlags_NoNav);
+    if (app::drawCodePanel(session->codePanel, doc, session->player->engine(), editor.lane(), editor.tick(), playing ? tick : -1)) syncLanes(doc, session->player->engine());
+    if (session->codePanel.leave) { session->codePanel.leave = false; session->edit = true; }
+    ImGui::EndChild();
+  }
   if (session->showKeys) { ImGui::SameLine(0, 8 * scale); app::drawShortcutSheet("patkeys", app::patternShortcuts(), 0, 0); }
 }
 

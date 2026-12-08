@@ -36,6 +36,11 @@ std::shared_ptr<const Events> laneEvents(const Project& project, const Lane& lan
 // while this one has a mistake), lastGood }. `ticks`: the clip's length.
 Json compileClip(const Project& project, const ParamRegistry& registry, const std::string& laneId, const std::string& clipId, const std::string& code, int ticks);
 
+// A new clip's code (it plays the first of the song's machines), as the web app writes it.
+std::string starterCode(const Project& project);
+// The names of the pattern language's own functions (s, note, chord, stack...), for the editor's colours.
+const std::vector<std::string>& libraryNames();
+
 // Whether an instrument is a code machine (`live: true` in its definition).
 bool isCodeMachine(const Instrument& instrument);
 

@@ -69,6 +69,7 @@ void drawShortcutSheet(const char* id, const std::vector<Shortcut>& entries, flo
 const std::vector<Shortcut>& patternShortcuts() {
   static const std::vector<Shortcut> list = {
       {"Enter", "switch editing on or off; the grid takes the keys while it is on"},
+      {"Enter on a code lane", "edit the clip under the cursor in the code panel (a clip is put there first when there is none); Ctrl+Enter applies the code, Esc comes back"},
       {"Click", "click a cell to put the cursor there; click a row number to play from it"},
       {"Up / Down", "move a row"},
       {"Left / Right", "move a cell; past the last column it goes on into the next lane (All lanes view)"},

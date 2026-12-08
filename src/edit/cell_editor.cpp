@@ -139,7 +139,7 @@ std::string CellEditor::blankRowText() const {
   return blank;
 }
 
-bool CellEditor::createPatternHere() {
+bool CellEditor::createPatternHere(int rows, std::optional<std::string> code) {
   if (solo()) return false;
   const Project& project = document_.project();
   const Lane* lane = nullptr;
@@ -148,7 +148,7 @@ bool CellEditor::createPatternHere() {
   // The new pattern starts on a multiple of its length, never in the middle of one: at the caret's own block when it is free, otherwise at the
   // nearest block that is (the caret goes to its first row then).
   const std::vector<RowOwner> owners = rowOwners(*lane, project.song.length);
-  const int home = tick_ / kNewPatternRows * kNewPatternRows;
+  const int home = tick_ / rows * rows;
   const bool beyond = home >= project.song.length;   // the caret is past the song's end: the pattern goes there and the song grows to hold it
   const auto free = [&](int at) {
     if (beyond) return at == home;
@@ -157,16 +157,16 @@ bool CellEditor::createPatternHere() {
     return owners[static_cast<std::size_t>(at)].pattern < 0;                         // none plays there
   };
   int start = -1;
-  for (int step = 0; start < 0 && (home - step * kNewPatternRows >= 0 || home + step * kNewPatternRows < project.song.length || beyond); step++) {
-    const int below = home - step * kNewPatternRows, above = home + step * kNewPatternRows;
+  for (int step = 0; start < 0 && (home - step * rows >= 0 || home + step * rows < project.song.length || beyond); step++) {
+    const int below = home - step * rows, above = home + step * rows;
     const bool belowFree = free(below), aboveFree = free(above);
     if (belowFree && aboveFree) start = (tick_ - below <= above - tick_) ? below : above;
     else if (belowFree) start = below;
     else if (aboveFree) start = above;
   }
   if (start < 0) return false;
-  const int grownLength = beyond ? songLengthFor(project.song.length, start + kNewPatternRows - 1) : project.song.length;
-  const int length = std::min(kNewPatternRows, grownLength - start);
+  const int grownLength = beyond ? songLengthFor(project.song.length, start + rows - 1) : project.song.length;
+  const int length = std::min(rows, grownLength - start);
   std::set<int> used;
   for (const Pattern& p : lane->patterns) used.insert(p.index);
   int index = 0;
@@ -179,7 +179,8 @@ bool CellEditor::createPatternHere() {
   pattern.name = "pat" + hexText(index, 2);
   std::string blank;
   for (std::size_t i = 0; i < columns_.size(); i++) blank += (i ? " " : "") + tokenBlank(columns_[i].token);
-  pattern.rows.assign(static_cast<std::size_t>(kNewPatternRows), blank);
+  pattern.rows.assign(static_cast<std::size_t>(rows), blank);
+  pattern.code = std::move(code);
   Placement placement;
   placement.pattern = pattern.id;
   placement.start = start;
