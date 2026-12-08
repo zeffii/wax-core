@@ -20,6 +20,26 @@ FetchContent_Declare(json
   URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
 FetchContent_MakeAvailable(json)
 
+# QuickJS (the quickjs-ng fork, which builds with MSVC): runs the web app's own JavaScript where the two apps must agree, such as
+# the code lanes' pattern language (src/codelane/). Only its library is built, from our own target.
+FetchContent_Declare(quickjs GIT_REPOSITORY https://github.com/quickjs-ng/quickjs.git GIT_TAG v0.10.1 GIT_SHALLOW TRUE SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(quickjs)
+enable_language(C)
+add_library(quickjs STATIC ${quickjs_SOURCE_DIR}/cutils.c ${quickjs_SOURCE_DIR}/libregexp.c ${quickjs_SOURCE_DIR}/libunicode.c ${quickjs_SOURCE_DIR}/quickjs.c ${quickjs_SOURCE_DIR}/xsum.c)
+set_target_properties(quickjs PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_include_directories(quickjs SYSTEM PUBLIC ${quickjs_SOURCE_DIR})
+target_compile_definitions(quickjs PRIVATE _GNU_SOURCE $<$<BOOL:${WIN32}>:WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601>)
+if(MSVC)
+  target_compile_options(quickjs PRIVATE /experimental:c11atomics /W0)
+else()
+  target_compile_options(quickjs PRIVATE -w -funsigned-char)
+endif()
+find_package(Threads REQUIRED)
+target_link_libraries(quickjs PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+if(NOT WIN32)
+  target_link_libraries(quickjs PUBLIC m)
+endif()
+
 # The engine: everything that makes sound, with no window and no sound card.
 add_library(waxcore
   third_party/v8-ieee754/ieee754.cc
@@ -36,6 +56,7 @@ add_library(waxcore
   src/app/column_info.cpp
   src/seq/automation.cpp src/seq/curve_edit.cpp
   src/seq/lane.cpp
+  src/codelane/live_js.cpp
   src/engine/runtime.cpp
   src/engine/task_pool.cpp
   src/engine/sleep.cpp
@@ -216,7 +237,7 @@ target_include_directories(waxcore PUBLIC src third_party)
 if(NOT MSVC)
   target_compile_options(waxcore PUBLIC -ffp-contract=off)
 endif()
-target_link_libraries(waxcore PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(waxcore PUBLIC nlohmann_json::nlohmann_json quickjs)
 
 # Command-line tools.
 add_executable(wax-info tools/wax_info.cpp)

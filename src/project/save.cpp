@@ -23,9 +23,16 @@ Json laneJson(const Lane& lane) {
     Json p = oldPatterns.contains(pattern.id) ? oldPatterns[pattern.id] : Json::object();
     p["name"] = pattern.name;
     p["index"] = pattern.index;
-    p.erase("length");
+    if (!pattern.code) p.erase("length");
     if (pattern.color.is_null()) p.erase("color"); else p["color"] = pattern.color;
-    p["rows"] = pattern.rows;
+    if (pattern.code) {   // a code lane's clip: its code and length, no rows
+      p["code"] = *pattern.code;
+      p["length"] = pattern.rows.size();
+      p.erase("rows");
+    } else {
+      p["rows"] = pattern.rows;
+      p.erase("code");
+    }
     patterns[pattern.id] = std::move(p);
   }
   out["patterns"] = std::move(patterns);

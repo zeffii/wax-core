@@ -123,6 +123,7 @@ struct Pattern {
   std::string name;
   int index = 0;
   std::vector<std::string> rows;   // one line of text per row, as in the file
+  std::optional<std::string> code; // a code lane's clip: its code (its rows then hold only the lane's spacer, one per tick); see src/codelane/
   Json color;              // null: automatic (by index); an integer 0-15: one of the preset pastels; a "#rrggbb" string: custom
 };
 

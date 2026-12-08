@@ -156,6 +156,7 @@ PreparedLane prepareLane(const Project& project, const Lane& source, const Param
   lane.pages = buildPages(rows, lane.columns, lane.channels);
   lane.mask = buildMask(source, project.song.length);
   lane.curves = buildAutomation(source.raw.value("curves", Json::array()), lane.columns, lane.instrument, registry, project.song.length);
+  if (codelane::isCodeMachine(instrument)) lane.live = codelane::laneEvents(project, source, registry);
   return lane;
 }
 

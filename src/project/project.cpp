@@ -143,8 +143,13 @@ Lane readLane(const Json& data) {
     pattern.name = p.value("name", id);
     if (p.contains("color")) pattern.color = p["color"];
     pattern.index = p.value("index", 0);
-    pattern.rows = p.value("rows", std::vector<std::string>());
-    for (std::string& row : pattern.rows) row = tidyRow(row);
+    if (p.contains("code")) {   // a code lane's clip: its code and its length in ticks
+      pattern.code = p.value("code", std::string());
+      pattern.rows.assign(static_cast<std::size_t>(std::max(1, p.value("length", 64))), "|");
+    } else {
+      pattern.rows = p.value("rows", std::vector<std::string>());
+      for (std::string& row : pattern.rows) row = tidyRow(row);
+    }
     lane.patterns.push_back(std::move(pattern));
   }
   for (const Json& p : data.value("placements", Json::array())) {

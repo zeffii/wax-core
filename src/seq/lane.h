@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "codelane/live_js.h"
 #include "core/params.h"
 #include "project/project.h"
 #include "seq/automation.h"
@@ -26,6 +27,7 @@ struct PreparedLane {
   // notes are let go.
   std::vector<std::uint8_t> mask;
   std::vector<AutoCurve> curves;   // the lane's drawn curves, baked
+  std::shared_ptr<const codelane::Events> live;   // a code lane: its clips as events (played between the ticks too)
 };
 
 // Which row of which pattern is sounding at each tick of the song, by the same rules the sequencer flattens a lane with

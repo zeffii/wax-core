@@ -249,7 +249,15 @@ std::vector<Column> ownColumns(const Instrument& instrument, const ParamRegistry
 }  // namespace
 
 std::vector<Column> buildColumns(const Instrument& instrument, const Project& project, const ParamRegistry& registry) {
-  std::vector<Column> columns = instrument.isMeta ? metaColumns(instrument, project, registry) : ownColumns(instrument, registry);
+  std::vector<Column> columns;
+  if (instrument.raw.is_object() && instrument.raw.value("live", false)) {   // a code lane: one column that holds nothing (its clips are code)
+    Column gap;
+    gap.kind = ColumnKind::Spacer;
+    gap.token = Token::Spacer;
+    gap.label = "code";
+    gap.longName = "code lane: Enter edits the clip";
+    columns.push_back(gap);
+  } else columns = instrument.isMeta ? metaColumns(instrument, project, registry) : ownColumns(instrument, registry);
   int ch = 0;
   for (Column& c : columns) {   // where each column starts in the lane's channels
     c.ch = ch;

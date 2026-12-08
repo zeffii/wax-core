@@ -84,6 +84,9 @@ private:
   void applyCurves(int span);
   void writeParam(int slot, double min, double max, bool log, double x);
   void touch(int slot);
+  static std::size_t liveStart(const codelane::Events& live, int tick);
+  void playLive(LaneState& lane, double upTo);
+  double liveSpan();
 
   double sampleRate_;
   GraphRuntime& runtime_;
@@ -101,6 +104,8 @@ private:
   std::atomic<float> startBpm_{120}, startSwing_{50}, startTpb_{4};
   std::vector<std::shared_ptr<LaneState>> lanes_;   // in the order they were first set
   int nextColumnKey_ = 0;
+  int sounding_ = 0;       // the tick now sounding (fireTick has moved tick_ on to the next one)
+  bool hasLive_ = false;   // some lane is a code lane
 
   int tick_ = 0;
   double songPos_ = 0;     // where the song is, in ticks and fractions of one
