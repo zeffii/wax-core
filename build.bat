@@ -1,5 +1,5 @@
 @echo off
-rem One-click build of native Wax (Release). Double-click it, or run "build.bat run" to start wax-app afterwards ("build.bat ask": asks).
+rem One-click build of native Wax (Release). Double-click it, or run "build.bat run" to start wax-app afterwards ("build.bat ask": asks; "build.bat nopause": no pause at the end, for build3.bat).
 rem Needs Visual Studio 2022 or its Build Tools with "Desktop development with C++" (see docs\BUILDING.md).
 setlocal
 cd /d "%~dp0"
@@ -39,7 +39,7 @@ start "" "%APP%"
 exit /b 0
 
 :done
-pause
+if /i not "%~1"=="nopause" pause
 exit /b 0
 
 :novs
@@ -53,5 +53,5 @@ goto failed
 :failed
 echo.
 echo === The build failed: the messages above say why ===
-pause
+if /i not "%~1"=="nopause" pause
 exit /b 1
