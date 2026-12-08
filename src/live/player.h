@@ -11,6 +11,7 @@
 
 #include "engine/engine.h"
 #include "live/preview.h"
+#include "live/output_tap.h"
 #include "live/recorder.h"
 #include "rtmidi/RtMidi.h"
 
@@ -64,6 +65,7 @@ public:
   Engine& engine() { return engine_; }
   Preview& preview() { return preview_; }   // a sound file heard over the song
   Recorder& recorder() { return recorder_; }   // what you hear, taken as it goes to the device
+  OutputTap& outputTap() { return outputTap_; }   // the newest output, for pictures of it
   double rate() const { return rate_; }
   void setInstrument(const std::string& id) { instrument_ = id; }   // from the terminal or the window, between notes
   double peak() const { return peak_.load(); }
@@ -88,11 +90,13 @@ public:
     }
     preview_.mixInto(out, frames, rate_);
     recorder_.capture(out, frames);
+    outputTap_.capture(out, frames);
   }
 
 private:
   Preview preview_;
   Recorder recorder_;
+  OutputTap outputTap_;
   void renderBlock() {
     engine_.applySentLanes();   // lanes edited in the window start to play from this block
     LiveCommand c;

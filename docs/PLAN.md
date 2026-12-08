@@ -405,3 +405,5 @@ bit for bit (tests/songs/genline). Later: per-track parameters (their own patter
 The code window colours GenExpr as the web's does (src/app/genexpr_highlight.cpp, word lists generated from the web compiler by
 tools/gen-genexpr-words.mjs). The Instrument screen shows, faintly behind the graph, the pattern rows the machine's lanes are
 playing (read only). The web Instrument screen has no backdrop yet.
+
+- Instrument screen, Master: behind the graph, the output's spectrum as a waterfall (src/app/master_waterfall.cpp; the output is tapped in Player::fill through src/live/output_tap.h while the picture is shown). Its brightness is the backdrop slider's. Native only for now.

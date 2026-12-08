@@ -727,7 +727,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
     for (const std::string& name : types.typeNames()) if (name != "out" && name != "tempo") trailAvailable.insert(name);
     drawGraphToolbar(dl, areaMin, areaMax, scale, ImGui::IsWindowHovered() && !state.trail.over(io.MousePos));
     if (state.backdrop)   // the backdrop's brightness: drag along the line (0 at the left hides it)
-      drawToolbarSlider(dl, toolbarBox, scale, settings().patternBackdrop, state.backdropDragging, "Pattern rows behind the graph: %d%%", ImGui::IsWindowHovered());
+      drawToolbarSlider(dl, toolbarBox, scale, settings().patternBackdrop, state.backdropDragging, "The backdrop behind the graph (pattern rows; the output's spectrum for the master): %d%%", ImGui::IsWindowHovered());
     const TrailEvent event = drawNodeTrail(state.trail, dl, areaMin, ImVec2(areaMax.x, areaMax.y - state.bottomInset), scale, dragType, trailAvailable);
     if (event.kind != TrailEvent::Kind::None) {
       const ImVec2 where = event.kind == TrailEvent::Kind::Drop ? event.at : ImVec2((areaMin.x + areaMax.x) / 2, (areaMin.y + areaMax.y) / 2);
