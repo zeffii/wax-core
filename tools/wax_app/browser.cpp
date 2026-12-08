@@ -378,6 +378,14 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
               else { setPresets(presetsWithout(*current, session->selectedPreset), "Remove preset"); session->selectedPreset = -1; }
             }
           } catch (const std::exception& e) { session->editStatus = e.what(); }
+          // the machine as a file of its own (.waxi, with the samples it plays), as the web's Instrument file buttons
+          ImGui::Spacing();
+          ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "instrument file");
+          if (app::textButton("Export...")) { session->instrument = current->id; gRequest = DialogRequest::InstrumentExport; }
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Saves this machine, with the samples it plays, to a .waxi file to load into another song");
+          ImGui::SameLine(0, 8 * scale);
+          if (app::textButton("Import...")) gRequest = DialogRequest::InstrumentImport;
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Adds the machine of a .waxi file (and its samples) to this song, with a lane of its own");
           }
         }
       }
