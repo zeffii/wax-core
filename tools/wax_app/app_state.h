@@ -92,7 +92,7 @@ namespace wax::tool {
 using namespace wax;
 
 // File dialogs answer on another thread; the window picks the answer up between frames.
-enum class DialogKind { Open, Save, Export, DemosFolder };
+enum class DialogKind { Open, Save, Export, DemosFolder, InstrumentExport, InstrumentImport };
 struct DialogAnswer {
   std::mutex mutex;
   std::string path;
@@ -100,7 +100,7 @@ struct DialogAnswer {
   bool ready = false;
 };
 inline DialogAnswer gAnswer;
-enum class DialogRequest { None, Open, SaveAs, Export, New, ClearArrangement, ClearPatterns, DemosFolder };
+enum class DialogRequest { None, Open, SaveAs, Export, New, ClearArrangement, ClearPatterns, DemosFolder, InstrumentExport, InstrumentImport };
 inline float gFileX = 0;          // the screen x of the File word, as drawn last frame: the browser's tabs start at the same x
 inline float gIconCentre = 0;      // the screen y of the middle of the transport icons, as drawn last frame: the File word is centred on it
 inline constexpr float kFileGap = 18;   // the space either side of the File word, in web pixels: from the rail's line, and to the Play button
@@ -228,6 +228,7 @@ struct Session {
   bool showMixer = true;                 // the mixer under the Song, Pattern and Instrument screens (the status bar's toggle)
   Screen screen = Screen::Pattern;       // the screen shown (the rail at the left)
   std::string instrument;                // the instrument shown on the Instrument screen
+  std::string importInstrument;          // an instrument file (.waxi) picked to import, taken in by the next frame
   app::SongEdit song;                    // the Song screen's keyboard state: the selected block, the copied block, the waypoint
   AudibleClock heard;                    // where the song is as it is heard (the display follows this, not the audio thread's tick)
   std::string path;                      // the file this song was opened from, where Ctrl+S saves it

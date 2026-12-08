@@ -39,6 +39,7 @@
 #include "project/spectrogram.h"
 #include "project/save.h"
 #include "edit/sequence_ops.h"
+#include "project/instrument_file.h"
 
 using tests::check;
 using tests::throws;
@@ -84,4 +85,15 @@ WAX_TEST("import", testItImport) {
   bool refused = false;
   try { wax::app::parseIt(std::vector<std::uint8_t>(300, 0)); } catch (const std::exception&) { refused = true; }
   check(refused, "a file that is not an IT module is refused");
+}
+
+// An instrument file (.waxi) keeps the machine and only the samples it plays; one the format doesn't know is refused.
+WAX_TEST("import", testInstrumentFile) {
+  const wax::Project song = wax::loadProject(std::string(WAX_TEST_SONGS) + "/bugsong.wax");
+  const wax::InstrumentFile file = wax::parseInstrument(wax::serializeInstrument(song, "adore"));
+  check(file.name == "adore" && file.definition.contains("graph"), "the machine is in the file under its name");
+  check(file.samples.size() == 2 && file.samples.contains("23_03_02") && file.samples.contains("HHCD6"), "with the two samples it plays, and no others");
+  check(throws([] { wax::parseInstrument("{\"format\":\"webtracker\"}"); }), "a song is not an instrument file");
+  check(throws([&] { wax::serializeInstrument(song, "nobody"); }), "an instrument the song doesn't have can't be saved");
+  std::printf("ok: instrument files\n");
 }

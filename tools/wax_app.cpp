@@ -8,6 +8,7 @@
 #include "app/shortcut_sheet.h"
 #include "build_info.h"   // (generated in the build folder: WAX_BUILD_DATE, WAX_BUILD_HASH)
 #include "imgui_internal.h"   // (ConfigNavEnableTabbing)
+#include "project/instrument_file.h"
 
 namespace wax::tool {
 
@@ -488,6 +489,47 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
       syncGraphs(doc, player.engine());
     }
   }
+  // An instrument file picked in File > Import instrument: its samples (renamed where the song has one of the name) and the machine,
+  // with a blank lane of its own, as the machine tree adds one
+  if (!session->importInstrument.empty()) {
+    const std::string path = session->importInstrument;
+    session->importInstrument.clear();
+    try {
+      std::ifstream in(pathFromUtf8(path), std::ios::binary);
+      if (!in) throw std::runtime_error("Could not read " + path + ".");
+      const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      InstrumentFile file = parseInstrument(text);
+      std::vector<std::string> sampleIds, instrumentIds, laneIds;
+      if (doc.project().samples.is_object()) for (const auto& [id, sample] : doc.project().samples.items()) sampleIds.push_back(id);
+      std::map<std::string, std::string> renamed;
+      for (const auto& [sid, sample] : file.samples.items()) {
+        const std::string fresh = app::uniqueName(sid, sampleIds);
+        sampleIds.push_back(fresh);
+        renamed[sid] = fresh;
+        doc.apply(std::make_unique<AddSample>(fresh, sample));
+      }
+      if (file.definition.contains("samples") && file.definition["samples"].is_object()) {
+        for (auto& [node, value] : file.definition["samples"].items()) {
+          if (value.is_string() && renamed.count(value.get<std::string>())) value = renamed[value.get<std::string>()];
+          else if (value.is_array()) for (Json& v : value) if (v.is_string() && renamed.count(v.get<std::string>())) v = renamed[v.get<std::string>()];
+        }
+      }
+      for (const Instrument& i : doc.project().instruments) instrumentIds.push_back(i.id);
+      for (const Lane& l : doc.project().lanes) laneIds.push_back(l.id);
+      const std::string instrumentId = app::uniqueName(file.name.empty() || file.name == kMaster ? std::string("instrument") : file.name, instrumentIds);
+      const std::string laneId = app::uniqueName(instrumentId, laneIds);
+      doc.apply(std::make_unique<AddInstrument>(instrumentId, file.definition, laneId));
+      if (!renamed.empty()) syncSamples(doc, player.engine());   // (the samples first: the machine plays them)
+      std::vector<std::string> problems = syncGraphs(doc, player.engine());
+      for (const std::string& p : syncLanes(doc, player.engine())) problems.push_back(p);
+      session->editStatus = problems.empty() ? "Imported " + instrumentId + (renamed.empty() ? "." : " and " + std::to_string(renamed.size()) + " sample" + (renamed.size() == 1 ? "." : "s.")) : problems.front();
+      const Instrument& added = doc.project().instruments.back();
+      if (added.id != kMaster && !added.isMeta) session->playable.push_back(added.id);
+      session->handoff.openLane(laneId);
+      session->instrument = instrumentId;
+    } catch (const std::exception& e) { session->editStatus = e.what(); }
+  }
+
   // The machine tree: a new instrument of the kind picked, with a blank lane of its own
   if (session->wantTree) { session->wantTree = false; app::openMachineTree(); }
   {
@@ -902,12 +944,25 @@ int main(int argc, char** argv) {
       static const SDL_DialogFileFilter wavFilter[] = {{"WAV audio", "wav"}};
       static DialogKind saveKind = DialogKind::Save, exportKind = DialogKind::Export;
       static DialogKind demosKind = DialogKind::DemosFolder;
+      static DialogKind instExportKind = DialogKind::InstrumentExport, instImportKind = DialogKind::InstrumentImport;
+      static const SDL_DialogFileFilter instFilter[] = {{"Wax instruments", "waxi"}, {"All files", "*"}};
       if (gRequest == DialogRequest::Open) SDL_ShowOpenFileDialog(dialogDone, nullptr, window, openFilters, 2, nullptr, false);
       else if (gRequest == DialogRequest::DemosFolder) {
         static std::string startIn;   // (kept alive while the dialog is open)
         startIn = demosFolder().generic_string();
         SDL_ShowOpenFolderDialog(dialogDone, &demosKind, window, startIn.empty() ? nullptr : startIn.c_str(), false);
       }
+      else if (session && gRequest == DialogRequest::InstrumentExport) {
+        static std::string suggestion;   // (kept alive while the dialog is open)
+        const std::string id = session->instrument.empty() ? std::string() : session->instrument;
+        if (id.empty() || id == kMaster) session->editStatus = "Show a machine on the Instrument screen first: that is the one exported.";
+        else {
+          const std::filesystem::path folder = session->path.empty() ? std::filesystem::path() : pathFromUtf8(session->path).parent_path();
+          { const std::u8string u = (folder / pathFromUtf8(id + kInstrumentExt)).u8string(); suggestion.assign(u.begin(), u.end()); }
+          SDL_ShowSaveFileDialog(dialogDone, &instExportKind, window, instFilter, 2, suggestion.c_str());
+        }
+      }
+      else if (session && gRequest == DialogRequest::InstrumentImport) SDL_ShowOpenFileDialog(dialogDone, &instImportKind, window, instFilter, 2, nullptr, false);
       else if (session && gRequest == DialogRequest::Export) {
         std::string suggestion = session->path.empty() ? session->project.song.name + ".wav" : session->path;
         if (suggestion.size() > 4 && suggestion.substr(suggestion.size() - 4) == ".wax") suggestion = suggestion.substr(0, suggestion.size() - 4) + ".wav";
@@ -929,6 +984,17 @@ int main(int argc, char** argv) {
           app::saveSettings();
           if (session) session->editStatus = "Demos folder: " + chosen;
         }
+        else if (kind == DialogKind::InstrumentExport && session) {
+          if (chosen.size() < 5 || chosen.substr(chosen.size() - 5) != kInstrumentExt) chosen += kInstrumentExt;
+          try {
+            const std::string text = serializeInstrument(session->doc->project(), session->instrument);
+            std::ofstream file(pathFromUtf8(chosen), std::ios::binary | std::ios::trunc);
+            file << text;
+            if (!file) throw std::runtime_error("Could not write " + chosen + ".");
+            session->editStatus = "Saved " + chosen + ".";
+          } catch (const std::exception& e) { session->editStatus = e.what(); }
+        }
+        else if (kind == DialogKind::InstrumentImport && session) session->importInstrument = chosen;
         else if (kind == DialogKind::Export && session) {
           if (chosen.size() < 4 || chosen.substr(chosen.size() - 4) != ".wav") chosen += ".wav";
           startExport(*session, chosen);

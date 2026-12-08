@@ -47,6 +47,7 @@ add_library(waxcore
   src/core/node_registry.cpp
   src/core/random.cpp
   src/project/project.cpp
+  src/project/instrument_file.cpp
   src/project/master.cpp
   src/graph/compile.cpp
   src/seq/cells.cpp
