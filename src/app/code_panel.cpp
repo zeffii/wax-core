@@ -20,6 +20,13 @@ const ImU32 kTrackColours[] = {IM_COL32(0xe8, 0xc5, 0x47, 255), IM_COL32(0x8f, 0
                                IM_COL32(0x9b, 0x8c, 0xf2, 255), IM_COL32(0xe0, 0x70, 0xc8, 255), IM_COL32(0xf0, 0x6a, 0x6a, 255), IM_COL32(0xf0, 0xa0, 0x50, 255)};
 constexpr int kTrackCount = 8;
 
+// A track's colour for its text: moved toward the text colour (lighter on a dark theme, darker on a light one), as the web's
+// color-mix(var(--t) 60%, var(--fg)).
+ImU32 trackColour(int track) {
+  const ImVec4 a = ImGui::ColorConvertU32ToFloat4(kTrackColours[track]), b = ImGui::ColorConvertU32ToFloat4(kText);
+  return ImGui::ColorConvertFloat4ToU32(ImVec4(a.x * 0.6f + b.x * 0.4f, a.y * 0.6f + b.y * 0.4f, a.z * 0.6f + b.z * 0.4f, 1));
+}
+
 enum class Kind : unsigned char { Plain, Comment, String, Number, Keyword, Function, Method };
 
 // What each character of the code is, as the web's highlightLive sees it.
@@ -162,7 +169,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
       while (j < now.size() && now[j] != '\n' && kinds[j] == kinds[i] && track[j] == track[i] && lit[j] == lit[i]) j++;
       const float w = font->CalcTextSizeA(size, FLT_MAX, 0, now.data() + i, now.data() + j).x;
       if (y + size >= box->InnerClipRect.Min.y && y <= box->InnerClipRect.Max.y) {
-        ImU32 colour = kinds[i] == Kind::Comment ? dimAlpha(150) : track[i] >= 0 ? kTrackColours[track[i]] : kinds[i] == Kind::String ? kText : withAlpha(kText, 200);
+        ImU32 colour = kinds[i] == Kind::Comment ? dimAlpha(150) : track[i] >= 0 ? trackColour(track[i]) : kinds[i] == Kind::String ? kText : withAlpha(kText, 200);
         if (kinds[i] == Kind::Method || kinds[i] == Kind::Keyword) colour = withAlpha(colour, 200);
         if (lit[i] >= 0) { dl->AddRectFilled(ImVec2(x - 1, y), ImVec2(x + w + 1, y + size), withAlpha(kTrackColours[lit[i]], 190), 2); colour = kBg; }
         dl->AddText(font, size, ImVec2(x, y), colour, now.data() + i, now.data() + j);
