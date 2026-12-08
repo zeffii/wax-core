@@ -229,6 +229,79 @@ void drawHaas(ImDrawList* dl, ImFont* font, const GraphNode& node, const NodeTyp
   dl->AddText(font, f.size, ImVec2(f.x0 + 8 * scale, f.y0 + f.h - 14 * scale), textAlpha(190), text);
 }
 
+// ---- tapdelay: the taps of a pass and the passes the feedback brings back; the filters in the feedback (as the web's tapdelayview.js) ----
+
+constexpr double kTapFeel[] = {1, 1.5, 2.0 / 3};
+double tapPositionOf(int k, int taps, double shape) { return taps * std::pow(static_cast<double>(k) / taps, std::pow(2.0, -shape)); }
+
+void drawTapDelay(ImDrawList* dl, ImFont* font, const GraphNode& node, const NodeType& type, const Frame& f, float scale, ResponseHandles& handles) {
+  const float PL = 34 * scale, PR = 12 * scale, top = 150 * scale, base = f.y0 + top - 26 * scale, tall = top - 52 * scale;
+  const bool synced = valueOf(node, type, "sync") >= 0.5;
+  const int taps = static_cast<int>(std::lround(valueOf(node, type, "taps"))), feel = std::clamp(static_cast<int>(std::lround(valueOf(node, type, "feel"))), 0, 2);
+  const double shape = valueOf(node, type, "shape"), decay = valueOf(node, type, "decay"), ping = valueOf(node, type, "pingpong"), fb = valueOf(node, type, "feedback");
+  const double step = synced ? valueOf(node, type, "ticks") * kTapFeel[feel] : valueOf(node, type, "ms");
+  const double span = synced ? 96 : 3000;   // ticks or ms across the picture (fixed, so a drag lands where the pointer is)
+  const auto X = [&](double t) { return f.x0 + PL + static_cast<float>(t / span) * (f.w - PL - PR); };
+  char text[128];
+  dl->AddLine(ImVec2(f.x0 + PL, base), ImVec2(f.x0 + f.w - PR, base), textAlpha(64));
+  const int every = synced ? 8 : 250;
+  for (int t = 0; t <= span; t += every) {
+    dl->AddRectFilled(ImVec2(X(t), base), ImVec2(X(t) + 1, base + 4 * scale), textAlpha(140));
+    if (t + every > span) break;   // the last mark carries the unit instead
+    std::snprintf(text, sizeof text, "%d", t);
+    dl->AddText(font, f.size, ImVec2(X(t) - 3 * scale, base + 6 * scale), textAlpha(140), text);
+  }
+  dl->AddText(font, f.size, ImVec2(f.x0 + f.w - PR - 30 * scale, base + 6 * scale), textAlpha(140), synced ? "ticks" : "ms");
+  dl->AddLine(ImVec2(X(0), base), ImVec2(X(0), base - tall), kText, 2 * scale);   // the dry sound
+  const double passLen = step * tapPositionOf(taps, taps, shape);
+  for (int pass = 0; pass < 3; pass++) {   // the first pass, then what the feedback brings back (fainter)
+    const double passLevel = std::pow(fb * std::pow(decay, taps - 1), pass);
+    for (int k = 1; k <= taps; k++) {
+      const double t = pass * passLen + step * tapPositionOf(k, taps, shape);
+      if (t > span) continue;
+      const double level = std::clamp(passLevel * std::pow(decay, k - 1), 0.0, 1.0);
+      const ImU32 colour = ping == 0 ? kText : (k - 1) % 2 == 1 ? kPink : kBlue;
+      const int alpha = pass == 0 ? 255 : static_cast<int>(115 / pass);
+      const float x = X(t), y = base - tall * static_cast<float>(level);
+      dl->AddLine(ImVec2(x, base), ImVec2(x, y), withAlpha(colour, alpha), (pass == 0 ? 3 : 2) * scale);
+      if (pass == 0) dl->AddCircleFilled(ImVec2(x, y), 3.5f * scale, colour);
+    }
+  }
+  dl->AddText(font, f.size, ImVec2(f.x0 + 8 * scale, f.y0 + 22 * scale), kBlue, "L");
+  dl->AddText(font, f.size, ImVec2(f.x0 + 18 * scale, f.y0 + 22 * scale), kPink, "R");
+  // the handle: across, the last tap of the first pass (the time between taps); up and down, the decay
+  const ImVec2 grip(X(step * tapPositionOf(taps, taps, shape)), base - tall * static_cast<float>(decay));
+  dl->AddCircle(grip, 6 * scale, kText, 0, 1.5f * scale);
+  handles.list.push_back({node.id, "@tdtime", 0, grip, X(0), base, X(span) - X(0), tall});
+
+  // the feedback's filters: a one pole low cut and a two pole high cut
+  const float y0 = f.y0 + top + 14 * scale, ph = f.h - top - 14 * scale - 36 * scale;
+  const double lo = std::log10(20.0), hi = std::log10(20000.0), lc = valueOf(node, type, "lowcut"), hc = valueOf(node, type, "highcut");
+  const auto fx = [&](double hz) { return f.x0 + PL + static_cast<float>((std::log10(hz) - lo) / (hi - lo)) * (f.w - PL - PR); };
+  const auto yOf = [&](double db) { return y0 + 6 * scale + static_cast<float>(std::clamp(-db, 0.0, 30.0) / 30) * (ph - 6 * scale); };
+  for (const double hz : {100.0, 1000.0, 10000.0}) dl->AddLine(ImVec2(fx(hz), y0), ImVec2(fx(hz), y0 + ph), textAlpha(50));
+  const double drive = valueOf(node, type, "drive");
+  std::snprintf(text, sizeof text, "each time round: %d%% back%s", static_cast<int>(std::lround(fb * 100)), drive > 0 ? ", driven" : "");
+  dl->AddText(font, f.size, ImVec2(f.x0 + PL, y0 - 12 * scale), textAlpha(150), text);
+  for (const auto& [hz, name] : {std::pair<double, const char*>{100, "100"}, {1000, "1k"}, {10000, "10k"}}) dl->AddText(font, f.size, ImVec2(fx(hz) - 6 * scale, y0 + ph + 4 * scale), textAlpha(150), name);
+  const auto dbAt = [&](double hz) { const double r = hz / lc, q = hz / hc; return 20 * std::log10(std::max(1e-4, r / std::hypot(1.0, r) / (1 + q * q))); };
+  std::vector<ImVec2> line;
+  for (int i = 0; i <= 240; i++) {
+    const double hz = std::pow(10.0, lo + (hi - lo) * i / 240);
+    line.push_back(ImVec2(fx(hz), yOf(dbAt(hz))));
+  }
+  dl->AddPolyline(line.data(), static_cast<int>(line.size()), kOrange, 0, 1.5f * std::max(1.0f, scale));
+  for (const auto& [name, hz] : {std::pair<const char*, double>{"@tdlow", lc}, {"@tdhigh", hc}}) {
+    const ImVec2 at(fx(hz), yOf(dbAt(hz)));
+    dl->AddCircleFilled(at, 4 * scale, kOrange);
+    handles.list.push_back({node.id, name, 0, at, fx(20), y0, fx(20000) - fx(20), ph});
+  }
+  const char* feels[] = {"", " dotted", " triplet"};
+  if (synced) std::snprintf(text, sizeof text, "%d tap%s, %g ticks%s apart   feedback %d%% through %d Hz to %.1f kHz", taps, taps == 1 ? "" : "s", valueOf(node, type, "ticks"), feels[feel], static_cast<int>(std::lround(fb * 100)), static_cast<int>(std::lround(lc)), hc / 1000);
+  else std::snprintf(text, sizeof text, "%d tap%s, %d ms apart   feedback %d%% through %d Hz to %.1f kHz", taps, taps == 1 ? "" : "s", static_cast<int>(std::lround(valueOf(node, type, "ms"))), static_cast<int>(std::lround(fb * 100)), static_cast<int>(std::lround(lc)), hc / 1000);
+  dl->AddText(font, f.size, ImVec2(f.x0 + 8 * scale, f.y0 + f.h - 14 * scale), textAlpha(190), text);
+}
+
 // ---- reflect: the room from above, and the echoes in time ----
 
 constexpr double kSoundSpeed = 343;
@@ -935,12 +1008,12 @@ void drawTwin(ImDrawList* dl, ImFont* font, const GraphNode& node, const NodeTyp
 
 }  // namespace
 
-bool hasPicture(const std::string& nodeType) { return nodeType == "twin" || nodeType == "prismacanyon" || nodeType == "ensemble" || nodeType == "haas" || nodeType == "reflect" || nodeType == "rotary" || nodeType == "khufu" || nodeType == "membrane" || nodeType == "granular" || nodeType == "kaleidoscope" || nodeType == "drumsynth" || nodeType == "drumsynth2" || nodeType == "hat2" || nodeType == "pulsar" || nodeType == "pulsetrain" || nodeType == "pogue" || nodeType == "cardinal" || spacePictureSize(nodeType).w > 0; }
+bool hasPicture(const std::string& nodeType) { return nodeType == "twin" || nodeType == "prismacanyon" || nodeType == "ensemble" || nodeType == "haas" || nodeType == "tapdelay" || nodeType == "reflect" || nodeType == "rotary" || nodeType == "khufu" || nodeType == "membrane" || nodeType == "granular" || nodeType == "kaleidoscope" || nodeType == "drumsynth" || nodeType == "drumsynth2" || nodeType == "hat2" || nodeType == "pulsar" || nodeType == "pulsetrain" || nodeType == "pogue" || nodeType == "cardinal" || spacePictureSize(nodeType).w > 0; }
 
 PictureSize pictureSize(const std::string& nodeType) {
   if (const PictureSize space = spacePictureSize(nodeType); space.w > 0) return space;
   static const std::map<std::string, PictureSize> sizes = {
-      {"prismacanyon", {360, 20 + 30 * kCanyonLines + 24}}, {"twin", {480, 260}}, {"ensemble", {320, 150}}, {"haas", {600, 280}}, {"cardinal", {kCardinalWidth, kCardinalHeight}}, {"reflect", {560, 384}},
+      {"prismacanyon", {360, 20 + 30 * kCanyonLines + 24}}, {"twin", {480, 260}}, {"ensemble", {320, 150}}, {"haas", {600, 280}}, {"tapdelay", {560, 300}}, {"cardinal", {kCardinalWidth, kCardinalHeight}}, {"reflect", {560, 384}},
       {"granular", {360, 262}}, {"membrane", {360, 196}}, {"khufu", {310, 150}}, {"rotary", {300, 190}}, {"kaleidoscope", {460, 270}}, {"drumsynth", {360, 372}},
       {"drumsynth2", {360, 22 + 3 * 56 + 84}}, {"pulsar", {360, 130}}, {"pulsetrain", {360, 130}}, {"pogue", kPogueSize}, {"hat2", {360, 22 + 2 * 56 + 2 * 80 + 6}}};
   const auto found = sizes.find(nodeType);
@@ -954,6 +1027,7 @@ float drawNodePicture(ImDrawList* dl, ImFont* font, const GraphNode& node, const
   else if (node.type == "twin") drawTwin(dl, font, node, type, frameFor(dl, font, node.id + " response", size.w, size.h, tileMin, tileMax, areaMin, areaMax, scale), scale, handles);
   else if (node.type == "ensemble") drawEnsemble(dl, font, node, type, frameFor(dl, font, node.id + " delays", size.w, size.h, tileMin, tileMax, areaMin, areaMax, scale), scale, handles);
   else if (node.type == "haas") drawHaas(dl, font, node, type, frameFor(dl, font, node.id + " sides", size.w, size.h, tileMin, tileMax, areaMin, areaMax, scale), scale, handles);
+  else if (node.type == "tapdelay") drawTapDelay(dl, font, node, type, frameFor(dl, font, node.id + " taps", size.w, size.h, tileMin, tileMax, areaMin, areaMax, scale), scale, handles);
   else if (node.type == "reflect") drawReflect(dl, font, node, type, frameFor(dl, font, node.id + " room", size.w, size.h, tileMin, tileMax, areaMin, areaMax, scale), scale, handles);
   else if (node.type == "granular") drawGranular(dl, font, node, type, frameFor(dl, font, node.id + " grains", size.w, size.h, tileMin, tileMax, areaMin, areaMax, scale), scale, timing, handles);
   else if (node.type == "membrane") drawMembrane(dl, font, node, type, frameFor(dl, font, node.id + " membrane", size.w, size.h, tileMin, tileMax, areaMin, areaMax, scale), scale, handles);
@@ -1000,6 +1074,18 @@ std::vector<std::pair<std::string, double>> dragPictureHandle(const ResponseHand
   }
   if (handle.param.rfind("@map:", 0) == 0) return dragMapHandle(handle, type, at);
   if (handle.param == "@haas") return {{"time", clampTo("time", std::round(fx * 45 * 10) / 10)}, {"gain", clampTo("gain", std::round(std::clamp(static_cast<double>((handle.gy - at.y) / handle.gh), 0.0, 1.2) * 100) / 100)}};
+  if (handle.param == "@tdtime") {   // across: the last tap of the first pass under the pointer (the step between taps); up and down: the decay
+    const int taps = static_cast<int>(std::lround(valueOf(node, type, "taps")));
+    const bool synced = valueOf(node, type, "sync") >= 0.5;
+    const double t = std::max(0.002, fx) * (synced ? 96 : 3000) / tapPositionOf(taps, taps, valueOf(node, type, "shape"));
+    const double decay = std::round(std::clamp(static_cast<double>((handle.gy - at.y) / handle.gh), 0.0, 1.0) * 100) / 100;
+    if (synced) return {{"ticks", clampTo("ticks", std::round(t / kTapFeel[std::clamp(static_cast<int>(std::lround(valueOf(node, type, "feel"))), 0, 2)] * 4) / 4)}, {"decay", decay}};
+    return {{"ms", clampTo("ms", std::round(t))}, {"decay", decay}};
+  }
+  if (handle.param == "@tdlow" || handle.param == "@tdhigh") {
+    const char* name = handle.param == "@tdlow" ? "lowcut" : "highcut";
+    return {{name, clampTo(name, std::round(20 * std::pow(1000.0, fx)))}};
+  }
   if (handle.param == "@src") return {{"srcx", fx}, {"srcy", fy}};
   if (handle.param == "@lis") return {{"lisx", fx}, {"lisy", fy}};
   if (handle.param == "@size") {   // the corner: pixels per metre is the plan's width over the room's width

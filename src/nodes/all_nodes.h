@@ -108,6 +108,7 @@ void registerNoise(NodeRegistry& registry);   // noise
 void registerCrusher(NodeRegistry& registry);   // crusher
 void registerGater(NodeRegistry& registry);   // gater
 void registerMultiTap(NodeRegistry& registry);   // multitap
+void registerTapDelay(NodeRegistry& registry);   // tapdelay
 void registerFreqShift(NodeRegistry& registry);   // freqshift
 void registerPhaser(NodeRegistry& registry);   // phaser
 void registerSpecPan(NodeRegistry& registry);   // specpan

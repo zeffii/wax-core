@@ -112,7 +112,7 @@ add_library(waxcore
   src/nodes/dcblock.cpp
   src/nodes/declick.cpp
   src/nodes/distortion.cpp
-  src/nodes/multitap.cpp
+  src/nodes/multitap.cpp src/nodes/tapdelay.cpp
   src/nodes/freqshift.cpp
   src/nodes/phaser.cpp
   src/nodes/shimmer.cpp

@@ -81,6 +81,7 @@ static const struct { const char* type; const char* blurb; } kNodeBlurbs[] = {
     {"freqshift", "Moves every frequency by the same number of hertz."},
     {"delay", "Echoes, timed to the song."},
     {"multitap", "Several echoes at times you set."},
+    {"tapdelay", "Echoes in time with the song, the repeats darker each time round."},
     {"shiva", "A stereo delay with up to 16 taps you place."},
     {"prismacanyon", "A delay that smears echoes into a canyon."},
     {"reflect", "The first echoes of a room you shape."},

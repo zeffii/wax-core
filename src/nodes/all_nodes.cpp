@@ -94,6 +94,7 @@ const NodeRegistry& builtinNodes() {
     registerCrusher(r);
     registerGater(r);
     registerMultiTap(r);
+    registerTapDelay(r);
     registerFreqShift(r);
     registerPhaser(r);
     registerShimmer(r);
