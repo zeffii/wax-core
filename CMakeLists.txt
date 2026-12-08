@@ -263,7 +263,7 @@ if(WAX_LIVE)
   # Other people's code: no warnings from it.
   set_source_files_properties(tools/miniaudio_impl.cpp third_party/rtmidi/RtMidi.cpp PROPERTIES COMPILE_OPTIONS
     "$<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>")
-  target_sources(waxlive PRIVATE src/live/audio_out.cpp)
+  target_sources(waxlive PRIVATE src/live/audio_out.cpp src/live/loopback.cpp)
   target_link_libraries(waxlive PUBLIC waxcore)
   add_executable(wax-play tools/wax_play.cpp)
   target_link_libraries(wax-play PRIVATE waxcore waxlive)

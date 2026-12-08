@@ -3,11 +3,13 @@
 // Port of webtracker src/project/samplescreen.js and waveform.js. Every change is one undoable SetSample edit.
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "edit/document.h"
 #include "live/preview.h"
+#include "live/loopback.h"
 #include "live/recorder.h"
 #include "project/sample_edit.h"
 
@@ -64,7 +66,9 @@ struct SampleView {
   bool scrollList = false;
 
   // recording what you hear into a new sample: what has come in so far (emptied from the recorder every frame, on any screen)
-  std::vector<float> recLeft, recRight;             // the list scrolls to the chosen sample (it was moved to with the keys)
+  std::vector<float> recLeft, recRight;
+  bool recFromCard = false;                   // what's recorded: Wax's own output, or the sound card's (every program playing)
+  std::shared_ptr<Loopback> loopback;         // open while recording the sound card             // the list scrolls to the chosen sample (it was moved to with the keys)
 };
 
 // Draws the screen filling the space it is called in. True when the project changed (the caller then runs syncSamples).

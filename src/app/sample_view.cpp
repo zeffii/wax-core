@@ -200,8 +200,12 @@ void audition(SampleView& v, Preview& preview, int note, int from) {
 
 }  // namespace
 
+// The recorder in use: the sound card's while that is open, else Wax's own output.
+static Recorder& activeRecorder(SampleView& v, Recorder& own) { return v.loopback ? v.loopback->recorder() : own; }
+
 void drainRecording(SampleView& v, Recorder& recorder) {
-  if (recorder.recording()) recorder.drain(v.recLeft, v.recRight);
+  Recorder& active = activeRecorder(v, recorder);
+  if (active.recording()) active.drain(v.recLeft, v.recRight);
 }
 
 namespace {
@@ -235,20 +239,39 @@ bool finishRecording(SampleView& v, Document& document, Recorder& recorder, doub
 bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recorder& recorder, double rate, float scale) {
   bool changed = false;
   const std::vector<std::string> ids = sampleIds(document.project());
-  const auto recordButton = [&]() {   // record what you hear (the song, the keys, the preview) into a new sample; again: stop and keep it
+  const auto recordButton = [&]() {   // record what you hear (Wax's output or the whole sound card's) into a new sample; again: stop and keep it
     bool made = false;
+    Recorder& active = activeRecorder(v, recorder);
     char label[48];
-    if (recorder.recording()) std::snprintf(label, sizeof label, "stop recording %.1f s", static_cast<double>(v.recLeft.size()) / rate);
+    if (active.recording()) std::snprintf(label, sizeof label, "stop recording %.1f s", static_cast<double>(v.recLeft.size()) / rate);
     else std::snprintf(label, sizeof label, "record what you hear");
-    ImGui::PushStyleColor(ImGuiCol_Text, recorder.recording() ? ImGui::ColorConvertU32ToFloat4(kSliceColour) : ImGui::GetStyleColorVec4(ImGuiCol_Text));
-    const bool pressed = textButton(label, recorder.recording());
+    ImGui::PushStyleColor(ImGuiCol_Text, active.recording() ? ImGui::ColorConvertU32ToFloat4(kSliceColour) : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    const bool pressed = textButton(label, active.recording());
     ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Records the output, as you hear it, into a new sample (the silence at its ends is cut). Ctrl+R");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Records what you hear into a new sample (the silence at its ends is cut). Ctrl+R");
+    if (!active.recording()) {   // the source, picked before recording
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "from");
+      ImGui::SameLine();
+      if (textButton("wax", !v.recFromCard)) v.recFromCard = false;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Wax's own output: the song, the keys, the preview");
+      ImGui::SameLine();
+      if (textButton("sound card", v.recFromCard)) v.recFromCard = true;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Everything the sound card plays, other programs too (Windows)");
+    }
     const ImGuiIO& keys = ImGui::GetIO();
     const bool key = !keys.WantTextInput && keys.KeyCtrl && !keys.KeyShift && !keys.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_R, false);
     if (pressed || key) {
-      if (!recorder.recording()) { v.recLeft.clear(); v.recRight.clear(); recorder.start(); v.status = "Recording what you hear: press again to stop."; }
-      else made = finishRecording(v, document, recorder, rate);
+      if (!active.recording()) {
+        v.recLeft.clear(); v.recRight.clear();
+        if (v.recFromCard) {
+          v.loopback = std::make_shared<Loopback>();
+          if (v.loopback->start(rate)) v.status = "Recording the sound card: press again to stop.";
+          else { v.status = v.loopback->error(); v.loopback.reset(); }
+        } else { recorder.start(); v.status = "Recording what you hear: press again to stop."; }
+      } else {
+        made = finishRecording(v, document, active, rate);
+        v.loopback.reset();   // (the sound card is let go)
+      }
     }
     return made;
   };
