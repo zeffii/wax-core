@@ -83,6 +83,7 @@ const std::vector<Shortcut>& patternShortcuts() {
       {"Left, Right", "one character of the cell (a note's # or - and octave, a hex digit): type over it; on into the next cell at the ends"},
       {"Ctrl+Left, Ctrl+Right", "the first character of the next or previous column"},
       {"Ctrl+Up, Ctrl+Down", "two rows up or down (Shift: select)"},
+      {"Ctrl+I", "interpolate the selection along a curve (Enter keeps it, Esc puts it back)"},
       {"Shift+Q, Shift+A", "transpose the notes under the cursor or in the selection a semitone (Ctrl+Shift: an octave)"},
       {"Alt+Up, Alt+Down", "the tempo a bpm up or down (Shift: ten), on every screen"},
       {"Ctrl+Comma, Ctrl+Period", "move the hex values under the cursor or in the selection by one (Shift: a digit)"},

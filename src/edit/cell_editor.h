@@ -14,6 +14,7 @@
 
 #include "edit/document.h"
 #include "seq/columns.h"
+#include "seq/interp_curve.h"
 
 namespace wax {
 
@@ -78,6 +79,14 @@ public:
   // Ctrl+D: the selection's cells written again just below it, and the selection moved onto the copy, so pressing again repeats it on
   // down. The clipboard is left alone. False with no selection, or with no room below (the song's end).
   bool repeatSelectionDown();
+
+  // Ctrl+I, as the web: per column of a block, the first and the last cell that hold a value are the two ends, and the cells between get
+  // values along a curve from one to the other, by row (uneven rows get the value that belongs at their row). Only cells that hold a
+  // value are written, unless the curve says to fill the empty ones too. Notes go by semitone and note-offs are left alone; command
+  // columns are skipped.
+  struct InterpolateTarget { int cell = 0; bool note = false; int ta = 0, tb = 0, va = 0, vb = 0; std::vector<int> ticks; };
+  std::vector<InterpolateTarget> interpolateTargets(const Selection& block, bool empties) const;
+  int interpolate(const Selection& block, const seq::InterpCurve& curve);   // the cells written, as one undo step ("Interpolate"); 0: nothing
   // The running sample index (Shift+< and Shift+> in a lane with a sample index column, the IT and XM channels' "ins"): while it is
   // above 0, every note typed into a note column also writes it into that column on the same row (one undo step). 0: off.
   void setSampleIndex(int index) { sampleIndex_ = std::clamp(index, 0, 255); }

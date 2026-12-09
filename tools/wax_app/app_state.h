@@ -47,6 +47,7 @@
 #include "app/dx_window.h"
 #include "app/chord_window.h"
 #include "app/chord_builder.h"
+#include "app/interpolate_window.h"
 #include "app/itchan_window.h"
 #include "app/machine_help.h"
 #include "app/wavetable_window.h"
@@ -201,6 +202,7 @@ struct Session {
   bool codeFloat = false;                 // the floating code window over the Song and Instrument screens (Ctrl+Alt+L)
   int codeFloatTick = 0;                  // (the tick whose clip it shows when the caret is in another lane)
   app::ChordWindow chords;
+  app::InterpolateWindow interpolate;   // Ctrl+I in the pattern editor
   app::ChordBuilder chordBuilder;   // the chord progression builder (native only)
   app::ItChanWindow itchan;
   app::MachineHelp machineHelp;

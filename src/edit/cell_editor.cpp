@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <map>
 #include <set>
 #include <cstdio>
 #include <sstream>
@@ -642,6 +643,102 @@ bool CellEditor::paste(const std::string& text) {
   if (rows.empty()) return false;
   clipboard_ = std::move(rows);
   return paste();
+}
+
+}  // namespace wax
+
+namespace wax {
+
+namespace {
+
+// A cell's value for interpolating: a note's MIDI number or a hex cell's number; nothing for a blank, a note-off or a note-cut.
+std::optional<int> interpolateValue(const Column& column, const std::string& cell) {
+  if (cell == tokenBlank(column.token)) return std::nullopt;
+  if (column.token == Token::Note) {
+    const int midi = noteOfText(cell);
+    return midi < 0 ? std::nullopt : std::optional<int>(midi);
+  }
+  if (cell.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos) return std::nullopt;
+  return static_cast<int>(std::strtol(cell.c_str(), nullptr, 16));
+}
+
+bool interpolates(const Column& column) {
+  if (column.kind == ColumnKind::Note) return column.token == Token::Note;   // (a relative note column is left alone)
+  return column.token == Token::Hex1 || column.token == Token::Hex2 || column.token == Token::Hex4;
+}
+
+}  // namespace
+
+std::vector<CellEditor::InterpolateTarget> CellEditor::interpolateTargets(const Selection& block, bool empties) const {
+  std::vector<InterpolateTarget> targets;
+  const Lane* lane = nullptr;
+  for (const Lane& l : document_.project().lanes) if (l.id == lane_) lane = &l;
+  if (!lane) return targets;
+  const std::vector<RowOwner> owners = rowOwners(*lane, document_.project().song.length);
+  const int t0 = std::max(block.tick0, firstTick()), t1 = std::min({block.tick1, lastTick(), static_cast<int>(owners.size()) - 1});
+  const auto cellAt = [&](int tick, int c) -> std::optional<std::string> {   // nothing where no pattern plays
+    const RowOwner owner = owners[static_cast<std::size_t>(tick)];
+    if (owner.pattern < 0) return std::nullopt;
+    return cellsOf(lane->patterns[static_cast<std::size_t>(owner.pattern)].rows[static_cast<std::size_t>(owner.row)])[static_cast<std::size_t>(c)];
+  };
+  for (int c = block.cell0; c <= block.cell1 && c < static_cast<int>(columns_.size()); c++) {
+    const Column& column = columns_[static_cast<std::size_t>(c)];
+    if (!interpolates(column)) continue;
+    const auto valueAt = [&](int tick) -> std::optional<int> { const auto cell = cellAt(tick, c); return cell ? interpolateValue(column, *cell) : std::nullopt; };
+    InterpolateTarget target;
+    target.cell = c;
+    target.note = column.token == Token::Note;
+    target.ta = target.tb = -1;
+    for (int t = t0; t <= t1; t++) if (valueAt(t)) { if (target.ta < 0) target.ta = t; target.tb = t; }
+    if (target.ta < 0 || target.tb <= target.ta) continue;
+    target.va = *valueAt(target.ta);
+    target.vb = *valueAt(target.tb);
+    for (int t = target.ta + 1; t < target.tb; t++) {
+      const auto cell = cellAt(t, c);
+      if (!cell) continue;
+      const bool hasValue = interpolateValue(column, *cell).has_value();
+      const bool blank = *cell == tokenBlank(column.token);
+      if (hasValue || (empties && (!target.note || blank))) target.ticks.push_back(t);   // (an empty run never writes over a note-off)
+    }
+    targets.push_back(std::move(target));
+  }
+  return targets;
+}
+
+int CellEditor::interpolate(const Selection& block, const seq::InterpCurve& curve) {
+  const Lane* lane = nullptr;
+  for (const Lane& l : document_.project().lanes) if (l.id == lane_) lane = &l;
+  if (!lane) return 0;
+  const std::vector<RowOwner> owners = rowOwners(*lane, document_.project().song.length);
+  std::map<std::pair<int, int>, std::string> rows;   // (pattern, row) -> the row's text so far: a pattern row met twice keeps both writes
+  int written = 0;
+  constexpr double kPi = 3.14159265358979323846;
+  for (const InterpolateTarget& target : interpolateTargets(block, curve.empties)) {
+    const Column& column = columns_[static_cast<std::size_t>(target.cell)];
+    const int digits = cellWidth(column.token), top = target.note ? 127 : (1 << (4 * digits)) - 1;
+    const double span = target.vb != target.va ? target.vb - target.va : (target.note ? 12 : std::max(1, top / 4));   // the wave's size when both ends agree
+    for (const int t : target.ticks) {
+      const double x = static_cast<double>(t - target.ta) / (target.tb - target.ta);
+      const double wave = curve.cycles > 0 && curve.depth > 0 ? curve.depth * std::sin(2 * kPi * curve.cycles * x) : 0;
+      const long value = std::lround(target.va + (target.vb - target.va) * seq::sampleTable(curve.table, x) + span * wave);
+      if (target.note && (value < 12 || value > 127)) continue;   // out of the note range (C-0 to G-9): the cell stays
+      const int v = static_cast<int>(std::clamp(value, 0L, static_cast<long>(top)));
+      const RowOwner owner = owners[static_cast<std::size_t>(t)];
+      const auto key = std::make_pair(owner.pattern, owner.row);
+      if (!rows.count(key)) rows[key] = lane->patterns[static_cast<std::size_t>(owner.pattern)].rows[static_cast<std::size_t>(owner.row)];
+      rows[key] = rowWithCell(rows[key], columns_, target.cell, target.note ? noteText(v) : hexText(v, digits));
+      written++;
+    }
+  }
+  std::vector<std::unique_ptr<Edit>> parts;
+  for (const auto& [key, text] : rows) {
+    const Pattern& pattern = lane->patterns[static_cast<std::size_t>(key.first)];
+    if (pattern.rows[static_cast<std::size_t>(key.second)] != text) parts.push_back(std::make_unique<SetRow>(lane_, pattern.id, key.second, text));
+  }
+  if (parts.empty()) return 0;
+  document_.apply(std::make_unique<Batch>(lane_, "Interpolate", std::move(parts)));
+  typed_ = 0;
+  return written;
 }
 
 }  // namespace wax

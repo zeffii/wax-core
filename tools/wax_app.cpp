@@ -188,7 +188,11 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
     if (app::menuRow("Down an octave", "Ctrl+Shift+A", width)) { changed |= editor.transpose(true, -1, true); ImGui::CloseCurrentPopup(); }
   }
   ImGui::Separator();
-  if (app::menuRow("Interpolate...", "Ctrl+I", width)) stub("Interpolate");
+  if (app::menuRow("Interpolate...", "Ctrl+I", width)) {
+    const std::string problem = app::openInterpolate(session->interpolate, editor);
+    if (!problem.empty()) session->editStatus = problem;
+    ImGui::CloseCurrentPopup();
+  }
   if (app::menuRow("Randomize...", "Ctrl+R", width)) stub("Randomize");
   if (hasNotes && app::menuRow("Chord palette...", "Alt+C", width)) stub("The chord palette");
   if (app::menuRow("Chord progression...", "Ctrl+Alt+P", width)) {
@@ -470,6 +474,11 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   if (app::drawItChanWindow(session->itchan, doc, player.engine())) syncData(doc, player.engine());
   if (!session->panel.chordNode.empty()) { app::showChords(session->chords, laneInstrument, session->panel.chordNode); session->panel.chordNode.clear(); }
   if (app::drawChordWindow(session->chords, doc, player.engine())) syncData(doc, player.engine());
+  if (app::drawInterpolateWindow(session->interpolate, *session->editor, doc)) {   // Ctrl+I's popup: the cells change as the curve does
+    const std::vector<std::string> problems = syncLanes(doc, player.engine());
+    if (!problems.empty()) session->interpolate.message = problems.front();
+  }
+  if (!session->interpolate.message.empty()) { session->editStatus = session->interpolate.message; session->interpolate.message.clear(); }
   {   // the chord progression builder (native only): Ctrl+Alt+P opens it on the cursor's lane
     if (io.KeyCtrl && io.KeyAlt && !io.KeyShift && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_P, false)) {
       const Song& current = doc.project().song;
