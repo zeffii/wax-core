@@ -817,7 +817,14 @@ int main(int argc, char** argv) {
     return 2;
   }
   app::loadSettings();   // (before the window: it opens at the size it had when it was last closed)
-  SDL_Window* window = SDL_CreateWindow("Wax", app::settings().windowWidth, app::settings().windowHeight, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (app::settings().windowMaximised ? SDL_WINDOW_MAXIMIZED : 0));
+  // The remembered size, kept inside the screen's usable area (the taskbar left out, room for the title bar): a size saved while the
+  // window was being maximised or snapped is the whole screen, and opening at it puts the title bar and the edges off the screen.
+  SDL_Rect usable{0, 0, 0, 0};
+  const bool haveUsable = SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable) && usable.w >= 640 && usable.h >= 400;
+  const auto fitWidth = [&](int w) { return haveUsable ? std::min(w, usable.w - 40) : w; };
+  const auto fitHeight = [&](int h) { return haveUsable ? std::min(h, usable.h - 60) : h; };
+  SDL_Window* window = SDL_CreateWindow("Wax", fitWidth(app::settings().windowWidth), fitHeight(app::settings().windowHeight), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (app::settings().windowMaximised ? SDL_WINDOW_MAXIMIZED : 0));
+  if (window && !app::settings().windowMaximised) SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
   SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
   if (renderer) { app::iconsInit(renderer); app::setWindowIcon(window, "wax-icon"); }
   if (!renderer) {
@@ -894,7 +901,9 @@ int main(int argc, char** argv) {
         app::Settings& cfg = app::settings();
         cfg.windowMaximised = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
         int w = 0, h = 0;
-        if (!cfg.windowMaximised && SDL_GetWindowSize(window, &w, &h) && w >= 640 && h >= 400) { cfg.windowWidth = w; cfg.windowHeight = h; }
+        const bool whole = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+        // (a size as big as the screen is a maximise or a snap on its way, not a size to open at)
+        if (!cfg.windowMaximised && !whole && SDL_GetWindowSize(window, &w, &h) && w >= 640 && h >= 400 && w == fitWidth(w) && h == fitHeight(h)) { cfg.windowWidth = w; cfg.windowHeight = h; }
       }
       if (event.type == SDL_EVENT_DROP_FILE && event.drop.data) open(event.drop.data);
     }
