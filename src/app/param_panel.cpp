@@ -384,8 +384,11 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   ImGui::PushStyleColor(ImGuiCol_TitleBg, colour(kAccent));
   ImGui::PushStyleColor(ImGuiCol_TitleBgActive, colour(kAccent));
   ImGui::PushStyleColor(ImGuiCol_Text, colour(kHiFg));
+  ImGui::PushStyleColor(ImGuiCol_Border, textAlpha(26));   // a hairline round the panel, barely there
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
   const bool visible = ImGui::Begin(title.c_str(), &state.open, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
-  ImGui::PopStyleColor(3);
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor(4);
   if (state.placed && state.areaRight > 0 && areaMax.x != state.areaRight) ImGui::SetWindowPos(ImVec2(ImGui::GetWindowPos().x + (areaMax.x - state.areaRight), ImGui::GetWindowPos().y));
   state.areaRight = areaMax.x;
   state.placed = true;
@@ -477,8 +480,11 @@ bool drawExposedWindow(ParamPanelState& state, ExposedWindow& win, const char* w
   ImGui::PushStyleColor(ImGuiCol_TitleBg, colour(kAccent));
   ImGui::PushStyleColor(ImGuiCol_TitleBgActive, colour(kAccent));
   ImGui::PushStyleColor(ImGuiCol_Text, colour(kHiFg));
+  ImGui::PushStyleColor(ImGuiCol_Border, textAlpha(26));   // a hairline round the panel, barely there
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
   const bool visible = ImGui::Begin((title + "###" + windowId).c_str(), open, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
-  ImGui::PopStyleColor(3);
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor(4);
   win.placed = true;
   win.min = ImGui::GetWindowPos();
   win.max = ImVec2(win.min.x + ImGui::GetWindowWidth(), win.min.y + ImGui::GetWindowHeight());
