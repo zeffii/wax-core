@@ -411,3 +411,10 @@ playing (read only). The web Instrument screen has no backdrop yet.
 - Instrument files (.waxi), as the web's Export / Import in the patch panel: File > Export instrument... saves the machine the Instrument screen shows with the samples it plays (src/project/instrument_file.cpp); File > Import instrument... adds it to the song with a lane of its own, renaming samples whose names are taken. The import is a few undo steps (the samples, then the machine), not one.
 - Code lanes play natively (QuickJS runs webtracker src/live/, embedded by tools/gen-live-js.mjs into src/codelane/live_js.inc: run it again after the web's code lane files change). The code panel beside the pattern grid (src/app/code_panel.cpp) shows the clip under the caret: Enter edits it, Ctrl+Enter applies (an undo step, SetClipCode), Esc goes back. It lights steps at the tick (the web lights them at the fraction of a tick).
 - The code window (native only, the web has none yet): the code panel as a floating window over the Song and Instrument screens, from the status bar's "code" button or Ctrl+Alt+L. It shows the clip under the caret when the caret is in a code lane, otherwise the code lane last shown at the playhead while playing.
+
+## Shelved: split panes (native), as Buze's
+Sequencer, pattern editor and instrument graph side by side: panes split horizontally or vertically, each with tabs, the focused one outlined.
+Agreed shape if taken up (on a branch): 1. panes with tabs, keys routed by the focused pane instead of the screen (about 50 places test
+`session->screen`), nothing else changing; 2. splitting and dividers; 3. a key to move focus, the screen keys switching the focused pane's
+tab; 4. the layout kept in the config. Our own split tree (the vendored ImGui has no docking). The web app stays as it is. Also mulled: a
+WebXR view with the three panels around you (Quest 3 passthrough for the keyboard).
