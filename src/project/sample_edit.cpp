@@ -1,5 +1,7 @@
 #include "project/sample_edit.h"
 
+#include "core/js_math.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -165,6 +167,20 @@ void cutSample(EditableSample& s, SampleRange range) {
   remapRanges(s, [&](double p) { return p <= r.from ? p : p >= r.to ? p - gone : static_cast<double>(r.from); });
 }
 
+void trimStartSample(EditableSample& s) {
+  constexpr double kTrimFloor = 0.001;   // -60 dB: quieter than this counts as silence
+  const int n = s.frames();
+  const std::vector<std::vector<float>*> sides = channelsOf(s);
+  int first = 0;
+  while (first < n && std::all_of(sides.begin(), sides.end(), [&](const std::vector<float>* c) { return std::abs((*c)[static_cast<std::size_t>(first)]) <= kTrimFloor; })) first++;
+  if (first >= n) throw std::runtime_error("The sample is silent.");
+  const int lead = std::min(first, jsRoundInt(s.rate * 0.001)), from = first - lead;
+  if (from <= 0) throw std::runtime_error("Nothing to trim: the sound starts at the first frame.");
+  cutSample(s, SampleRange{0, from});
+  for (std::vector<float>* c : channelsOf(s))
+    for (int i = 0; i < lead; i++) (*c)[static_cast<std::size_t>(i)] = static_cast<float>((*c)[static_cast<std::size_t>(i)] * (static_cast<double>(i) / lead));
+}
+
 void silenceSample(EditableSample& s, std::optional<SampleRange> range) {
   const SampleRange r = clampRange(s, range);
   for (std::vector<float>* c : channelsOf(s)) std::fill(c->begin() + r.from, c->begin() + r.to, 0.0f);
@@ -277,6 +293,7 @@ void applySampleTool(EditableSample& s, const std::string& tool, std::optional<S
   else if (tool == "fadeOut") fadeOutSample(s, range);
   else if (tool == "removeDc") removeDcSample(s, range);
   else if (tool == "bakeCrossfade") bakeCrossfades(s);
+  else if (tool == "trimStart") trimStartSample(s);
   else throw std::runtime_error("Unknown edit: " + tool);
 }
 

@@ -52,6 +52,7 @@ void pasteClip(EditableSample& sample, int at, const SampleClip& clip, PasteMode
 
 void cropSample(EditableSample& sample, std::optional<SampleRange> range);   // keep only the range; with none, the loop region
 void cutSample(EditableSample& sample, SampleRange range);                   // remove the range
+void trimStartSample(EditableSample& sample);   // the silence off the start (below -60 dB), a 1 ms fade-in kept before the sound
 void silenceSample(EditableSample& sample, std::optional<SampleRange> range);
 void reverseSample(EditableSample& sample, std::optional<SampleRange> range);
 void normaliseSample(EditableSample& sample, std::optional<SampleRange> range);   // so the loudest frame of either channel reaches full scale
@@ -61,7 +62,7 @@ void fadeOutSample(EditableSample& sample, std::optional<SampleRange> range);
 void removeDcSample(EditableSample& sample, std::optional<SampleRange> range);   // take the average out
 void bakeCrossfades(EditableSample& sample);   // write each loop's crossfade into the audio, the way the sampler plays it live, and clear the setting
 
-// A tool by name, for the screen's keys and the undo label: "crop", "cut", "silence", "reverse", "normalise", "fadeIn", "fadeOut", "removeDc", "bakeCrossfade".
+// A tool by name, for the screen's keys and the undo label: "crop", "cut", "silence", "reverse", "normalise", "fadeIn", "fadeOut", "removeDc", "bakeCrossfade", "trimStart".
 // The settings and markers (all throw std::runtime_error with a message for a value that makes no sense):
 // A loop in frames; start and end both 0 take it away. A new loop starts switched off, like the web app's.
 void setLoopPoints(EditableSample& sample, int start, int end, bool sustain);

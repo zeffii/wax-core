@@ -143,7 +143,7 @@ void select(SampleView& v, const std::string& id) {
 bool runTool(SampleView& v, Document& document, const std::string& tool, const char* label) {
   const std::optional<SampleRange> range = selectionOf(v);
   if (!commit(v, document, label, false, [&](EditableSample& s) { applySampleTool(s, tool, range); })) return false;
-  if (tool == "crop" || tool == "cut") v.selFrom = v.selTo = 0;
+  if (tool == "crop" || tool == "cut" || tool == "trimStart") v.selFrom = v.selTo = 0;
   v.head = std::min(v.head, readSample(document.project().samples[v.selected]).frames());
   return true;
 }
@@ -517,7 +517,8 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
   const struct { const char* label; const char* tool; const char* tip; } tools[] = {
       {"Crop", "crop", "Keep the selection (or the loop region) (Shift+C)"}, {"Cut", "cut", "Remove the selection (Shift+X, Ctrl+X keeps it)"},
       {"Silence", "silence", "Shift+S"}, {"Reverse", "reverse", "Shift+R"}, {"Normalise", "normalise", "Shift+N"},
-      {"Fade in", "fadeIn", "Shift+I"}, {"Fade out", "fadeOut", "Shift+O"}, {"Remove DC", "removeDc", "Shift+D"}, {"Bake crossfade", "bakeCrossfade", "Write the loop crossfades into the audio (Shift+B)"}};
+      {"Fade in", "fadeIn", "Shift+I"}, {"Fade out", "fadeOut", "Shift+O"}, {"Remove DC", "removeDc", "Shift+D"}, {"Bake crossfade", "bakeCrossfade", "Write the loop crossfades into the audio (Shift+B)"},
+      {"Trim start", "trimStart", "Take the silence off the start (below -60 dB), keeping a 1 ms fade-in before the sound"}};
   for (std::size_t i = 0; i < sizeof tools / sizeof tools[0]; i++) {
     if (i) ImGui::SameLine(0, 10 * scale);
     if (textButton(tools[i].label)) changed |= runTool(v, document, tools[i].tool, tools[i].label);
