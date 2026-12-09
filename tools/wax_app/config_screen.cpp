@@ -103,6 +103,7 @@ void drawConfigScreen(FrameContext& f) {
   if (ImGui::SliderInt("Graph: wires between close nodes go straight below (pixels; 0: always curved)", &cfg.wireStraight, 0, 400)) changed = true;
   if (app::checkbox("Graph: dragging a node far out of its chain takes it out", &cfg.graphPullOut)) changed = true;
   if (app::checkbox("Parameter view: hide command parameters", &cfg.pvHideCc)) changed = true;
+  if (app::checkbox("Floating parameter panels: a faint border", &cfg.panelBorders)) changed = true;
   if (app::checkbox("Time sliders: tick lines (where song ticks fall on time and rate parameters)", &cfg.tickLines)) changed = true;
   if (app::checkbox("Time sliders: snap to tick lines (hold Alt to drag freely)", &cfg.tickSnap)) changed = true;
   group("Song screen", "The sequence editor.");
