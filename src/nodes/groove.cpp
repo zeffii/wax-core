@@ -15,6 +15,7 @@ namespace {
 
 enum Param { kSpeed = 0, kWarp, kWear, kTracing, kDust, kScratch, kStuck, kPops, kSurface, kRumble, kMix, kQuality };
 constexpr int kMaxVoices = 14, kBuf = 2048, kMask = kBuf - 1;
+constexpr double kRestAfter = 15, kSilent = 1e-5, kFadeOut = 0.5, kFadeIn = 0.05;   // seconds of silence before resting, the level counted as silence, the fades
 const double kRpm[3] = {100.0 / 3, 45, 78};
 
 struct Rng {
@@ -87,6 +88,16 @@ public:
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
     auto g = [&](int k) { return static_cast<double>(params[slots[k]]); };
     const double sr = sr_;
+    // rest: after kRestAfter seconds of silence at the input the record's own noises fade out and the node stops (as the web)
+    bool silent = true;
+    for (int i = 0; i < n && silent; i++) silent = std::fabs(inputs[0][i]) <= kSilent && std::fabs(inputs[1][i]) <= kSilent;
+    quietFor_ = silent ? quietFor_ + n : 0;
+    if (resting_) {
+      if (silent) { std::fill(outputs[0], outputs[0] + n, 0.0f); std::fill(outputs[1], outputs[1] + n, 0.0f); return; }
+      resting_ = false;   // (level_ is 0: the noises fade back in)
+    }
+    const bool levelUp = !(quietFor_ > kRestAfter * sr);
+    const double levelStep = levelUp ? 1 / (kFadeIn * sr) : 1 / (kFadeOut * sr);
     const bool sim = jsRoundInt(g(kQuality)) == 1;
     const Kernels& kernel = K_[sim ? 1 : 0];
     const double rpm = kRpm[std::max(0, std::min(2, jsRoundInt(g(kSpeed))))], turnStep = rpm / 60 / sr;
@@ -110,6 +121,7 @@ public:
     for (int i = 0; i < n; i++) {
       prevTurn_ = turn_; turn_ += turnStep; if (turn_ >= 1) turn_ -= 1;
       depth_ += (depthTo - depth_) * 0.002;
+      level_ = levelUp ? std::min(1.0, level_ + levelStep) : std::max(0.0, level_ - levelStep);
       double swing = 0;
       if (depth_ > 1e-4) swing = js::sin(2 * kPi * turn_) * 0.75 + js::sin(4 * kPi * turn_ + 0.7) * 0.25;
       const double mean = 2 + depth_, d = mean + depth_ * swing;
@@ -141,45 +153,52 @@ public:
           const double r1 = rand_[c]();
           const double e = -js::log(std::max(1e-6, r1));
           const double r2 = rand_[c]();
-          clicks_[c].add(kernel.dust, (r2 < 0.5 ? -1 : 1) * dustAmp * std::min(6.0, 0.4 + e));
+          clicks_[c].add(kernel.dust, (r2 < 0.5 ? -1 : 1) * dustAmp * std::min(6.0, 0.4 + e) * level_);
         }
         if (scratchP > 0 && rand_[c]() < scratchP) {
           const double r1 = rand_[c]();
           const double r2 = rand_[c]();
-          const double a = (r1 < 0.5 ? -1 : 1) * scratchAmp * (0.4 + r2);
+          const double a = (r1 < 0.5 ? -1 : 1) * scratchAmp * (0.4 + r2) * level_;
           clicks_[c].add(kernel.scratch, a);
           if (stuck > 0 && c == 0) { if (kept_.size() >= 3) kept_.erase(kept_.begin()); kept_.push_back({turn_, a}); }
         }
         if (popP > 0 && rand_[c]() < popP) {
           const double r1 = rand_[c]();
           const double r2 = rand_[c]();
-          clicks_[c].add(kernel.pop, (r1 < 0.5 ? -1 : 1) * popAmp * (0.5 + r2));
+          clicks_[c].add(kernel.pop, (r1 < 0.5 ? -1 : 1) * popAmp * (0.5 + r2) * level_);
         }
         if (clicks_[c].live) y[c] += clicks_[c].next();
         if (hissGain > 0) {
           const double white = rand_[c]() * 2 - 1;
           hiss_[c] += (white - hiss_[c]) * hissA;
           hissHp_[c] += (hiss_[c] - hissHp_[c]) * hissHpA;
-          y[c] += (hiss_[c] - hissHp_[c]) * hissGain * 2;
+          y[c] += (hiss_[c] - hissHp_[c]) * hissGain * 2 * level_;
         }
       }
       if (stuck > 0 && !kept_.empty()) {
         const std::vector<Kept> copy = kept_;
         for (const Kept& k : copy) {
           const bool passed = prevTurn_ <= turn_ ? (k.at > prevTurn_ && k.at <= turn_) : (k.at > prevTurn_ || k.at <= turn_);
-          if (passed && randShared_() < stuck) { clicks_[0].add(kernel.scratch, k.amp); clicks_[1].add(kernel.scratch, k.amp * 0.9); }
+          if (passed && randShared_() < stuck) { clicks_[0].add(kernel.scratch, k.amp * level_); clicks_[1].add(kernel.scratch, k.amp * 0.9 * level_); }
         }
       }
       if (rumGain > 0) {
         rum1_ += ((randShared_() * 2 - 1) - rum1_) * rumA;
         rum2_ += (rum1_ - rum2_) * rumA;
-        const double r = rum2_ * rumGain;
+        const double r = rum2_ * rumGain * level_;
         y[0] += r; y[1] += r;
       }
       for (int c = 0; c < 2; c++) {
         const double clean = sim ? dryDelay_[c].push(dryAt[c], latency) : dryAt[c];
         out[c][i] = static_cast<float>(clean + (y[c] - clean) * mix);
       }
+    }
+    if (!levelUp && level_ == 0 && !clicks_[0].live && !clicks_[1].live) {   // the noises gone and nothing rings: rest, the memories cleared
+      resting_ = true;
+      for (auto& channel : ring_) std::fill(std::begin(channel), std::end(channel), 0.0f);
+      kept_.clear();
+      lp1_[0] = lp1_[1] = lp2_[0] = lp2_[1] = hiss_[0] = hiss_[1] = hissHp_[0] = hissHp_[1] = 0;
+      sideLp_ = rum1_ = rum2_ = 0;
     }
   }
 
@@ -195,6 +214,9 @@ private:
   int w_ = 0;
   double turn_ = 0, prevTurn_ = 0, depth_ = 0;
   std::vector<Kept> kept_;
+  long long quietFor_ = 0;   // samples of silence at the input
+  double level_ = 1;         // how loud the record's own noises are (0..1)
+  bool resting_ = false;
 };
 
 }  // namespace
