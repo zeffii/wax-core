@@ -200,9 +200,12 @@ Lane blankLane(const std::string& laneId, const std::string& instrumentId) {
 // commands (FF, F0) where their ids are free. Port of the web's upgradeItLayout (src/project/file.js).
 void upgradeItLayout(Json& data) {
   if (!data.contains("instruments") || !data["instruments"].is_object()) return;
-  // IT channels saved before build 849 (850 for F1) get the sampler's pitch commands and the range command where their id is free (the web's IT_PITCH_COMMANDS)
+  // IT channels saved before build 849 (850 for F1, 882 for the volume slides) get the sampler's pitch, range and volume commands where
+  // their id is free (the web's IT_PITCH_COMMANDS)
   static const std::pair<int, const char*> kItPitchCommands[] = {{0x1E, "subdivide"}, {0x20, "portDown"}, {0x21, "portUp"}, {0x22, "portFineDown"},
-      {0x23, "portFineUp"}, {0x24, "portTo"}, {0x40, "vibSpeed"}, {0x41, "vibDepth"}, {0x42, "vibWave"}, {0x50, "vibSync"}, {0x51, "vibPhase"}, {0xF1, "range"}};
+      {0x23, "portFineUp"}, {0x24, "portTo"}, {0x40, "vibSpeed"}, {0x41, "vibDepth"}, {0x42, "vibWave"}, {0x50, "vibSync"}, {0x51, "vibPhase"}, {0xF1, "range"},
+      {0x18, "volLin"}, {0x19, "volLog"}, {0x1A, "volDown"}, {0x1B, "volUp"}, {0x1C, "volFineDown"}, {0x1D, "volFineUp"},
+      {0x90, "volDownMs"}, {0x91, "volUpMs"}, {0x92, "volFineDownMs"}, {0x93, "volFineUpMs"}};
   for (auto& [pid, def] : data["instruments"].items()) {
     if (!def.is_object() || !def.contains("graph") || !def.contains("commands") || !def["commands"].is_array()) continue;
     std::string node;

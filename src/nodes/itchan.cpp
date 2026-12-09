@@ -27,10 +27,14 @@ enum Param {
   kIns = 0, kVcol, kFx, kLevel, kInterp, kOffset, kBlockCount,
   // the sampler's pitch commands (times in subticks)
   kSubdivide, kPortDown, kPortUp, kPortFineDown, kPortFineUp, kPortTo, kVibSpeed, kVibDepth, kVibWave, kVibPhase, kVibSync,
-  kRange   // one of the sample's ranges (the sampler's F1), 65535 off
+  kRange,   // one of the sample's ranges (the sampler's F1), 65535 off
+  // the sampler's volume slides (XXYY: XX the time in subticks, or 10 ms steps for the Ms ones; YY the amount)
+  kVolLin, kVolLog, kVolDown, kVolUp, kVolFineDown, kVolFineUp, kVolDownMs, kVolUpMs, kVolFineDownMs, kVolFineUpMs
 };
 constexpr double kRangeFade = 0.002;   // seconds: a range's end fades out over this, finishing at the end
 constexpr int kPortKinds = 4;   // kPortDown to kPortFineUp
+constexpr int kVolKinds = 10;   // kVolLin to kVolFineUpMs
+constexpr double kVolFloor = 1e-6;   // a slide to nothing stops at -120 dB, as the sampler's
 
 const int kSine[32] = {0, 24, 49, 74, 97, 120, 141, 161, 180, 197, 212, 224, 235, 244, 250, 253, 255, 253, 250, 244, 235, 224, 212, 197, 180, 161, 141, 120, 97, 74, 49, 24};
 constexpr int kMidiC0 = 12;            // a note's MIDI number for C-0
@@ -154,6 +158,9 @@ struct Voice {
   double bend = 1, portMul = 1, vibPh = 0;
   int portLeft = 0;
   bool fresh = false;
+  // the volume slides: a level factor, how it moves (1 by adding, 2 by multiplying), for how many more samples, by what
+  double volMul = 1, vsStep = 0;
+  int vsKind = 0, vsLeft = 0;
   double rangeStart = 0, rangeEnd = -1;   // playing a range: where it starts and ends (frames of the slot); rangeEnd -1 when not
 };
 
@@ -849,7 +856,10 @@ private:
     const Instrument* I = instrumentOf(v);
     const double pitch = clampPeriod(v.outPeriod - v.pitchOff + (v.autoDelta ? (linear_ ? -v.autoDelta : v.autoDelta) : 0));
     const double inc = rateOf(pitch, linear_) / sampleRate_;
-    double bend = v.bend, vibPh = v.vibPh;
+    double bend = v.bend, vibPh = v.vibPh, volMul = v.volMul;
+    int vsLeft = v.vsLeft;
+    const int vsKind = v.vsKind;
+    const double vsStep = v.vsStep;
     const double fadeSamples = kRangeFade * sampleRate_;
     int portLeft = v.portLeft;
     const double portMul = v.portMul;
@@ -907,7 +917,8 @@ private:
       }
       v.gain += (goal - v.gain) * 0.02;
       if (v.cutting && v.gain < kCutQuiet) { v.active = false; break; }
-      double l = sl * v.gain * gl, r = sr * v.gain * gr;
+      if (vsLeft > 0) { volMul = vsKind == 1 ? std::max(0.0, volMul + vsStep) : volMul * vsStep; vsLeft--; }
+      double l = sl * v.gain * volMul * gl, r = sr * v.gain * volMul * gr;
       if (ranged) {   // the range's end: a short fade that finishes on it
         const double fade = std::min(1.0, (v.rangeEnd - p) / std::max(1e-9, inc * bend * fadeSamples));
         l *= fade; r *= fade;
@@ -923,7 +934,7 @@ private:
       p += step * v.dir;
       if (portLeft > 0) { bend *= portMul; portLeft--; }
     }
-    v.pos = p; v.bend = bend; v.portLeft = portLeft; v.vibPh = vibPh;
+    v.pos = p; v.bend = bend; v.portLeft = portLeft; v.vibPh = vibPh; v.volMul = volMul; v.vsLeft = vsLeft;
   }
 
   // The pitch commands. A pitch slide on voice v: kind 0 to 3 (down, up, fine down, fine up), value XXYY (XX semitones, or XX/256
@@ -934,6 +945,19 @@ private:
     const double semis = kind == 0 ? -a : kind == 1 ? a : kind == 2 ? -a / 256.0 : a / 256.0;
     v.portLeft = std::max(1, jsRoundInt(t / static_cast<double>(subdivide_) * tickSamples()));
     v.portMul = js::pow(2, semis / 12 / v.portLeft);
+  }
+  // A volume slide on voice v: kind 0 to 9 (kVolLin on), value XXYY (as the sampler's)
+  void startVolSlide(Voice& v, int kind, int value) const {
+    const int t = (value >> 8) & 255, a = value & 255;
+    const double cur = std::max(kVolFloor, v.volMul);
+    const int n = std::max(1, jsRoundInt(kind >= 6 ? t * 0.01 * sampleRate_ : t / static_cast<double>(subdivide_) * tickSamples()));   // the Ms ones: 10 * t milliseconds
+    v.vsLeft = n;
+    if (kind == 0) { v.vsKind = 1; v.vsStep = (a / 64.0 - v.volMul) / n; return; }
+    const int k = kind >= 6 ? kind - 4 : kind;   // the Ms kinds are the same slides with another unit of time
+    const bool down = k == 2 || k == 4, fine = k >= 4;
+    const double target = k == 1 ? std::max(kVolFloor, a / 64.0) : cur * js::pow(10, (down ? -1 : 1) * (fine ? a / 256.0 : a) / 20);
+    v.vsKind = 2;
+    v.vsStep = js::pow(std::max(kVolFloor, target) / cur, 1.0 / n);
   }
   // portTo: the host voice keeps sounding and bends from where it is to the new note's pitch over the glide time
   void glideTo(int played) {
@@ -952,15 +976,23 @@ private:
       const double x = std::floor(static_cast<double>(params[slots[kPortDown + k]]));
       values[k] = std::isfinite(x) ? static_cast<int>(x) : 0;
     }
+    int volValues[kVolKinds];
+    for (int k = 0; k < kVolKinds; k++) {
+      const double x = std::floor(static_cast<double>(params[slots[kVolLin + k]]));
+      volValues[k] = std::isfinite(x) ? static_cast<int>(x) : 0;
+    }
     if (host_.fresh) {
       host_.fresh = false;
       for (int k = 0; k < kPortKinds; k++) if (values[k] > 0) { startPort(host_, k, values[k]); break; }
+      for (int k = 0; k < kVolKinds; k++) if (volValues[k] > 0) { startVolSlide(host_, k, volValues[k]); break; }
       const double ph = std::floor(static_cast<double>(params[slots[kVibPhase]]));
       host_.vibPh = std::isfinite(ph) && ph < 65535 ? ph / 65536 : vibFree_;
     } else if (host_.active) {
       for (int k = 0; k < kPortKinds; k++) if (values[k] != lastPort_[k] && values[k] > 0) startPort(host_, k, values[k]);
+      for (int k = 0; k < kVolKinds; k++) if (volValues[k] != lastVolSlide_[k] && volValues[k] > 0) startVolSlide(host_, k, volValues[k]);
     }
     for (int k = 0; k < kPortKinds; k++) lastPort_[k] = values[k];
+    for (int k = 0; k < kVolKinds; k++) lastVolSlide_[k] = volValues[k];
   }
   void readPitchSettings(const float* params, const int* slots) {
     auto get = [&](int i, double def) { const double x = params[slots[i]]; return std::isfinite(x) ? x : def; };
@@ -984,6 +1016,7 @@ private:
   int subdivide_ = 6, cmdVibWave_ = 0;
   double glideTime_ = 0, vibInc_ = 0, cmdVibDepth_ = 0, vibFree_ = 0, lastVibSync_ = kNaN;
   int lastPort_[kPortKinds] = {0, 0, 0, 0};
+  int lastVolSlide_[kVolKinds] = {};
   std::shared_ptr<PlayheadProbe> heads_;
   std::vector<PlayheadVoice> reported_;
   int uidCounter_ = 0, sinceReport_ = 0;
@@ -1035,7 +1068,10 @@ void registerItChan(NodeRegistry& registry) {
                  {"vibWave", 0, 3, 0, true},
                  {"vibPhase", 0, 65535, 65535, true},     // every note starts its vibrato here (FFFF: free running)
                  {"vibSync", 0, 65535, 0, true},          // sets the vibrato phase now
-                 {"range", 0, 65535, 65535, true}};       // one of the sample's ranges (F1); 65535 off
+                 {"range", 0, 65535, 65535, true},        // one of the sample's ranges (F1); 65535 off
+                 {"volLin", 0, 65535, 0, true}, {"volLog", 0, 65535, 0, true}, {"volDown", 0, 65535, 0, true}, {"volUp", 0, 65535, 0, true},   // the sampler's volume slides
+                 {"volFineDown", 0, 65535, 0, true}, {"volFineUp", 0, 65535, 0, true}, {"volDownMs", 0, 65535, 0, true}, {"volUpMs", 0, 65535, 0, true},
+                 {"volFineDownMs", 0, 65535, 0, true}, {"volFineUpMs", 0, 65535, 0, true}};
   type.create = [](const NodeContext& context) { return std::make_unique<ItChan>(context); };
   registry.add(std::move(type));
 }
