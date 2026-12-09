@@ -817,14 +817,35 @@ int main(int argc, char** argv) {
     return 2;
   }
   app::loadSettings();   // (before the window: it opens at the size it had when it was last closed)
-  // The remembered size, kept inside the screen's usable area (the taskbar left out, room for the title bar): a size saved while the
-  // window was being maximised or snapped is the whole screen, and opening at it puts the title bar and the edges off the screen.
-  SDL_Rect usable{0, 0, 0, 0};
-  const bool haveUsable = SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable) && usable.w >= 640 && usable.h >= 400;
-  const auto fitWidth = [&](int w) { return haveUsable ? std::min(w, usable.w - 40) : w; };
-  const auto fitHeight = [&](int h) { return haveUsable ? std::min(h, usable.h - 60) : h; };
-  SDL_Window* window = SDL_CreateWindow("Wax", fitWidth(app::settings().windowWidth), fitHeight(app::settings().windowHeight), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (app::settings().windowMaximised ? SDL_WINDOW_MAXIMIZED : 0));
-  if (window && !app::settings().windowMaximised) SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+  // Where it opens: on the screen it was last on when that screen is still there (a second screen may be switched off), else on the
+  // main one. Its size is kept inside that screen's usable area (the taskbar left out, room for the title bar): a size saved on a
+  // bigger screen, or while being maximised or snapped, would put the title bar and the edges off the screen.
+  const auto usableOf = [](SDL_DisplayID display, SDL_Rect& area) { return display && SDL_GetDisplayUsableBounds(display, &area) && area.w >= 640 && area.h >= 400; };
+  const auto fitsIn = [](const SDL_Rect& area, int w, int h) { return w <= area.w - 40 && h <= area.h - 60; };
+  app::Settings& startup = app::settings();
+  SDL_Rect area{0, 0, 0, 0};
+  SDL_DisplayID home = 0;
+  if (startup.windowX > -100000) {
+    const SDL_Point corner{startup.windowX + 40, startup.windowY + 40};
+    const SDL_DisplayID last = SDL_GetDisplayForPoint(&corner);
+    SDL_Rect bounds;
+    if (last && SDL_GetDisplayBounds(last, &bounds) && SDL_PointInRect(&corner, &bounds)) home = last;   // (the nearest screen is not the same screen)
+  }
+  const bool onLast = home != 0 && usableOf(home, area);
+  if (!onLast) { home = SDL_GetPrimaryDisplay(); if (!usableOf(home, area)) area = SDL_Rect{0, 0, 0, 0}; }
+  const int openW = area.w ? std::min(startup.windowWidth, area.w - 40) : startup.windowWidth, openH = area.h ? std::min(startup.windowHeight, area.h - 60) : startup.windowHeight;
+  SDL_PropertiesID props = SDL_CreateProperties();
+  SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Wax");
+  SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, openW);
+  SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, openH);
+  const bool keepPlace = onLast && startup.windowX >= area.x && startup.windowY >= area.y && startup.windowX + openW <= area.x + area.w && startup.windowY + openH <= area.y + area.h;
+  SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, keepPlace ? startup.windowX : static_cast<Sint64>(SDL_WINDOWPOS_CENTERED_DISPLAY(home)));
+  SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, keepPlace ? startup.windowY : static_cast<Sint64>(SDL_WINDOWPOS_CENTERED_DISPLAY(home)));
+  SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
+  SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+  SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_MAXIMIZED_BOOLEAN, startup.windowMaximised);
+  SDL_Window* window = SDL_CreateWindowWithProperties(props);
+  SDL_DestroyProperties(props);
   SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
   if (renderer) { app::iconsInit(renderer); app::setWindowIcon(window, "wax-icon"); }
   if (!renderer) {
@@ -897,13 +918,18 @@ int main(int argc, char** argv) {
     for (SDL_Event event; SDL_PollEvent(&event);) {
       ImGui_ImplSDL3_ProcessEvent(&event);
       if (event.type == SDL_EVENT_QUIT) running = false;
+      if (event.type == SDL_EVENT_WINDOW_MOVED && !(SDL_GetWindowFlags(window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN))) {   // where it is (and so which screen)
+        app::settings().windowX = event.window.data1;
+        app::settings().windowY = event.window.data2;
+      }
       if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_MAXIMIZED || event.type == SDL_EVENT_WINDOW_RESTORED) {   // remembered (saved when the app closes)
         app::Settings& cfg = app::settings();
         cfg.windowMaximised = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
         int w = 0, h = 0;
         const bool whole = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
-        // (a size as big as the screen is a maximise or a snap on its way, not a size to open at)
-        if (!cfg.windowMaximised && !whole && SDL_GetWindowSize(window, &w, &h) && w >= 640 && h >= 400 && w == fitWidth(w) && h == fitHeight(h)) { cfg.windowWidth = w; cfg.windowHeight = h; }
+        // (a size as big as the screen it is on is a maximise or a snap on its way, not a size to open at)
+        SDL_Rect here;
+        if (!cfg.windowMaximised && !whole && SDL_GetWindowSize(window, &w, &h) && w >= 640 && h >= 400 && (!usableOf(SDL_GetDisplayForWindow(window), here) || fitsIn(here, w, h))) { cfg.windowWidth = w; cfg.windowHeight = h; }
       }
       if (event.type == SDL_EVENT_DROP_FILE && event.drop.data) open(event.drop.data);
     }
