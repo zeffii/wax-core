@@ -350,7 +350,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
     v.status = "Removed " + gone + ": its slot is free.";
     return true;
   };
-  const auto removeAt = [&](const std::string& id) { select(v, id); return removeSample(); };
+  const auto removeSampleAt = [&](const std::string& id) { select(v, id); return removeSample(); };
   const auto startLoad = [&](int slot) {   // an empty slot asks the browser for a file: Enter there loads it into this slot
     v.loadSlot = slot;
     v.listSlot = slot;
@@ -374,7 +374,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
         std::snprintf(line, sizeof line, "%02X %s", static_cast<int>(k + 1), id.c_str());
         if (textButton(line, id == v.selected)) { select(v, id); v.listSlot = static_cast<int>(k); v.focus = SampleView::Focus::List; }
         ImGui::SameLine(right - ImGui::CalcTextSize("x").x - 4 * scale);
-        if (textButton("x") && !edited) edited = removeAt(id);
+        if (textButton("x") && !edited) edited = removeSampleAt(id);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove this sample from its slot (when no instrument plays it)");
       } else {
         std::snprintf(line, sizeof line, "%02X %s", static_cast<int>(k + 1), v.loadSlot == static_cast<int>(k) ? "waiting for a file" : "...");
@@ -411,7 +411,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
       if (here.empty()) startLoad(v.listSlot); else v.focus = SampleView::Focus::Params;
     }
-    if (!io.KeyShift && !here.empty() && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) return removeAt(here);
+    if (!io.KeyShift && !here.empty() && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) return removeSampleAt(here);
     return false;
   };
 
