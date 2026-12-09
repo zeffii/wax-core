@@ -397,6 +397,14 @@ SequenceClick drawSequenceView(const Project& project, const SequenceState& stat
   const Geometry g = measure(project, ImGui::GetCursorScreenPos(), state.cursorTick);
   keepInSight(g, state);
   const Strip strip = placeStrip(g, project);
+  {   // the sheet under the lane headers stands apart from the window: 10% lighter on a light theme, 10% darker on a dark one
+    constexpr float kSheetLift = 0.10f;
+    const ImVec4 bg = ImGui::ColorConvertU32ToFloat4(kBg);
+    const float toward = themeIsLight() ? 1.0f : 0.0f;
+    const ImU32 sheet = ImGui::ColorConvertFloat4ToU32(ImVec4(bg.x + (toward - bg.x) * kSheetLift, bg.y + (toward - bg.y) * kSheetLift, bg.z + (toward - bg.z) * kSheetLift, 1));
+    const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+    draw->AddRectFilled(ImVec2(at.x, at.y + g.headHeight), ImVec2(at.x + size.x, at.y + size.y), sheet);
+  }
   frameCurves(curves, project, g, state.selectedLane);
 
   // the click target covers the whole sheet
