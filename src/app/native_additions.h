@@ -21,7 +21,7 @@ struct NativeMachine { const char* path; const char* kind; const char* name; con
 const std::vector<NativeMachine>& nativeMachines();
 
 // Node types only native has, for the node menu: the type, its category and its group there.
-struct NativeMenuNode { const char* type; const char* category; const char* group; };
+struct NativeMenuNode { const char* type; const char* category; const char* group; const char* shape; const char* glyph; };   // shape and glyph: its tile, as node_looks_table.inc
 const std::vector<NativeMenuNode>& nativeMenuNodes();
 
 }  // namespace wax::app

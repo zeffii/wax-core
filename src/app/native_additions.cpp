@@ -68,9 +68,9 @@ const std::vector<NativeMachine> kNativeMachines = {
 };
 
 const std::vector<NativeMenuNode> kNativeMenuNodes = {
-  {"pianosim", "Sources", "Synths"},
-  {"pianostring", "Sources", "Synths"},
-  {"soundboard", "Effects", "Space"},
+  {"pianosim", "Sources", "Synths", "rounded", "piano2"},       // the keys with a string swinging over them
+  {"pianostring", "Sources", "Synths", "rounded", "string"},     // the string on its own
+  {"soundboard", "Effects", "Space", "box", "plate"},            // a board that rings
 };
 
 }  // namespace

@@ -1,5 +1,7 @@
 #include "app/node_look.h"
 
+#include "app/native_additions.h"
+
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -63,6 +65,7 @@ NodeLookInfo lookOf(const std::string& type) {
   static const std::map<std::string, NodeLookInfo> table = [] {
     std::map<std::string, NodeLookInfo> t;
     for (const NodeLook& l : kLooks) t[l.type] = {shapeNamed(l.shape), l.glyph, l.sizeW, l.sizeH};
+    for (const NativeMenuNode& n : nativeMenuNodes()) if (!t.count(n.type)) t[n.type] = {shapeNamed(n.shape), n.glyph, 0, 0};   // the nodes only native Wax has
     return t;
   }();
   const auto it = table.find(type);
