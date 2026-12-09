@@ -31,6 +31,7 @@ void applyColours() {
   kBeatRow = withAlpha(kText, 10);
   kBarRow = withAlpha(kText, 22);
   kCursorCell = withAlpha(pack(t.hi), 90);
+  kSheet = pack(mix(t.bg, t.light ? Rgb{255, 255, 255} : Rgb{0, 0, 0}, 0.10f));
 
   ImVec4* c = ImGui::GetStyle().Colors;
   c[ImGuiCol_Text] = vec(t.fg);

@@ -21,6 +21,7 @@ bool themeIsLight();
 // The colours of the theme, for the views.
 inline ImU32 kBg, kText, kPanel, kField, kLine, kSoft, kDimText, kAccent, kWarm, kHiFg;
 inline ImU32 kBeatRow, kBarRow, kCursorCell;
+inline ImU32 kSheet;   // the grids' own ground (the sequence under the lane names, the pattern rows): 10% lighter than the window on a light theme, 10% darker on a dark one
 // the web's fixed state colours (the same in every theme): --rec red (a pattern column's hex), --info blue (a command), and the
 // light blue of the song-tick lines on time sliders
 inline const ImU32 kRec = IM_COL32(216, 50, 63, 255), kInfo = IM_COL32(74, 127, 208, 255), kTickLine = IM_COL32(159, 208, 255, 255);

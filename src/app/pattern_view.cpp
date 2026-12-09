@@ -152,7 +152,8 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
       const int shown = tick - firstRow;   // the number the row is shown with
       ImGui::TableNextRow();
       const ImU32 tint = shown % bar == 0 ? kBarRow : shown % beat == 0 ? kBeatRow : 0;
-      if (tint) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, tint);
+      ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, kSheet);   // the rows on the sheet's ground, apart from the window and the names above
+      if (tint) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, tint);
       ImGui::TableSetColumnIndex(0);
       if (tick == revealTop) ImGui::SetScrollHereY(0.0f);   // (the row that goes at the top)
       if (tick == playTick) playY = ImGui::GetCursorScreenPos().y - 1;
