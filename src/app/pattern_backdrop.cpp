@@ -49,7 +49,7 @@ void drawPatternBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& 
   if (strength <= 0) return;
   dl->PushClipRect(min, max, true);
   // a thin band behind the row playing now
-  dl->AddRectFilled(ImVec2(min.x, midY - 2 * scale), ImVec2(max.x, midY + rowH - 2 * scale), textAlpha(std::min(255, static_cast<int>(10 * strength))));
+  dl->AddRectFilled(ImVec2(min.x, midY - 2 * scale), ImVec2(max.x, midY + rowH - 2 * scale), textAlpha(std::min(255, static_cast<int>(5 * strength))));   // (fainter than the node tiles, so they stay apart)
   for (int k = -reach; k <= reach; k++) {
     const float y = midY + static_cast<float>(k) * rowH;
     const float fade = 1.0f - std::min(1.0f, std::abs(static_cast<float>(k)) / static_cast<float>(reach));
