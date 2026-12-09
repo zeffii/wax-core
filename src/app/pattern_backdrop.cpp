@@ -12,11 +12,11 @@
 
 namespace wax::app {
 
-void drawPatternBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& project, const std::string& instrument, int tick, bool playing) {
+float drawPatternBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& project, const std::string& instrument, int tick, bool playing, float* rowTop) {
   static std::vector<const Lane*> lanes;   // (kept: no allocation per frame)
   lanes.clear();
   for (const Lane& lane : project.lanes) if (lane.instrument == instrument && lane.instrument != "master") lanes.push_back(&lane);
-  if (lanes.empty() || tick < 0) return;
+  if (lanes.empty() || tick < 0) return min.x;
   ImFont* font = ImGui::GetFont();
   const float scale = ImGui::GetStyle().FontScaleDpi, size = 13 * scale, rowH = std::round(size * 1.3f), gap = 3 * size;
   const auto rowAt = [](const Lane& lane, int t) -> const std::string* {   // the row a lane plays at tick t, or nothing
@@ -46,7 +46,8 @@ void drawPatternBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& 
   const float midY = std::round((min.y + max.y) / 2 - rowH / 2);
   const float left = std::round((min.x + max.x - total) / 2);
   const float strength = (playing ? 1.0f : 0.55f) * settings().patternBackdrop * 2;   // (the setting's middle is the look it was made with)
-  if (strength <= 0) return;
+  if (rowTop) *rowTop = midY;
+  if (strength <= 0) return left + total;
   dl->PushClipRect(min, max, true);
   // a thin band behind the row playing now
   dl->AddRectFilled(ImVec2(min.x, midY - 2 * scale), ImVec2(max.x, midY + rowH - 2 * scale), textAlpha(std::min(255, static_cast<int>(5 * strength))));   // (fainter than the node tiles, so they stay apart)
@@ -61,6 +62,7 @@ void drawPatternBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& 
     }
   }
   dl->PopClipRect();
+  return left + total;
 }
 
 }  // namespace wax::app

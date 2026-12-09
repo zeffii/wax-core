@@ -39,7 +39,15 @@ void drawInstrumentScreen(FrameContext& f) {
   // (the Master instrument plays no rows: behind it, the output's spectrum as it plays)
   session->graphView.backdrop = [&](ImDrawList* dl, ImVec2 min, ImVec2 max) {
     if (laneInstrument == "master") app::drawMasterWaterfall(dl, min, max, session->player->outputTap(), session->player->rate(), playing);
-    else app::drawPatternBackdrop(dl, min, max, doc.project(), laneInstrument, tick, playing);
+    else {
+      float rowTop = 0;
+      const float rowsEnd = app::drawPatternBackdrop(dl, min, max, doc.project(), laneInstrument, tick, playing, &rowTop);
+      // beside the rows, small: the spectrum of this instrument's own output, as the Master's
+      if (OutputTap* tap = session->player->engine().instrumentTap(laneInstrument); tap && rowsEnd > min.x) {
+        const float w = 200 * scale, h = 110 * scale, x = rowsEnd + 28 * scale;
+        if (x + w <= max.x) app::drawInstrumentWaterfall(dl, ImVec2(x, rowTop - h * 0.62f), ImVec2(x + w, rowTop + h * 0.38f), laneInstrument, *tap, session->player->rate(), playing);
+      }
+    }
   };
   app::drawGraphView(session->graphView, doc, laneInstrument, session->panel.node, 0);
   session->graphView.backdrop = nullptr;

@@ -36,6 +36,14 @@ public:
     written_.store(w, std::memory_order_release);
   }
 
+  // Audio thread: `frames` of separate left and right.
+  void capturePlanar(const float* left, const float* right, int frames) {
+    if (nowMs() >= until_.load(std::memory_order_relaxed)) return;
+    std::size_t w = written_.load(std::memory_order_relaxed);
+    for (int i = 0; i < frames; i++, w++) ring_[w % kFrames].store(0.5f * (left[i] + right[i]), std::memory_order_relaxed);
+    written_.store(w, std::memory_order_release);
+  }
+
 private:
   static std::int64_t nowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();

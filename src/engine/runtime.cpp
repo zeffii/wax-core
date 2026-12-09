@@ -242,6 +242,7 @@ void GraphRuntime::load(const CompiledGraph& source) {
   const std::string id = source.instrument;
   graphs_[id] = std::make_unique<CompiledGraph>(source);
   levels_.try_emplace(id);
+  if (!taps_.count(id)) taps_.emplace(id, std::make_unique<OutputTap>());
   const CompiledGraph& compiled = *graphs_[id];
   resetOrder();
   followMap_.reset();
@@ -846,6 +847,7 @@ void GraphRuntime::process(float* left, float* right, int n) {
     float loudest = 0;
     for (int k = 0; k < n; k++) loudest = std::max(loudest, std::max(std::abs(inst->left[k]), std::abs(inst->right[k])));
     if (loudest > meter->second.load(std::memory_order_relaxed)) meter->second.store(loudest, std::memory_order_relaxed);
+    if (const auto tap = taps_.find(order[i]); tap != taps_.end()) tap->second->capturePlanar(inst->left, inst->right, n);   // (only while watched)
   }
 
   // The mix, added up in the order of the instruments.
@@ -929,6 +931,11 @@ void GraphRuntime::collectRetiredData() {
 float GraphRuntime::takeLevel(const std::string& instrument) {
   const auto meter = levels_.find(instrument);
   return meter == levels_.end() ? 0.0f : meter->second.exchange(0, std::memory_order_relaxed);
+}
+
+OutputTap* GraphRuntime::instrumentTap(const std::string& instrument) {
+  const auto tap = taps_.find(instrument);
+  return tap == taps_.end() ? nullptr : tap->second.get();
 }
 
 bool GraphRuntime::renderInstrument(const std::string& id, int n) {
