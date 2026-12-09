@@ -391,6 +391,7 @@ const ParamHint kParamHints[] = {
   {"groove", "rumble", "The very low noise of the motor and the floor. 0 skips it."},
   {"groove", "mix", "Blend with the clean sound (delayed to match)."},
   {"groove", "quality", "standard works at the normal sample rate. simulation works the stylus at four times it and makes the clicks band-limited: less aliasing with loud, bright sounds, and a delay of about 30 samples (the clean sound is delayed to match)."},
+  {"groove", "keep", "off: after 15 s of silence at the input the noises fade out and the node rests until a sound comes in. on: the record keeps playing its noises with nothing coming in (a bed of crackle on its own)."},
   {"pulsar", "formant", "How fast each pulsaret plays, in Hz: the colour of the sound, a resonant peak that can sit anywhere, independent of the note. Under the note's pitch the pulsaret is cut off by the next one."},
   {"pulsar", "track", "How much the formant follows the note. 1 keeps the timbre the same up the keyboard; 0 leaves the peak where it is."},
   {"pulsar", "wave", "The waveform inside each pulsaret: sine, half sine, triangle, saw, square or noise."},

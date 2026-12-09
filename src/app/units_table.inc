@@ -736,6 +736,7 @@ const UnitEntry kNameUnits[] = {
 const ChoiceEntry kChoices[] = {
   {"groove", "speed", {"33 rpm", "45 rpm", "78 rpm"}},
   {"groove", "quality", {"standard", "simulation"}},
+  {"groove", "keep", {"off", "on"}},
   {"specpan", "wave", {"sine", "triangle", "saw", "square"}},
   {"osc", "wave", {"sine", "saw", "square", "triangle", "pulse", "half sine", "rect sine", "steps", "drawn"}},
   {"osc", "track", {"off", "on"}},

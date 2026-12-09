@@ -13,7 +13,7 @@
 namespace wax {
 namespace {
 
-enum Param { kSpeed = 0, kWarp, kWear, kTracing, kDust, kScratch, kStuck, kPops, kSurface, kRumble, kMix, kQuality };
+enum Param { kSpeed = 0, kWarp, kWear, kTracing, kDust, kScratch, kStuck, kPops, kSurface, kRumble, kMix, kQuality, kKeep };
 constexpr int kMaxVoices = 14, kBuf = 2048, kMask = kBuf - 1;
 constexpr double kRestAfter = 15, kSilent = 1e-5, kFadeOut = 0.5, kFadeIn = 0.05;   // seconds of silence before resting, the level counted as silence, the fades
 const double kRpm[3] = {100.0 / 3, 45, 78};
@@ -88,12 +88,12 @@ public:
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
     auto g = [&](int k) { return static_cast<double>(params[slots[k]]); };
     const double sr = sr_;
-    // rest: after kRestAfter seconds of silence at the input the record's own noises fade out and the node stops (as the web)
+    // rest (unless keep is on): after kRestAfter seconds of silence at the input the record's own noises fade out and the node stops (as the web)
     bool silent = true;
     for (int i = 0; i < n && silent; i++) silent = std::fabs(inputs[0][i]) <= kSilent && std::fabs(inputs[1][i]) <= kSilent;
-    quietFor_ = silent ? quietFor_ + n : 0;
+    quietFor_ = silent && jsRoundInt(g(kKeep)) != 1 ? quietFor_ + n : 0;   // (kept running: never counts as quiet)
     if (resting_) {
-      if (silent) { std::fill(outputs[0], outputs[0] + n, 0.0f); std::fill(outputs[1], outputs[1] + n, 0.0f); return; }
+      if (silent && quietFor_ > 0) { std::fill(outputs[0], outputs[0] + n, 0.0f); std::fill(outputs[1], outputs[1] + n, 0.0f); return; }
       resting_ = false;   // (level_ is 0: the noises fade back in)
     }
     const bool levelUp = !(quietFor_ > kRestAfter * sr);
@@ -231,7 +231,7 @@ void registerGroove(NodeRegistry& registry) {
   type.latency = [](const std::map<std::string, double>& settings, double) { return jsRoundInt(settings.at("quality")) == 1 ? static_cast<double>(oversampleLatency(4)) : 0.0; };
   type.params = {
     {"speed", 0, 2, 0, true}, {"warp", 0, 1, 0}, {"wear", 0, 1, 0}, {"tracing", 0, 1, 0}, {"dust", 0, 1, 0}, {"scratch", 0, 1, 0},
-    {"stuck", 0, 1, 0}, {"pops", 0, 1, 0}, {"surface", 0, 1, 0}, {"rumble", 0, 1, 0}, {"mix", 0, 1, 1}, {"quality", 0, 1, 0, true},
+    {"stuck", 0, 1, 0}, {"pops", 0, 1, 0}, {"surface", 0, 1, 0}, {"rumble", 0, 1, 0}, {"mix", 0, 1, 1}, {"quality", 0, 1, 0, true}, {"keep", 0, 1, 0, true},
   };
   type.create = [](const NodeContext& context) { return std::make_unique<Groove>(context); };
   registry.add(std::move(type));
