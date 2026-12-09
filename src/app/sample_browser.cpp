@@ -186,8 +186,51 @@ SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& previe
   ImGui::SameLine(0, 10 * scale);
   if (bookmarkButton("##markhere", bookmarkIndex(state.folder.string()) >= 0, "Bookmark this folder")) toggleBookmark(state.folder.string());
 
+  // the keys, while a sample slot waits for a file: Up/Down pick (and preview), Enter opens a folder or loads the file, Backspace goes up, Esc stops
+  const auto pick = [&](int i) {
+    state.selected = i;
+    state.error.clear();
+    state.scrollTo = true;
+    preview.stop();
+    const SampleBrowserState::Entry& e = state.entries[static_cast<std::size_t>(i)];
+    if (e.folder) return;
+    state.tooBig = static_cast<double>(e.size) > limitMB * 1024 * 1024;
+    state.clip.reset();
+    state.peaks.clear();
+    if (!state.tooBig) read(state, preview, state.folder / e.name);
+  };
+  if (state.keys && !ImGui::GetIO().WantTextInput) {
+    const int count = static_cast<int>(state.entries.size());
+    if (count > 0) {
+      int next = state.selected < 0 ? -1 : state.selected;
+      if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) next = std::min(count - 1, next + 1);
+      if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) next = std::max(0, next - 1);
+      if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) next = std::min(count - 1, next + 10);
+      if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) next = std::max(0, next - 10);
+      if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) next = 0;
+      if (ImGui::IsKeyPressed(ImGuiKey_End, false)) next = count - 1;
+      if (next != state.selected && next >= 0) pick(next);
+    }
+    if ((ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) && state.selected >= 0 && state.selected < count) {
+      const SampleBrowserState::Entry& e = state.entries[static_cast<std::size_t>(state.selected)];
+      if (e.folder) { preview.stop(); state.folder /= e.name; list(state); }
+      else { result.load = true; result.file = state.folder / e.name; }
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Backspace, false) && state.folder.has_parent_path() && state.folder.parent_path() != state.folder) {
+      preview.stop();
+      state.folder = state.folder.parent_path();
+      list(state);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { preview.stop(); result.cancel = true; }
+  }
+
   const float listHeight = std::max(60.0f * scale, ImGui::GetContentRegionAvail().y - 150 * scale);
   ImGui::BeginChild("samplelist", ImVec2(0, listHeight), false, ImGuiWindowFlags_NoNav);
+  if (state.keys) {   // the accent bar: the list has the keys
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + ImGui::GetContentRegionAvail().x, at.y + 2 * scale), kAccent);
+    ImGui::Dummy(ImVec2(0, 3 * scale));
+  }
   for (int i = 0; i < static_cast<int>(state.entries.size()); i++) {
     const SampleBrowserState::Entry& e = state.entries[static_cast<std::size_t>(i)];
     const std::string label = (e.folder ? "[" + e.name + "]" : e.name) + "##e" + std::to_string(i);
@@ -198,6 +241,7 @@ SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& previe
       ImGui::PopID();
     } else ImGui::Dummy(ImVec2(ImGui::GetTextLineHeight(), ImGui::GetTextLineHeight()));
     ImGui::SameLine(0, 4 * scale);
+    if (i == state.selected && state.scrollTo) { ImGui::SetScrollHereY(0.5f); state.scrollTo = false; }
     if (ImGui::Selectable(label.c_str(), i == state.selected, ImGuiSelectableFlags_AllowDoubleClick)) {
       if (e.folder && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         preview.stop();

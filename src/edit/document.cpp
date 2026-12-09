@@ -1529,6 +1529,13 @@ std::vector<std::string> instrumentsPlaying(const Project& project, const std::s
   return out;
 }
 
+void PinSampleSlots::apply(Project& project) {
+  before_ = project.samples;
+  for (const auto& [id, slot] : slots_) if (project.samples.is_object() && project.samples.contains(id)) project.samples[id]["slot"] = slot;
+}
+
+void PinSampleSlots::revert(Project& project) { project.samples = before_; }
+
 void RemoveSample::apply(Project& project) {
   before_ = project.samples;
   project.samples.erase(id_);

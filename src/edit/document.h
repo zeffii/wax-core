@@ -722,6 +722,20 @@ private:
   bool fold_;
 };
 
+// The slots of the sample list, written into the samples ("slot", from 0), so each sample keeps its number when another one comes or
+// goes (as on Impulse Tracker's sample list, which keeps its gaps). Undo puts the samples back as they were.
+class PinSampleSlots final : public Edit {
+public:
+  explicit PinSampleSlots(std::vector<std::pair<std::string, int>> slots) : slots_(std::move(slots)) {}
+  void apply(Project& project) override;
+  void revert(Project& project) override;
+  std::string label() const override { return "Sample slots"; }
+
+private:
+  std::vector<std::pair<std::string, int>> slots_;
+  Json before_;
+};
+
 // A sample taken out of the project. Refused (std::runtime_error from the constructor's check, see usersOfSample) while an instrument plays it.
 // Undo puts it back in its place.
 class RemoveSample final : public Edit {

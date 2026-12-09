@@ -40,6 +40,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
     else if (session->screen == Screen::Sample) session->browserTab = 2;
     else if (session->screen == Screen::Song || session->screen == Screen::Pattern) session->browserTab = 0;
   }
+  if (session->sampleView.loadSlot >= 0) session->browserTab = 2;   // a sample slot waits for a file: the Samples tab, with the keys
   const bool hasOptions = (session->screen == Screen::Song || session->screen == Screen::Pattern || session->screen == Screen::Instrument) && session->browserTab != 2;   // (the Samples tab takes the whole panel)
   const float panelH = ImGui::GetContentRegionAvail().y;
   float optionsH = hasOptions ? (session->browserOptions > 0 ? session->browserOptions * scale : panelH * 0.5f) : 0.0f;
@@ -86,7 +87,11 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
     if (!any) ImGui::TextColored(dim, "none yet: pick a file below");
     ImGui::PopFont();
     if (songList) ImGui::Separator();
+    app::SampleView& slots = session->sampleView;
+    if (slots.loadSlot >= 0 && session->screen != Screen::Sample) slots.loadSlot = -1;   // (it waits only while the Sample screen is shown)
+    session->sampleBrowser.keys = slots.loadSlot >= 0;
     const app::SampleBrowserResult picked = app::drawSampleBrowser(session->sampleBrowser, player.preview(), std::filesystem::path(options.path).parent_path(), app::settings().sampleAskMB, session->screen == Screen::Sample ? session->sampleView.selected : std::string());
+    if (picked.cancel) { slots.loadSlot = -1; slots.quietFrame = ImGui::GetFrameCount(); slots.status = "Load cancelled."; }
     if (picked.load) {
       try {
         const StereoAudio audio = readWav(picked.file.string());
@@ -100,6 +105,20 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
           doc.apply(std::make_unique<SetSample>(id, writeSample(next, doc.project().samples[id]), "Replace sample " + id));
           session->sampleView.selFrom = session->sampleView.selTo = session->sampleView.head = 0;
           session->editStatus = "Replaced " + id + ".";
+        } else if (slots.loadSlot >= 0) {   // into the slot that asked for it (Load on an empty slot), the list taking the keys back
+          const std::string id = uniqueSampleId(doc.project().samples, sampleIdFromName(picked.file.filename().string()));
+          app::addSampleAtSlot(doc, id, encoded, slots.loadSlot);
+          char text[64];
+          std::snprintf(text, sizeof text, "Loaded into slot %02X.", slots.loadSlot + 1);
+          slots.status = text;
+          slots.selected = id;
+          slots.selFrom = slots.selTo = slots.head = 0;
+          slots.viewFrom = slots.viewTo = 0;
+          slots.listSlot = slots.loadSlot;
+          slots.loadSlot = -1;
+          slots.quietFrame = ImGui::GetFrameCount();
+          slots.focus = app::SampleView::Focus::List;
+          session->editStatus = "Loaded " + id + ".";
         } else {
           const std::string id = uniqueSampleId(doc.project().samples, sampleIdFromName(picked.file.filename().string()));
           doc.apply(std::make_unique<AddSample>(id, encodeSample(audio.sampleRate, audio.left, stereo ? audio.right : std::vector<float>())));

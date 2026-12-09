@@ -31,11 +31,14 @@ struct SampleBrowserState {
   double rate = 0;
   bool stereo = false;
   bool tooBig = false;            // over the size limit and not yet asked for
+  bool keys = false;              // the browser has the keyboard (a sample slot waits for a file): Up/Down, Enter, Backspace, Esc
+  bool scrollTo = false;          // (the list scrolls to the picked entry, moved to with the keys)
 };
 
 struct SampleBrowserResult {
   bool load = false;                // the picked file should be loaded into the project
   bool replace = false;             // ...into the sample named in `replaceId` instead of as a new one
+  bool cancel = false;              // Esc while the browser had the keys
   std::filesystem::path file;
 };
 

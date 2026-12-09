@@ -346,6 +346,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   app::PatternListResult listed2;
   std::string laneInstrument;
   FrameContext frame{session, options, player, doc, editor, song, selectedLane, laneInstrument, playing, tick, follow, playFromRequest, held, octave, perBeat, perBar, scale, statusH, mixerShown};
+  if (session->sampleView.loadSlot >= 0 && session->screen == Screen::Sample) session->showBrowser = true;   // a sample slot waits for a file from it
   if (session->showBrowser) drawBrowser(frame, listed, listed2, railGap, below);
     bool listEdited = false;
     if (listed) editor.setLane(listed->id, player.engine().laneColumns(listed->id));

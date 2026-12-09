@@ -29,10 +29,54 @@ const ImGuiKey kKeys[] = {
     ImGuiKey_Q, ImGuiKey_2, ImGuiKey_W, ImGuiKey_3, ImGuiKey_E, ImGuiKey_R, ImGuiKey_5, ImGuiKey_T, ImGuiKey_6, ImGuiKey_Y,
     ImGuiKey_7, ImGuiKey_U, ImGuiKey_I, ImGuiKey_9, ImGuiKey_O, ImGuiKey_0, ImGuiKey_P};
 
+}  // namespace
+
+std::vector<std::string> sampleSlots(const Project& project) {
+  constexpr int kSlots = 24, kMostSlots = 4096;
+  std::vector<std::string> slots(kSlots), loose;
+  if (project.samples.is_object())
+    for (const auto& [id, sample] : project.samples.items()) {
+      if (isPoolSample(id)) continue;
+      const int k = sample.contains("slot") && sample["slot"].is_number_integer() ? sample["slot"].get<int>() : -1;
+      if (k < 0 || k >= kMostSlots) { loose.push_back(id); continue; }
+      if (static_cast<int>(slots.size()) <= k) slots.resize(static_cast<std::size_t>(k) + 1);
+      if (slots[static_cast<std::size_t>(k)].empty()) slots[static_cast<std::size_t>(k)] = id; else loose.push_back(id);   // (two claim one slot: the second moves)
+    }
+  std::size_t free = 0;
+  for (const std::string& id : loose) {
+    while (free < slots.size() && !slots[free].empty()) free++;
+    if (free == slots.size()) slots.emplace_back();
+    slots[free] = id;
+  }
+  if (!slots.back().empty()) slots.emplace_back();   // room for one more
+  return slots;
+}
+
+void addSampleAtSlot(Document& document, const std::string& id, Json sample, int slot) {
+  const std::vector<std::string> slots = sampleSlots(document.project());
+  std::vector<std::pair<std::string, int>> pins;
+  for (std::size_t k = 0; k < slots.size(); k++) if (!slots[k].empty()) pins.emplace_back(slots[k], static_cast<int>(k));
+  if (slot >= 0 && slot < static_cast<int>(slots.size()) && slots[static_cast<std::size_t>(slot)].empty()) sample["slot"] = slot;
+  std::vector<std::unique_ptr<Edit>> parts;
+  parts.push_back(std::make_unique<PinSampleSlots>(std::move(pins)));
+  parts.push_back(std::make_unique<AddSample>(id, std::move(sample)));
+  document.apply(std::make_unique<Batch>(std::string(), "Load sample " + id, std::move(parts)));
+}
+
+namespace {
+
+// The song's samples in the order of their slots (the empty slots left out).
 std::vector<std::string> sampleIds(const Project& project) {
   std::vector<std::string> ids;
-  if (project.samples.is_object()) for (const auto& [id, sample] : project.samples.items()) if (!isPoolSample(id)) ids.push_back(id);
+  for (const std::string& id : sampleSlots(project)) if (!id.empty()) ids.push_back(id);
   return ids;
+}
+
+// Every sample's slot, written into the samples: one edit to go first in a batch that adds or removes one, so the others keep their numbers.
+std::unique_ptr<Edit> pinSlots(const std::vector<std::string>& slots, const std::string& leaveOut = {}) {
+  std::vector<std::pair<std::string, int>> pins;
+  for (std::size_t k = 0; k < slots.size(); k++) if (!slots[k].empty() && slots[k] != leaveOut) pins.emplace_back(slots[k], static_cast<int>(k));
+  return std::make_unique<PinSampleSlots>(std::move(pins));
 }
 
 // The view: the frames shown. A zoom of 0, 0 shows the whole sample.
@@ -275,11 +319,111 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
     }
     return made;
   };
-  if (ids.empty()) {
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "No samples yet. Load a sound file in the browser's Samples tab, or record one:");
-    const bool made = recordButton();
+  const ImGuiIO& io = ImGui::GetIO();
+  const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(kDimText);
+  const std::vector<std::string> slots = sampleSlots(document.project());
+  if (v.listSlot < 0) for (std::size_t k = 0; k < slots.size(); k++) if (!slots[k].empty() && slots[k] == v.selected) v.listSlot = static_cast<int>(k);
+  v.listSlot = std::clamp(v.listSlot, 0, static_cast<int>(slots.size()) - 1);
+
+  // Three places take the keyboard, as on Impulse Tracker's sample screen: the list, the settings and the waveform. Tab and Shift+Tab
+  // go round them (a click on one also picks it); the one with the keys has an accent bar at its top.
+  const bool keysFree = !io.WantTextInput && !v.sliceOpen && v.loadSlot < 0 && v.quietFrame != ImGui::GetFrameCount() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);   // (while a slot waits for a file the browser has them)
+  if (keysFree && !io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
+    v.focus = static_cast<SampleView::Focus>((static_cast<int>(v.focus) + (io.KeyShift ? 2 : 1)) % 3);
+    v.typing = -1;
+  }
+  const auto focusBar = [&](SampleView::Focus zone, float width) {   // the accent bar of the place with the keys
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + width, at.y + 2 * scale), v.focus == zone ? kAccent : dimAlpha(40));
+    ImGui::Dummy(ImVec2(width, 4 * scale));
+  };
+
+  const auto removeSample = [&]() {   // only when no instrument plays it; the neighbour is chosen next
+    const std::vector<std::string> users = instrumentsPlaying(document.project(), v.selected);
+    if (!users.empty()) { v.status = "\"" + v.selected + "\" is used by " + users.front() + (users.size() > 1 ? " and others." : "."); return false; }
+    const std::string gone = v.selected;
+    std::vector<std::unique_ptr<Edit>> parts;
+    parts.push_back(pinSlots(slots, gone));   // (the others keep their numbers: the slot it had stays empty)
+    parts.push_back(std::make_unique<RemoveSample>(gone));
+    document.apply(std::make_unique<Batch>(std::string(), "Remove sample " + gone, std::move(parts)));
+    v.selected.clear();
+    v.status = "Removed " + gone + ": its slot is free.";
+    return true;
+  };
+  const auto removeAt = [&](const std::string& id) { select(v, id); return removeSample(); };
+  const auto startLoad = [&](int slot) {   // an empty slot asks the browser for a file: Enter there loads it into this slot
+    v.loadSlot = slot;
+    v.listSlot = slot;
+    v.focus = SampleView::Focus::List;
+    v.status = "Pick a file in the browser (Up/Down, Enter opens a folder or loads the file, Backspace goes up, Esc cancels).";
+  };
+
+  // ---- the list: the slots, numbered as the sample column counts them; a sample in each, or an empty one with Load ----
+  const float listW = 190 * scale;
+  const auto drawList = [&]() {
+    bool edited = false;
+    ImGui::BeginChild("samplelist", ImVec2(listW, 0), false);
+    focusBar(SampleView::Focus::List, listW - 8 * scale);
+    const float right = ImGui::GetContentRegionAvail().x;
+    for (std::size_t k = 0; k < slots.size(); k++) {
+      const std::string& id = slots[k];
+      ImGui::PushID(static_cast<int>(k));
+      char line[96];
+      const bool cursor = static_cast<int>(k) == v.listSlot;
+      if (!id.empty()) {
+        std::snprintf(line, sizeof line, "%02X %s", static_cast<int>(k + 1), id.c_str());
+        if (textButton(line, id == v.selected)) { select(v, id); v.listSlot = static_cast<int>(k); v.focus = SampleView::Focus::List; }
+        ImGui::SameLine(right - ImGui::CalcTextSize("x").x - 4 * scale);
+        if (textButton("x") && !edited) edited = removeAt(id);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove this sample from its slot (when no instrument plays it)");
+      } else {
+        std::snprintf(line, sizeof line, "%02X %s", static_cast<int>(k + 1), v.loadSlot == static_cast<int>(k) ? "waiting for a file" : "...");
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        if (cursor) ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + right, at.y + ImGui::GetTextLineHeight()), dimAlpha(30));
+        ImGui::TextColored(v.loadSlot == static_cast<int>(k) ? ImGui::ColorConvertU32ToFloat4(kAccent) : dim, "%s", line);
+        ImGui::SameLine(right - ImGui::CalcTextSize("Load").x - 4 * scale);
+        if (textButton("Load", v.loadSlot == static_cast<int>(k))) startLoad(static_cast<int>(k));
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Load a file into this slot from the browser (Enter in the list does it too)");
+      }
+      if (cursor && v.scrollList) { ImGui::SetScrollHereY(0.5f); v.scrollList = false; }
+      ImGui::PopID();
+    }
+    ImGui::Spacing();
+    if (recordButton()) edited = true;
+    ImGui::EndChild();
+    return edited;
+  };
+  // the list's keys: Up/Down (Page Up/Down, Home/End) walk the slots, empty ones too; Enter: a sample's settings, or Load on an empty slot;
+  // Delete: the sample out of its slot
+  const auto listKeys = [&]() {
+    if (!(keysFree && v.focus == SampleView::Focus::List && !io.KeyCtrl && !io.KeyAlt)) return false;
+    const int last = static_cast<int>(slots.size()) - 1;
+    int next = std::clamp(v.listSlot, 0, last);
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) next--;
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) next++;
+    if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) next -= 8;
+    if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) next += 8;
+    if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) next = 0;
+    if (ImGui::IsKeyPressed(ImGuiKey_End, false)) next = last;
+    next = std::clamp(next, 0, last);
+    if (next != v.listSlot) { v.listSlot = next; v.scrollList = true; if (!slots[static_cast<std::size_t>(next)].empty()) select(v, slots[static_cast<std::size_t>(next)]); }
+    const std::string& here = slots[static_cast<std::size_t>(v.listSlot)];
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
+      if (here.empty()) startLoad(v.listSlot); else v.focus = SampleView::Focus::Params;
+    }
+    if (!io.KeyShift && !here.empty() && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) return removeAt(here);
+    return false;
+  };
+
+  if (ids.empty()) {   // the empty slots, and beside them how to fill one
+    const bool made = drawList();
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    const bool keyed = listKeys();
+    ImGui::TextColored(dim, "No samples yet: Load on a slot picks a file in the browser, or record what you hear.");
     if (!v.status.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kWarm), "%s", v.status.c_str());
-    return made;
+    ImGui::EndGroup();
+    return made || keyed;
   }
   if (std::find(ids.begin(), ids.end(), v.selected) == ids.end()) select(v, ids.front());
   if (v.cacheId != v.selected || v.cacheRevision != document.revision()) {   // decode once per change, not once per frame
@@ -294,66 +438,10 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
   }
   EditableSample& s = v.cache;
   const int frames = s.frames();
-  const ImGuiIO& io = ImGui::GetIO();
-  const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(kDimText);
-
-  // Three places take the keyboard, as on Impulse Tracker's sample screen: the list, the settings and the waveform. Tab and Shift+Tab
-  // go round them (a click on one also picks it); the one with the keys has an accent bar at its top.
-  const bool keysFree = !io.WantTextInput && !v.sliceOpen && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
-  if (keysFree && !io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
-    v.focus = static_cast<SampleView::Focus>((static_cast<int>(v.focus) + (io.KeyShift ? 2 : 1)) % 3);
-    v.typing = -1;
-  }
-  const auto focusBar = [&](SampleView::Focus zone, float width) {   // the accent bar of the place with the keys
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + width, at.y + 2 * scale), v.focus == zone ? kAccent : dimAlpha(40));
-    ImGui::Dummy(ImVec2(width, 4 * scale));
-  };
-
-  const auto removeSample = [&]() {   // only when no instrument plays it; the neighbour is chosen next
-    const std::vector<std::string> users = instrumentsPlaying(document.project(), v.selected);
-    if (!users.empty()) { v.status = "\"" + v.selected + "\" is used by " + users.front() + (users.size() > 1 ? " and others." : "."); return false; }
-    const auto at = std::find(ids.begin(), ids.end(), v.selected) - ids.begin();
-    document.apply(std::make_unique<RemoveSample>(v.selected));
-    const std::vector<std::string> rest = sampleIds(document.project());
-    v.selected.clear();
-    if (!rest.empty()) select(v, rest[std::min<std::size_t>(static_cast<std::size_t>(at), rest.size() - 1)]);
-    return true;
-  };
-
-  // ---- the list: the song's samples, numbered as the sample column counts them ----
-  const float listW = 190 * scale;
-  ImGui::BeginChild("samplelist", ImVec2(listW, 0), false);
-  focusBar(SampleView::Focus::List, listW - 8 * scale);
-  for (std::size_t i = 0; i < ids.size(); i++) {
-    ImGui::PushID(ids[i].c_str());
-    char line[96];
-    std::snprintf(line, sizeof line, "%02X %s", static_cast<int>(i + 1), ids[i].c_str());
-    if (textButton(line, ids[i] == v.selected)) { select(v, ids[i]); v.focus = SampleView::Focus::List; }
-    if (ids[i] == v.selected && v.scrollList) { ImGui::SetScrollHereY(0.5f); v.scrollList = false; }
-    ImGui::PopID();
-  }
-  ImGui::Spacing();
-  if (textButton("remove")) { if (removeSample()) return true; }
-  if (recordButton()) { ImGui::EndChild(); return true; }
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the chosen sample from the song, when no instrument plays it (Delete in the list)");
-  ImGui::EndChild();
+  if (drawList()) return true;
   ImGui::SameLine();
   ImGui::BeginGroup();
-  if (keysFree && v.focus == SampleView::Focus::List && !io.KeyCtrl && !io.KeyAlt && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Delete, false) && removeSample()) { ImGui::EndGroup(); return true; }
-  if (keysFree && v.focus == SampleView::Focus::List && !io.KeyCtrl && !io.KeyAlt) {   // Up/Down, Page Up/Down, Home/End: another sample; Enter: its settings
-    const int at = static_cast<int>(std::find(ids.begin(), ids.end(), v.selected) - ids.begin()), last = static_cast<int>(ids.size()) - 1;
-    int next = at;
-    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) next--;
-    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) next++;
-    if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) next -= 8;
-    if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) next += 8;
-    if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) next = 0;
-    if (ImGui::IsKeyPressed(ImGuiKey_End, false)) next = last;
-    next = std::clamp(next, 0, last);
-    if (next != at) { select(v, ids[static_cast<std::size_t>(next)]); v.scrollList = true; }
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) v.focus = SampleView::Focus::Params;
-  }
+  if (listKeys()) { ImGui::EndGroup(); return true; }
 
   // ---- the settings: one list of fields, walked with Up/Down and changed with Left/Right (Shift and Ctrl: bigger steps), Space flips
   // the loops on and off, Enter types a value (Esc lets it be). The mouse: a click picks a field, a double-click types, the levels drag. ----
@@ -864,7 +952,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
   }
 
   // ---- the keys (the text boxes have the keyboard when one is active) ----
-  if (!io.WantTextInput && !v.sliceOpen && frames > 0) {   // the waveform's own keys, as the web: with the mouse over it, or after a click on it
+  if (!io.WantTextInput && !v.sliceOpen && v.loadSlot < 0 && v.quietFrame != ImGui::GetFrameCount() && frames > 0) {   // the waveform's own keys, as the web: with the mouse over it, or after a click on it
     const bool overWave = hovered || v.focus == SampleView::Focus::Wave;
     if (overWave && !io.KeyAlt && keysFree) {   // Left/Right: the playhead a frame (Ctrl: a pixel of the view); Shift: the selection grows with it; Home/End: the ends
       const int pixel = std::max(1, static_cast<int>(std::lround((span.to - span.from) / std::max(1.0f, size.x))));
@@ -947,7 +1035,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
         next[i] = to;
         changed |= commitSlices(next, to);
       }
-      if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !(v.focus == SampleView::Focus::Params && (v.field == 5 || v.field == 9))) { audition(v, preview, kRootNote, v.head); v.heldKey = ImGuiKey_Space; }   // plays at its root note, from the playhead
+      if (v.loadSlot < 0 && ImGui::IsKeyPressed(ImGuiKey_Space, false) && !(v.focus == SampleView::Focus::Params && (v.field == 5 || v.field == 9))) { audition(v, preview, kRootNote, v.head); v.heldKey = ImGuiKey_Space; }   // plays at its root note, from the playhead
       for (int i = 0; i < static_cast<int>(sizeof kKeys / sizeof kKeys[0]); i++) {
         if (!ImGui::IsKeyPressed(kKeys[i], false)) continue;
         const int note = std::clamp(12 * (v.octave + 1) + i, 0, 127);

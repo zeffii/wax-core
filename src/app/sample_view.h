@@ -64,12 +64,22 @@ struct SampleView {
   char typed[64] = {};
   bool typeFocus = false;              // (the text box takes the keys on its first frame)
   bool scrollList = false;
+  int listSlot = -1;                   // the slot the list's cursor is on (empty slots too); -1: the chosen sample's
+  int quietFrame = -1;                 // the frame a load from the browser ended in: its Enter or Esc goes no further
+  int loadSlot = -1;                   // an empty slot waiting for a file from the browser (Load), -1 none: the browser has the keys meanwhile
 
   // recording what you hear into a new sample: what has come in so far (emptied from the recorder every frame, on any screen)
   std::vector<float> recLeft, recRight;
   bool recFromCard = false;                   // what's recorded: Wax's own output, or the sound card's (every program playing)
   std::shared_ptr<Loopback> loopback;         // open while recording the sound card             // the list scrolls to the chosen sample (it was moved to with the keys)
 };
+
+// The sample list's slots, as Impulse Tracker's: at least 24, each holding a sample's id or empty. A sample with a "slot" keeps it; the others
+// fill the free slots in the order of the file. There is always an empty slot after the last sample.
+std::vector<std::string> sampleSlots(const Project& project);
+
+// Loads `sample` (as the file keeps it: see encodeSample) as `id` into the empty slot `slot`, the others keeping theirs: one undo step.
+void addSampleAtSlot(Document& document, const std::string& id, Json sample, int slot);
 
 // Draws the screen filling the space it is called in. True when the project changed (the caller then runs syncSamples).
 // `recorder` and `rate`: the output's, for recording what you hear into a new sample.
