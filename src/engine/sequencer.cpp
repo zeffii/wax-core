@@ -126,6 +126,15 @@ void Sequencer::resetTempo() {
 }
 
 // The tempo now: the master lane's values when there is one, else the song's.
+int Sequencer::heardTick() {
+  const int lag = playing_ ? runtime_.alignment() + runtime_.carveLatency() : 0;
+  if (lag <= 0) return tick_;
+  const double through = tickLen_ > 0 ? std::max(0.0, std::min(65535.0, std::floor((1 - countdown_ / tickLen_) * 65536))) : 0;   // as the web's transport[2]
+  const Tempo now = tempo();
+  const double heard = std::max(0.0, tick_ + through / 65536 - lag / (sampleRate_ * 60 / (now.bpm * now.tpb)));
+  return static_cast<int>(std::floor(heard));
+}
+
 Sequencer::Tempo Sequencer::tempo() const {
   const MasterSlots& m = song_.master;
   if (!m.present()) return {song_.bpm, clamp(song_.swing, 0.5, 0.75), song_.ticksPerBeat};

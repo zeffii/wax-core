@@ -63,6 +63,9 @@ public:
 
   bool playing() const { return playing_; }
   int tick() const { return tick_; }
+  // The tick being heard (audio thread): with delay compensation on, what is heard is the slowest chain late, so this is where the
+  // sound is, not where the song is (as the web's transport). Without it, the same as tick().
+  int heardTick();
 
 private:
   struct CommandTable;

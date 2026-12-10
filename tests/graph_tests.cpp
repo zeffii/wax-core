@@ -598,3 +598,21 @@ WAX_TEST("graph", testMetaRowsFollowExposed) {
   check(widthBack, "showing it again puts a blank cell back where the grid lists it");
   std::printf("ok: meta rows follow exposed\n");
 }
+
+// With delay compensation on, the position shown is where the sound is (the slowest chain late), as the web's transport.
+WAX_TEST("graph", testHeardTick) {
+  const wax::Project project = wax::loadProject(std::string(WAX_TEST_SONGS) + "/simplify-latency.wax");   // a machine with simplify (one 2048 frame late)
+  wax::Engine on(project, 48000, 1, true), off(project, 48000, 1, false);
+  check(on.runtime().alignment() == 2047, "the slowest chain is simplify's frame");
+  std::vector<float> l(wax::kEngineBlock), r(wax::kEngineBlock);
+  bool behind = false, ahead = false;
+  for (wax::Engine* e : {&on, &off}) e->sequencer().play(0);
+  for (int b = 0; b < 400; b++) {
+    on.sequencer().process(l.data(), r.data(), wax::kEngineBlock);
+    off.sequencer().process(l.data(), r.data(), wax::kEngineBlock);
+    if (on.sequencer().heardTick() < on.sequencer().tick()) behind = true;
+    if (on.sequencer().heardTick() > on.sequencer().tick()) ahead = true;
+    check(off.sequencer().heardTick() == off.sequencer().tick(), "off: the position is the song's");
+  }
+  check(behind && !ahead, "on: the position heard is sometimes a tick behind the song's, never ahead");
+}

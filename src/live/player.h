@@ -133,7 +133,7 @@ private:
     peak_.store(p, std::memory_order_relaxed);
     if (pl > levelL_.load(std::memory_order_relaxed)) levelL_.store(pl, std::memory_order_relaxed);
     if (pr > levelR_.load(std::memory_order_relaxed)) levelR_.store(pr, std::memory_order_relaxed);
-    tick_.store(engine_.sequencer().tick(), std::memory_order_relaxed);
+    tick_.store(engine_.sequencer().heardTick(), std::memory_order_relaxed);   // (where the sound is: the slowest chain late with delay compensation on, as the web)
     playing_.store(engine_.sequencer().playing(), std::memory_order_relaxed);
   }
 
