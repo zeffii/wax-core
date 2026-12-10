@@ -29,6 +29,14 @@ call "%~dp0build.bat" nopause
 set "APP=build\Release\wax-app.exe"
 if not exist "%APP%" set "APP=build\wax-app.exe"
 echo.
+rem the commit this build is of (and webtracker's, the tables are generated from it)
+<nul set /p "=wax-core:   "
+git log -1 --format="%%h  %%ad  %%s" --date=short
+if exist "%WEBTRACKER%\.git" (
+  <nul set /p "=webtracker: "
+  git -C "%WEBTRACKER%" log -1 --format="%%h  %%ad  %%s" --date=short
+)
+echo.
 echo Space: pull and build again    R: run wax-app    Q: close
 rem (choice can't take Space, so PowerShell reads the key)
 for /f "usebackq delims=" %%k in (`powershell -NoProfile -Command "[Console]::ReadKey($true).Key"`) do set "KEY=%%k"

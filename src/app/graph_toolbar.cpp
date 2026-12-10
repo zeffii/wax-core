@@ -10,9 +10,9 @@ namespace wax::app {
 
 namespace {
 
-constexpr int kSwitches = 6;
+constexpr int kSwitches = 7;
 
-enum class Kind { Grid, Snap, Dashed, Straight, Pull, HideCc };
+enum class Kind { Grid, Snap, Dashed, Straight, Pull, HideCc, Samples };
 
 struct Switch {
   Kind kind;
@@ -27,6 +27,7 @@ const Switch kList[kSwitches] = {
     {Kind::Straight, "Straight short wires", "wires between close nodes go straight instead of in an S-curve"},
     {Kind::Pull, "Pull out", "dragging a node far out of its chain takes it out of the wires"},
     {Kind::HideCc, "Hide command parameters", "leaves out, in the parameter view, the parameters a command writes from a pattern"},
+    {Kind::Samples, "Sample pictures", "along the bottom of the graph, a small picture of each sample the machine's sampler plays, with a playhead for each voice sounding from it"},
 };
 
 constexpr int kDefaultStraight = 60;   // what the switch turns the distance back on to
@@ -40,6 +41,7 @@ bool isOn(Kind kind) {
     case Kind::Straight: return s.wireStraight > 0;
     case Kind::Pull: return s.graphPullOut;
     case Kind::HideCc: return s.pvHideCc;
+    case Kind::Samples: return s.sampleStrip;
   }
   return false;
 }
@@ -53,6 +55,7 @@ void flip(Kind kind) {
     case Kind::Straight: s.wireStraight = s.wireStraight > 0 ? 0 : kDefaultStraight; break;
     case Kind::Pull: s.graphPullOut = !s.graphPullOut; break;
     case Kind::HideCc: s.pvHideCc = !s.pvHideCc; break;
+    case Kind::Samples: s.sampleStrip = !s.sampleStrip; break;
   }
   saveSettings();
 }
@@ -85,6 +88,10 @@ void drawIcon(ImDrawList* dl, Kind kind, ImVec2 lo, float u, ImU32 ink) {   // u
     case Kind::HideCc:   // two parentheses
       dl->PathArcTo(at(9, 8), 3.2f * u, 1.9f, 4.38f); dl->PathStroke(ink, 0, w);
       dl->PathArcTo(at(10, 8), 3.2f * u, -1.24f, 1.24f); dl->PathStroke(ink, 0, w);
+      break;
+    case Kind::Samples:   // a small waveform, a playhead through it
+      for (const auto& [x, h] : {std::pair{2.0f, 2.0f}, {4.0f, 4.5f}, {6.0f, 3.5f}, {8.0f, 2.5f}, {10.0f, 1.8f}, {12.0f, 1.2f}, {14.0f, 0.8f}}) dl->AddLine(at(x, 8 - h), at(x, 8 + h), ink, std::max(1.0f, 0.9f * u));
+      dl->AddLine(at(9, 2), at(9, 14), ink, w);
       break;
   }
 }

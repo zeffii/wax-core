@@ -7,6 +7,7 @@
 #include <map>
 #include <vector>
 
+#include "app/config.h"
 #include "app/theme.h"
 #include "core/probe.h"
 #include "project/samples.h"
@@ -65,10 +66,17 @@ void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& proj
   const Instrument* instrument = nullptr;
   for (const Instrument& i : project.instruments) if (i.id == instrumentId) instrument = &i;
   if (!instrument) return;
+  if (!settings().sampleStrip) return;
+  // the node picked when it plays samples, else the first that does (a sampler, an IT or XM channel: any with samples of its own)
   std::string sampler;
-  for (const GraphNode& n : instrument->graph.nodes) if (n.type == "sampler" && (sampler.empty() || n.id == node)) sampler = n.id;
-  if (sampler.empty()) return;
-  const std::vector<std::string> ids = sampleSlots(*instrument, sampler);
+  std::vector<std::string> ids;
+  for (const GraphNode& n : instrument->graph.nodes) {
+    std::vector<std::string> list = sampleSlots(*instrument, n.id);
+    std::erase_if(list, [](const std::string& id) { return isPoolSample(id); });
+    if (list.empty()) continue;
+    if (sampler.empty() || n.id == node) { sampler = n.id; ids = std::move(list); }
+    if (n.id == node) break;
+  }
   if (ids.empty()) return;
 
   const float scale = ImGui::GetStyle().FontScaleDpi, gap = 8 * scale, pad = 10 * scale;
