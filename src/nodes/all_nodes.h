@@ -50,6 +50,7 @@ void registerEnvFx(NodeRegistry& registry);
 void registerCtrl(NodeRegistry& registry);
 void registerNotePan(NodeRegistry& registry);
 void registerHpss(NodeRegistry& registry);
+void registerSimplify(NodeRegistry& registry);   // simplify
 void registerBodyBlur(NodeRegistry& registry);
 void registerMbComp(NodeRegistry& registry);
 void registerSpecDyn(NodeRegistry& registry);

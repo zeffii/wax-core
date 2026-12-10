@@ -47,6 +47,7 @@ const NodeRegistry& builtinNodes() {
     registerCtrl(r);
     registerNotePan(r);
     registerHpss(r);
+    registerSimplify(r);
     registerBodyBlur(r);
     registerMbComp(r);
     registerSpecDyn(r);

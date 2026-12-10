@@ -99,6 +99,7 @@ static const struct { const char* type; const char* blurb; } kNodeBlurbs[] = {
     {"specpan", "Pans each frequency to its own place."},
     {"kaleidoscope", "Copies a band of the spectrum across the range."},
     {"hpss", "Splits held tones from hits."},
+    {"simplify", "Keeps the strongest few atoms of the sound; the rest to rest."},
     {"bodyblur", "Blurs the held body, keeps the hits sharp."},
     {"specdyn", "A compressor for every frequency, with a tilt."},
     {"islands", "Keeps islands of the spectrum, drops the rest."},

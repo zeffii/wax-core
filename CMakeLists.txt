@@ -173,7 +173,7 @@ add_library(waxcore
   src/nodes/envfx.cpp
   src/nodes/ctrl.cpp
   src/nodes/notepan.cpp
-  src/nodes/hpss.cpp
+  src/nodes/hpss.cpp src/nodes/simplify.cpp
   src/nodes/bodyblur.cpp
   src/nodes/mbcomp.cpp
   src/nodes/specdyn.cpp
