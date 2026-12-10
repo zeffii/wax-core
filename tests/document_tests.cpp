@@ -210,6 +210,7 @@ WAX_TEST("document", testBlockEdit) {
     doc.undo();
     check(row(3).substr(0, 3) == "...", "one undo takes back both");
     ed.setSampleIndex(0);   // 00 is the first sample (as the channels count them): written too
+    ed.moveTo(5, 0);
     check(ed.typeNote(64) && row(3).substr(0, 10) == "E-4 .. 00 ", "sample index 00 is written: " + row(3));
     doc.undo();
     ed.setSampleIndex(-1);   // off
