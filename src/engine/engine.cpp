@@ -64,17 +64,20 @@ nodeseq::Resolve resolveNodeseq(const Json& graph, const Project& project, const
 
 }  // namespace
 
-Engine::Engine(const Project& project, double sampleRate, int threads)
+Engine::Engine(const Project& project, double sampleRate, int threads, bool delayComp)
     : registry_(), runtime_(sampleRate, registry_.values(), builtinNodes(), kEngineBlock), sequencer_(sampleRate, runtime_) {
   const NodeRegistry& nodeTypes = builtinNodes();
-  runtime_.setDelayComp(false);
+  rate_ = sampleRate;
+  compile_.delayComp = delayComp;
+  compile_.sampleRate = delayComp ? sampleRate : 48000;   // (offline, as webtracker's tools; live, the device's rate, as the web's engine)
+  runtime_.setDelayComp(delayComp);
   runtime_.setThreads(threads);
   for (const Instrument& instrument : project.instruments) instrumentIds_.push_back(instrument.id);
   // Every instrument is compiled, in the order of the file (the master first), which gives the parameters their slots.
   const auto samples = decodeSamples(project.samples);
   for (const Instrument& instrument : project.instruments) {
     try {
-      runtime_.load(compileGraph(graphWithSamplerStereo(instrument, samples), instrument.id, nodeTypes, registry_));
+      runtime_.load(compileGraph(graphWithSamplerStereo(instrument, samples), instrument.id, nodeTypes, registry_, compile_));
     } catch (const std::runtime_error& e) {
       throw std::runtime_error("instrument \"" + instrument.id + "\": " + e.what());
     }
@@ -191,7 +194,7 @@ std::string Engine::sendGraph(const Project& project, const std::string& instrum
     if (instrument.id != instrumentId) continue;
     try {
       const auto samples = decodeSamples(project.samples);
-      auto compiled = std::make_shared<const CompiledGraph>(compileGraph(graphWithSamplerStereo(instrument, samples), instrument.id, builtinNodes(), registry_));
+      auto compiled = std::make_shared<const CompiledGraph>(compileGraph(graphWithSamplerStereo(instrument, samples), instrument.id, builtinNodes(), registry_, compile_));
       if (!runtime_.sendGraph(std::move(compiled))) return "busy, try again";
       for (const GraphNode& node : instrument.graph.nodes) {   // the samples each node plays, after the graph (they are applied in this order)
         const std::vector<std::string> ids = sampleSlots(instrument, node.id);

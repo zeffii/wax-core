@@ -21,6 +21,7 @@
 #include <thread>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -202,6 +203,7 @@ struct Session {
   bool codeFloat = false;                 // the floating code window over the Song and Instrument screens (Ctrl+Alt+L)
   int codeFloatTick = 0;                  // (the tick whose clip it shows when the caret is in another lane)
   app::ChordWindow chords;
+  std::set<std::string> recompile;   // instruments to send to the engine again (the delay compensation switched): tried each frame until taken
   app::InterpolateWindow interpolate;   // Ctrl+I in the pattern editor
   app::ChordBuilder chordBuilder;   // the chord progression builder (native only)
   app::ItChanWindow itchan;
@@ -245,7 +247,7 @@ struct Session {
     repairNoteColumnRows(project);   // (a song saved after a note column was added without its cells reaches the pattern editor whole)
     for (const Instrument& inst : project.instruments) if (inst.id != kMaster && !inst.isMeta) playable.push_back(inst.id);
     keyjazzInstrument = playable.empty() ? std::string() : playable.front();
-    player = std::make_unique<Player>(project, options.rate, options.threads > 0 ? options.threads : app::settings().threads, keyjazzInstrument, true);
+    player = std::make_unique<Player>(project, options.rate, options.threads > 0 ? options.threads : app::settings().threads, keyjazzInstrument, true, app::settings().delayComp);
     doc = std::make_unique<Document>(project);
     editor = std::make_unique<CellEditor>(*doc);
     try {

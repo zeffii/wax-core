@@ -87,6 +87,9 @@ void drawConfigScreen(FrameContext& f) {
   }
   group("Playing", "How the screens behave while the song runs.");
   if (app::checkbox("Follow mode (the grids scroll with the playing row)", &follow)) { cfg.follow = follow; changed = true; }
+  if (app::checkbox("Delay compensation", &cfg.delayComp)) changed = true;
+  ImGui::SameLine();
+  app::helpMark("Lines up what is late: quicker paths inside a machine, and quicker machines, wait for the slowest (spectral and oversampled nodes), so everything lands together on the beat. The whole mix then comes out as late as the slowest machine. Off, nothing is delayed. (The latency button in the status bar switches it too.)");
   group("Graph", "Wire colours by kind of signal, and dashed control wires.");
   colour("Wire colour: audio", cfg.wireAudio);
   colour("Wire colour: control", cfg.wireControl);

@@ -85,7 +85,8 @@ public:
   // Which machines each meta machine plays. Replaces what was set before.
   void setMetaSources(const std::map<std::string, std::vector<std::string>>& map);
 
-  void setDelayComp(bool on);
+  void setDelayComp(bool on);   // before the audio runs
+  void requestDelayComp(bool on) { wantDelayComp_.store(on, std::memory_order_relaxed); }   // while it runs (any thread): taken at the next block
 
   // What the tap nodes have recorded since the last call, in order (see engine/takes.h for turning it into samples).
   std::vector<TakeEvent> drainTakes();
@@ -171,6 +172,7 @@ private:
 
   bool sleepIdle_ = true;
   bool delayComp_ = false;
+  std::atomic<bool> wantDelayComp_{false};
   std::optional<int> maxDelay_;
   std::atomic<std::uint64_t> stamp_{0};   // counts note events, to find the oldest voice (an arp plays notes while its instrument renders)
   std::set<std::string> killed_;       // faded out and reset: not run until a note-on

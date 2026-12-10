@@ -11,6 +11,7 @@
 #include "core/params.h"
 #include "core/spsc.h"
 #include "engine/runtime.h"
+#include "graph/compile.h"
 #include "engine/sequencer.h"
 #include "project/project.h"
 #include "seq/columns.h"
@@ -22,7 +23,11 @@ inline constexpr int kEngineBlock = 128;   // the engine works in blocks of this
 class Engine {
 public:
   // Throws std::runtime_error when the project cannot be played (an unknown node type, a pattern that cannot be read).
-  Engine(const Project& project, double sampleRate, int threads = 1);
+  // delayComp: line up paths of different delay (as the web's Delay compensation); offline renders leave it off, as webtracker's do.
+  Engine(const Project& project, double sampleRate, int threads = 1, bool delayComp = false);
+  // Switches the lining up on or off while playing: every instrument has to be sent again (sendGraph) to take it inside the machines.
+  void setDelayComp(bool on) { compile_.delayComp = on; compile_.sampleRate = on ? rate_ : 48000; runtime_.requestDelayComp(on); }
+  bool delayComp() const { return compile_.delayComp; }
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
@@ -72,6 +77,8 @@ private:
   SpscQueue<std::shared_ptr<void>, 64> sent_, retired_;
   GraphRuntime runtime_;
   Sequencer sequencer_;
+  CompileOptions compile_;   // how the instruments are compiled (the delay compensation)
+  double rate_ = 48000;
   std::vector<std::string> warnings_;
   std::vector<std::string> instrumentIds_;
   std::map<std::string, std::vector<std::string>> labels_;

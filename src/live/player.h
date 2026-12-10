@@ -56,8 +56,8 @@ private:
 // The engine, its commands, and the carry between the engine's block size and whatever size the sound card asks for.
 class Player {
 public:
-  Player(const Project& project, double rate, int threads, std::string instrument, bool loop)
-      : engine_(project, rate, threads), instrument_(std::move(instrument)), once_(!loop), rate_(rate) {
+  Player(const Project& project, double rate, int threads, std::string instrument, bool loop, bool delayComp = false)
+      : engine_(project, rate, threads, delayComp), instrument_(std::move(instrument)), once_(!loop), rate_(rate) {
     for (std::string& id : liveOn_) id.reserve(48);   // (so noting a machine on the audio thread never allocates)
   }
 

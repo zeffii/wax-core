@@ -510,6 +510,18 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     session->screen = Screen::Instrument;
     session->mixer.gotoInstrument.clear();
   }
+  // the delay compensation switched (Config or the status bar): every machine is compiled again, with or without the lining up (as the web)
+  if (app::settings().delayComp != player.engine().delayComp()) {
+    player.engine().setDelayComp(app::settings().delayComp);
+    for (const Instrument& instrument : doc.project().instruments) session->recompile.insert(instrument.id);
+  }
+  if (!session->recompile.empty()) {   // as many as the engine takes this frame; the rest next frame
+    player.engine().collectRetired();
+    for (auto it = session->recompile.begin(); it != session->recompile.end();) {
+      if (player.engine().sendGraph(doc.project(), *it) == "busy, try again") break;
+      it = session->recompile.erase(it);
+    }
+  }
   {   // the wiring changed (an edit, undo or redo): the engine takes the new graph; when it cannot be compiled the change is taken back
     const std::vector<std::string> wiring = syncGraphs(doc, player.engine());
     if (!wiring.empty()) {
@@ -667,6 +679,9 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     ImGui::SameLine(0, 10 * scale);
     if (app::textButton("code", session->codeFloat)) session->codeFloat = !session->codeFloat;   // the floating code window (Song and Instrument screens)
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The code of a code lane in a floating window over the Song and Instrument screens (Ctrl+Alt+L)");
+    ImGui::SameLine(0, 10 * scale);
+    if (app::textButton("latency", app::settings().delayComp)) { app::settings().delayComp = !app::settings().delayComp; app::saveSettings(); }   // (taken up below, as from Config)
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Latency compensation. Some nodes (spectral effects, oversampling) work on bigger chunks of audio and so come out a little late. With this on, everything quicker is held back to match the slowest, so all the nodes stay in time with each other. Click to switch it on or off (also in Config).");
     ImGui::SameLine(0, 10 * scale);
     const double limitOn = player.engine().registry().slotOf("master.m.limit") >= 0 ? player.engine().registry().get("master.m.limit") : 0;
     if (app::textButton("Lim", limitOn > 0.5)) { doc.apply(std::make_unique<SetParam>("master", "m", "limit", limitOn > 0.5 ? 0.0 : 1.0)); syncParams(doc, player.engine()); }

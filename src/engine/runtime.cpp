@@ -677,6 +677,7 @@ void GraphRuntime::kill(const std::string& id) {
 
 void GraphRuntime::setDelayComp(bool on) {
   delayComp_ = on;
+  wantDelayComp_.store(on, std::memory_order_relaxed);
   maxDelay_.reset();
 }
 
@@ -797,6 +798,7 @@ void GraphRuntime::settle(Instrument& inst, int n) {
 void GraphRuntime::process(float* left, float* right, int n) {
   std::fill(left, left + n, 0.0f);
   std::fill(right, right + n, 0.0f);
+  if (const bool want = wantDelayComp_.load(std::memory_order_relaxed); want != delayComp_) { delayComp_ = want; maxDelay_.reset(); }   // (the switch, from the window)
   if (!dying_.empty()) {   // the fades that ended last block
     for (const std::string& id : dying_) { rebuild(id); killed_.insert(id); }
     dying_.clear();
