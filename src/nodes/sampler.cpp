@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "core/js_math.h"
+#include "core/probe.h"
 #include "nodes/all_nodes.h"
 #include "nodes/shared_dsp.h"
 
@@ -120,7 +121,8 @@ struct Chain {
 class Sampler final : public Node {
 public:
   explicit Sampler(const NodeContext& context)
-      : sr_(context.sampleRate), stereo_(context.stereo), clock_(context.clock), attack_(1 / (0.002 * context.sampleRate)), minGap_(0.001 * context.sampleRate) {
+      : sr_(context.sampleRate), stereo_(context.stereo), clock_(context.clock), attack_(1 / (0.002 * context.sampleRate)), minGap_(0.001 * context.sampleRate), heads_(context.heads) {
+    reported_.reserve(kVoices);   // (publishing never allocates on the audio thread)
     for (int i = 0; i < kVoices; i++) {
       dir_[i] = 1; cutAt_[i] = kInf; pitchMul_[i] = 1; slideMul_[i] = 1; grainLeft_[i] = kInf; atkStep_[i] = 1; fadeStep_[i] = 1;
       volMul_[i] = 1; cutLeft_[i] = kInf; relLeft_[i] = kInf; portMul_[i] = 1; cutIn_[i] = kInf; from_[i] = -1;
@@ -192,6 +194,9 @@ private:
   double attack_;   // also the 2 ms ramp used for a cut
   double minGap_;
   std::vector<std::unique_ptr<Bank>> bank_;
+  std::shared_ptr<PlayheadProbe> heads_;   // where each sounding voice is, for the pictures of the samples (while watched)
+  std::vector<PlayheadVoice> reported_;
+  int sinceReport_ = 0;
   double stamp_ = 0;
   std::uint8_t fromSlice_[kVoices] = {};
   double rLo_[kVoices] = {}, rHi_[kVoices] = {};   // a voice playing a range: its first frame and the frame it is cut at (infinity: no range)
@@ -570,6 +575,16 @@ void Sampler::process(const float* const* /*inputs*/, float* const* outputs, int
     portLeft_[v] = pl; volMul_[v] = vm; vsLeft_[v] = vl;
   }
   for (int v = 0; v < kVoices; v++) cutAt_[v] = kInf;
+  if (heads_ && heads_->watched()) {   // about every 23 ms: which sample each sounding voice plays, where it is in it, and its envelope
+    sinceReport_ += n;
+    if (sinceReport_ >= 1024) {
+      sinceReport_ = 0;
+      reported_.clear();
+      for (int v = 0; v < kVoices; v++)
+        if (active_[v]) reported_.push_back({static_cast<int>(age_[v]), sm_[v], pos_[v], std::max(0.0f, std::min(1.0f, env_[v]))});
+      heads_->publish(reported_);
+    }
+  }
 }
 
 }  // namespace

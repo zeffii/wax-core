@@ -1,6 +1,7 @@
 // The Instrument screen.
 #include "wax_app/app_state.h"
 #include "app/master_waterfall.h"
+#include "app/sample_strip.h"
 #include "app/pattern_backdrop.h"
 
 namespace wax::tool {
@@ -47,6 +48,8 @@ void drawInstrumentScreen(FrameContext& f) {
         const float w = 200 * scale, h = 110 * scale, x = rowsEnd + 28 * scale;
         if (x + w <= max.x) app::drawInstrumentWaterfall(dl, ImVec2(x, rowTop - h * 0.62f), ImVec2(x + w, rowTop + h * 0.38f), laneInstrument, *tap, session->player->rate(), playing);
       }
+      // along the bottom: a small picture of each sample its sampler plays, with the playheads of the voices sounding from them
+      app::drawSampleStrip(dl, min, max, doc.project(), laneInstrument, session->panel.node, session->player->engine());
     }
   };
   app::drawGraphView(session->graphView, doc, laneInstrument, session->panel.node, 0);

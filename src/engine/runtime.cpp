@@ -182,7 +182,7 @@ std::unique_ptr<GraphRuntime::RunNode> GraphRuntime::makeNode(const CompiledNode
     takes_.push_back({instrument, nodeId, message});
   };
   if (compiled.type == "kaleidoscope" || compiled.type == "pogue" || compiled.type == "ringmod" || compiled.type == "notepan" || compiled.type == "sympathy" || compiled.type == "filterpro") context.probe = probe(instrument, compiled.id);
-  if (compiled.type == "itchan") context.heads = playheads(instrument, compiled.id);
+  if (compiled.type == "itchan" || compiled.type == "sampler") context.heads = playheads(instrument, compiled.id);
   context.nextInstance = [this](const std::string& kind) { return ++instancesMade_[kind]; };
   if (!compiled.source.empty()) {
     const std::string source = compiled.source;
