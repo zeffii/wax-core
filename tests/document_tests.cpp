@@ -209,7 +209,10 @@ WAX_TEST("document", testBlockEdit) {
     check(ed.typeNote(64) && row(3).substr(0, 10) == "E-4 .. 03 ", "a typed note writes the running sample index beside it: " + row(3));
     doc.undo();
     check(row(3).substr(0, 3) == "...", "one undo takes back both");
-    ed.setSampleIndex(0);
+    ed.setSampleIndex(0);   // 00 is the first sample (as the channels count them): written too
+    check(ed.typeNote(64) && row(3).substr(0, 10) == "E-4 .. 00 ", "sample index 00 is written: " + row(3));
+    doc.undo();
+    ed.setSampleIndex(-1);   // off
     ed.setLane("L1", columns);
   }
   {   // Ctrl+D: the selection repeated just below it, again and again
