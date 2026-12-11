@@ -577,7 +577,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     std::vector<std::string> sampleIds;   // the project's own samples (not the tap pool's slots): what a machine that plays samples is given
     if (doc.project().samples.is_object()) for (const auto& [id, sample] : doc.project().samples.items()) if (!isPoolSample(id)) sampleIds.push_back(id);
     const std::string kind = app::drawMachineTree(!sampleIds.empty());
-    const Json definition = kind.empty() ? Json() : app::machineJson(kind, sampleIds);
+    const Json definition = kind.empty() ? Json() : app::machineJson(kind, app::takesSampleBank(kind) ? std::vector<std::string>{} : sampleIds);
     if (!definition.is_null()) {
       std::vector<std::string> instrumentIds, laneIds;
       for (const Instrument& i : doc.project().instruments) instrumentIds.push_back(i.id);

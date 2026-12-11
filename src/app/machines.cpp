@@ -44,7 +44,7 @@ const std::vector<MachineNode>& machineTree() {
       for (const NativeMachine& m : nativeMachines()) kinds.push_back({m.kind, m.name, false, "", false, m.json});
       for (const MachineKind& k : kinds) {
         if (machine.kind != k.kind) continue;
-        machine.needsSample = k.needsSample;
+        machine.needsSample = k.needsSample && !k.allSamples;   // (a channel can start empty: its samples are chosen afterwards)
         machine.disabled = false;
         const Json definition = Json::parse(k.json);
         if (definition.contains("graph") && definition["graph"].contains("nodes")) {   // a machine whose nodes are not in this engine yet is not offered
@@ -72,6 +72,11 @@ Json machineJson(const std::string& kind, const std::vector<std::string>& sample
   }
   for (const NativeMachine& m : nativeMachines()) if (kind == m.kind) return Json::parse(m.json);
   return Json();
+}
+
+bool takesSampleBank(const std::string& kind) {
+  for (const MachineKind& k : kMachineKinds) if (kind == k.kind) return k.allSamples;
+  return false;
 }
 
 std::string uniqueName(const std::string& base, const std::vector<std::string>& taken) {

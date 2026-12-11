@@ -24,6 +24,10 @@ const std::vector<MachineNode>& machineTree();
 // all of them as its slots, as the web app does).
 Json machineJson(const std::string& kind, const std::vector<std::string>& sampleIds = {});
 
+// A channel machine (MOD, XM, IT, IT 3) whose slots are a list of samples. Added by hand it starts with none (the samples are chosen
+// afterwards); an importer gives it the module's.
+bool takesSampleBank(const std::string& kind);
+
 // The id for a new instrument or lane: `base`, then base2, base3 ... the first not taken.
 std::string uniqueName(const std::string& base, const std::vector<std::string>& taken);
 
