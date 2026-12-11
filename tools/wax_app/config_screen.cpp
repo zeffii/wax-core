@@ -47,6 +47,14 @@ void drawConfigScreen(FrameContext& f) {
   };
   group("Look", "Colours. Applied at once.");
   ImGui::SetNextItemWidth(180 * scale);
+  {   // the typeface
+    const char* fonts[][2] = {{"proggy", "Proggy"}, {"plex", "IBM Plex Mono"}};
+    const char* shown = cfg.uiFont == "plex" ? "IBM Plex Mono" : "Proggy";
+    if (ImGui::BeginCombo("UI font", shown)) {
+      for (const auto& face : fonts) if (ImGui::Selectable(face[1], cfg.uiFont == face[0])) { cfg.uiFont = face[0]; changed = true; }
+      ImGui::EndCombo();
+    }
+  }
   if (ImGui::BeginCombo("Colour theme", app::themeName(app::themeIndex()), ImGuiComboFlags_HeightLarge)) {
     for (int i = 0; i < app::themeCount(); i++) if (ImGui::Selectable(app::themeName(i), i == app::themeIndex())) { app::setTheme(i); saveTheme(); }
     ImGui::EndCombo();

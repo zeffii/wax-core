@@ -39,6 +39,7 @@ struct Settings {
   bool minimapOn = false;      // each cell of the Song screen shows a small picture of its pattern
   bool minimapLengths = true, minimapCaps = true, minimapParams = true;   // the picture's note lengths, note off / cut marks, parameter strip
   std::vector<std::string> pinnedMachines;   // the machines whose parameter windows are kept open (the web's floatPins); one that is not in the song is skipped
+  std::string uiFont = "plex";     // the UI's typeface: "proggy" or "plex" (IBM Plex Mono)
   bool sampleStrip = true;     // the Instrument screen's strip of sample pictures (graph toolbar)
   bool delayComp = true;       // delay compensation (as the web's Config, Playing): quicker paths wait for the slowest
   bool panelBorders = true;    // the floating parameter panels have a hairline border

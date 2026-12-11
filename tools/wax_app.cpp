@@ -977,6 +977,7 @@ int main(int argc, char** argv) {
     }
     if (!options.press.empty() && frame >= 4) feedKeys(options.press, frame - 4);   // (the first frames let the window settle)
     ImGui::GetCurrentContext()->ConfigNavEnableTabbing = !(session && session->screen == Screen::Sample);   // Tab on the Sample screen goes round its own places
+    app::applyFont();   // (the face chosen in Config, at its size)
     ImGui::NewFrame();
     app::drawStatsOverlay();
     drawFrame(session.get(), options, status, meterL, meterR, held, octave, selectedLane, follow, playFromRequest);
