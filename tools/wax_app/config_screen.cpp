@@ -1,76 +1,222 @@
-// The Config screen.
+// The Config screen, laid out as in the web app: one section per group, its name and a line about it on the left, and a card
+// on the right with a row per setting (the name at the left, a (?) for the longer note, the control at the right edge).
 #include "wax_app/app_state.h"
 
 namespace wax::tool {
 
-// The Config screen: the settings, in groups as in the web app.
+namespace {
+
+// Lays out the sections and their cards. The card's ground is drawn under the rows once the card's height is known.
+class ConfigLayout {
+ public:
+  explicit ConfigLayout(float scale) : scale_(scale) {
+    dl_ = ImGui::GetWindowDrawList();
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    left_ = at.x + 14 * scale;   // (clear of the browser's edge)
+    y_ = at.y + 8 * scale;
+    const float avail = ImGui::GetContentRegionAvail().x - 14 * scale;
+    headW_ = std::min(220 * scale, avail * 0.3f);
+    cardX_ = left_ + headW_ + 24 * scale;
+    cardW_ = std::max(260 * scale, std::min(560 * scale, left_ + avail - cardX_ - 4 * scale));
+  }
+
+  // A section: its title and a short line on the left, the card beginning on the right.
+  void section(const char* title, const char* blurb) {
+    if (sections_ > 0) {
+      y_ += 14 * scale_;
+      hairline(left_, cardX_ + cardW_, y_, lineColour(0.20f));
+      y_ += 14 * scale_;
+    }
+    sections_++;
+    ImGui::SetCursorScreenPos(ImVec2(left_, y_));
+    ImGui::TextUnformatted(title);
+    ImGui::PushTextWrapPos(left_ + headW_ - ImGui::GetWindowPos().x + ImGui::GetScrollX());
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "%s", blurb);
+    ImGui::PopTextWrapPos();
+    headBottom_ = ImGui::GetCursorScreenPos().y;
+    cardTop_ = y_;
+    rowY_ = y_;
+    rows_ = 0;
+    dl_->ChannelsSplit(2);
+    dl_->ChannelsSetCurrent(1);
+  }
+
+  // One row of the card: the name (and its (?) when there is a note), then the cursor is put where a control `controlW` wide
+  // sits at the right edge. Draw the control, then call endRow().
+  void row(const char* label, const char* hint, float controlW) {
+    const float padY = 5 * scale_, frameH = ImGui::GetFrameHeight();
+    rowH_ = frameH + 2 * padY;
+    const ImVec2 min(cardX_, rowY_), max(cardX_ + cardW_, rowY_ + rowH_);
+    if (rows_ > 0) hairline(min.x, max.x, min.y, lineColour(0.12f));
+    if (ImGui::IsMouseHoveringRect(min, max) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+      dl_->AddRectFilled(ImVec2(min.x + 1, min.y + 1), ImVec2(max.x - 1, max.y), lineColour(0.07f));
+    }
+    const float textY = rowY_ + padY + (frameH - ImGui::GetTextLineHeight()) / 2;
+    ImGui::SetCursorScreenPos(ImVec2(cardX_ + 12 * scale_, textY));
+    ImGui::TextUnformatted(label);
+    if (hint && *hint) {
+      ImGui::SameLine(0, 6 * scale_);
+      ImGui::PushID(label);
+      app::helpMark(hint);
+      ImGui::PopID();
+    }
+    ImGui::SetCursorScreenPos(ImVec2(cardX_ + cardW_ - 12 * scale_ - controlW, rowY_ + padY));
+    ImGui::PushID(label);
+  }
+
+  void endRow() {
+    ImGui::PopID();
+    rowY_ += rowH_;
+    rows_++;
+  }
+
+  // A row holding only a note in dim text (no control).
+  void note(const char* text) {
+    const float padY = 5 * scale_;
+    const ImVec2 min(cardX_, rowY_);
+    if (rows_ > 0) hairline(min.x, cardX_ + cardW_, rowY_, lineColour(0.12f));
+    ImGui::SetCursorScreenPos(ImVec2(cardX_ + 12 * scale_, rowY_ + padY));
+    ImGui::PushTextWrapPos(cardX_ + cardW_ - 12 * scale_ - ImGui::GetWindowPos().x + ImGui::GetScrollX());
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "%s", text);
+    ImGui::PopTextWrapPos();
+    rowY_ = ImGui::GetCursorScreenPos().y + padY - ImGui::GetStyle().ItemSpacing.y;
+    rows_++;
+  }
+
+  // Closes the card: its ground and outline under the rows.
+  void endSection() {
+    dl_->ChannelsSetCurrent(0);
+    const ImVec2 min(cardX_, cardTop_), max(cardX_ + cardW_, rowY_);
+    dl_->AddRectFilled(min, max, cardGround());
+    dl_->AddRect(min, max, lineColour(0.25f));
+    dl_->ChannelsMerge();
+    y_ = std::max(rowY_, headBottom_);
+  }
+
+  // Ends the page: an item reaching the bottom, so the window scrolls to it.
+  void finish() {
+    ImGui::SetCursorScreenPos(ImVec2(left_, y_));
+    ImGui::Dummy(ImVec2(cardX_ + cardW_ - left_, 16 * scale_));
+  }
+
+  float scale() const { return scale_; }
+
+ private:
+  // A one-pixel line across (a filled rectangle: crisper than a thin stroked line).
+  void hairline(float x0, float x1, float y, ImU32 colour) {
+    const float top = std::floor(y);
+    dl_->AddRectFilled(ImVec2(x0, top), ImVec2(x1, top + 1), colour);
+  }
+  // The text colour at a share of its strength, for the hairlines and the hover.
+  static ImU32 lineColour(float share) {
+    ImVec4 c = ImGui::ColorConvertU32ToFloat4(app::kText);
+    c.w *= share;
+    return ImGui::ColorConvertFloat4ToU32(c);
+  }
+  // The panel colour lifted a quarter of the way to white, as the web's cards.
+  static ImU32 cardGround() {
+    ImVec4 c = ImGui::ColorConvertU32ToFloat4(app::kPanel);
+    for (float* ch : {&c.x, &c.y, &c.z}) *ch += (1.0f - *ch) * 0.24f;
+    return ImGui::ColorConvertFloat4ToU32(c);
+  }
+
+  float scale_;
+  ImDrawList* dl_ = nullptr;
+  float left_ = 0, y_ = 0, headW_ = 0, cardX_ = 0, cardW_ = 0;
+  float headBottom_ = 0, cardTop_ = 0, rowY_ = 0, rowH_ = 0;
+  int sections_ = 0, rows_ = 0;
+};
+
+// The width of a row of choice words (see choiceWords).
+float choiceWidth(std::initializer_list<const char*> words) {
+  const float gap = ImGui::GetStyle().ItemSpacing.x;
+  float width = -gap;
+  for (const char* word : words) width += ImGui::CalcTextSize(word).x + gap;
+  return width;
+}
+
+// A short choice as words side by side, the chosen one lit: no dropdown for two or three options. True when one is picked.
+bool choiceWords(std::string& value, std::initializer_list<std::pair<const char*, const char*>> options) {
+  bool picked = false;
+  bool first = true;
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y);   // (words, not framed: on the row's text line)
+  for (const auto& [id, word] : options) {
+    if (!first) ImGui::SameLine();
+    first = false;
+    if (app::textButton(word, value == id) && value != id) { value = id; picked = true; }
+  }
+  return picked;
+}
+
+}  // namespace
+
+// The Config screen: the settings, in groups as in the web app; each change is kept at once.
 void drawConfigScreen(FrameContext& f) {
-  [[maybe_unused]] Session* session = f.session;
-  [[maybe_unused]] Player& player = f.player;
-  [[maybe_unused]] Document& doc = f.doc;
-  [[maybe_unused]] CellEditor& editor = f.editor;
-  [[maybe_unused]] const Song& song = f.song;
-  [[maybe_unused]] std::string& selectedLane = f.selectedLane;
-  [[maybe_unused]] std::string& laneInstrument = f.laneInstrument;
-  [[maybe_unused]] const bool playing = f.playing;
-  [[maybe_unused]] const int tick = f.tick;
-  [[maybe_unused]] bool& follow = f.follow;
-  [[maybe_unused]] int& playFromRequest = f.playFromRequest;
-  [[maybe_unused]] const float scale = f.scale;
-  [[maybe_unused]] const Options& options = f.options;
-  [[maybe_unused]] std::map<ImGuiKey, int>& held = f.held;
-  [[maybe_unused]] int& octave = f.octave;
-  [[maybe_unused]] const int perBeat = f.perBeat;
-  [[maybe_unused]] const int perBar = f.perBar;
-  [[maybe_unused]] const float statusH = f.statusH;
-  [[maybe_unused]] const bool mixerShown = f.mixerShown;
-  // Config: the settings, in groups as in the web app; each change is kept at once.
-  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "Settings are kept on this computer (config.json in the preferences folder).");
+  Session* session = f.session;
+  bool& follow = f.follow;
+  const float scale = f.scale;
+  const Options& options = f.options;
   app::Settings& cfg = app::settings();
   bool changed = false;
-  const auto group = [&](const char* title, const char* blurb) {
-    ImGui::Spacing();
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kAccent), "%s", title);
-    ImGui::SameLine(0, 12 * scale);
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "%s", blurb);
+  ConfigLayout page(scale);
+  const float tick = ImGui::GetFrameHeight() * app::kTickScale, sliderW = 130 * scale, swatch = ImGui::GetFrameHeight();
+
+  const auto toggle = [&](const char* label, const char* hint, bool& value) {
+    page.row(label, hint, tick);
+    if (app::checkbox("##v", &value)) changed = true;
+    page.endRow();
   };
-  const auto colour = [&](const char* label, ImU32& value) {
+  const auto number = [&](const char* label, const char* hint, int& value, int lo, int hi) {
+    page.row(label, hint, sliderW);
+    ImGui::SetNextItemWidth(sliderW);
+    if (ImGui::SliderInt("##v", &value, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp)) changed = true;
+    page.endRow();
+  };
+  const auto colour = [&](const char* label, const char* hint, ImU32& value) {
+    page.row(label, hint, swatch);
     float rgb[3] = {(value & 255) / 255.0f, ((value >> 8) & 255) / 255.0f, ((value >> 16) & 255) / 255.0f};
-    ImGui::PushID(label);
-    if (ImGui::ColorEdit3("##c", rgb, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
+    if (ImGui::ColorEdit3("##v", rgb, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
       value = IM_COL32(static_cast<int>(rgb[0] * 255 + 0.5f), static_cast<int>(rgb[1] * 255 + 0.5f), static_cast<int>(rgb[2] * 255 + 0.5f), 255);
       changed = true;
     }
-    ImGui::PopID();
-    ImGui::SameLine();
-    ImGui::TextUnformatted(label);
+    page.endRow();
   };
-  group("Look", "Colours. Applied at once.");
-  ImGui::SetNextItemWidth(180 * scale);
-  {   // the typeface
-    const char* fonts[][2] = {{"proggy", "Proggy"}, {"plex", "IBM Plex Mono"}};
-    const char* shown = cfg.uiFont == "plex" ? "IBM Plex Mono" : "Proggy";
-    if (ImGui::BeginCombo("UI font", shown)) {
-      for (const auto& face : fonts) if (ImGui::Selectable(face[1], cfg.uiFont == face[0])) { cfg.uiFont = face[0]; changed = true; }
+
+  page.section("Look", "Colours and type. Applied at once.");
+  {
+    page.row("UI font", "The typeface of the whole program.", choiceWidth({"Proggy", "Plex Mono"}));
+    if (choiceWords(cfg.uiFont, {{"proggy", "Proggy"}, {"plex", "Plex Mono"}})) changed = true;
+    page.endRow();
+    const float themeW = 140 * scale;
+    page.row("Colour theme", nullptr, themeW);
+    ImGui::SetNextItemWidth(themeW);
+    if (ImGui::BeginCombo("##v", app::themeName(app::themeIndex()))) {
+      for (int i = 0; i < app::themeCount(); i++) if (ImGui::Selectable(app::themeName(i), i == app::themeIndex())) { app::setTheme(i); saveTheme(); }
       ImGui::EndCombo();
     }
+    page.endRow();
+    toggle("Panel borders", "Floating parameter panels get a faint border.", cfg.panelBorders);
   }
-  if (ImGui::BeginCombo("Colour theme", app::themeName(app::themeIndex()), ImGuiComboFlags_HeightLarge)) {
-    for (int i = 0; i < app::themeCount(); i++) if (ImGui::Selectable(app::themeName(i), i == app::themeIndex())) { app::setTheme(i); saveTheme(); }
-    ImGui::EndCombo();
-  }
-  group("Audio", "The sound card's buffer: smaller is quicker to respond, larger is safer against crackle.");
+  page.endSection();
+
   if (session->audio) {
+    page.section("Audio", "The sound card and the cores that render the sound.");
     static const int sizes[] = {0, 64, 128, 256, 512, 1024, 2048, 4096};
     const int now = session->audio->bufferFrames();
-    char label[64];
-    std::snprintf(label, sizeof label, "buffer %d (%.1f ms)", now, 1000.0 * now / session->audio->sampleRate());
-    ImGui::SetNextItemWidth(260 * scale);
-    if (ImGui::BeginCombo("Audio buffer", label)) {
+    const double rate = session->audio->sampleRate();
+    const auto bufferText = [rate](int size, char* out, size_t room) {
+      if (size == 0) std::snprintf(out, room, "card's own");
+      else std::snprintf(out, room, "%d  %.1f ms", size, 1000.0 * size / rate);
+    };
+    char shown[32];
+    bufferText(now, shown, sizeof shown);
+    const float bufferW = 140 * scale;
+    page.row("Buffer", "The sound card's buffer: smaller is quicker to respond, larger is safer against crackle.", bufferW);
+    ImGui::SetNextItemWidth(bufferW);
+    if (ImGui::BeginCombo("##v", shown)) {
       for (const int size : sizes) {
         char item[32];
-        if (size == 0) std::snprintf(item, sizeof item, "card's own");
-        else std::snprintf(item, sizeof item, "%d (%.1f ms)", size, 1000.0 * size / session->audio->sampleRate());
+        bufferText(size, item, sizeof item);
         if (ImGui::Selectable(item, size == now)) {
           try { session->openAudio(options, size); }
           catch (const std::exception& e) { session->audioName = std::string("no sound: ") + e.what(); }
@@ -78,96 +224,112 @@ void drawConfigScreen(FrameContext& f) {
       }
       ImGui::EndCombo();
     }
-  }
-  group("Engine", "How many cores render the sound. The sound is the same on any number.");
-  if (session->audio) {
+    page.endRow();
     const int available = std::max(1u, std::thread::hardware_concurrency());
     const int inUse = session->player->engine().runtime().threads();
-    const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(app::kDimText);
-    ImGui::TextColored(dim, "cores available: %d   in use: %d", available, inUse);
-    ImGui::SetNextItemWidth(220 * scale);
-    ImGui::SliderInt("Render threads", &cfg.threads, 1, available);
+    char threadsHint[160];
+    std::snprintf(threadsHint, sizeof threadsHint, "How many cores render the sound (%d available, %d in use). The sound is the same on any number; it may not be in your best interest to use them all.", available, inUse);
+    page.row("Render threads", threadsHint, sliderW);
+    ImGui::SetNextItemWidth(sliderW);
+    ImGui::SliderInt("##v", &cfg.threads, 1, available, "%d", ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::IsItemDeactivatedAfterEdit()) {   // (applied when let go: it restarts the sound for a moment)
       changed = true;
       if (cfg.threads != inUse) session->setThreads(options, cfg.threads);
     }
-    ImGui::TextColored(dim, "it may not be in your best interest to use all cores");
+    page.endRow();
+    page.endSection();
   }
-  group("Playing", "How the screens behave while the song runs.");
-  if (app::checkbox("Follow mode (the grids scroll with the playing row)", &follow)) { cfg.follow = follow; changed = true; }
-  if (app::checkbox("Delay compensation", &cfg.delayComp)) changed = true;
-  ImGui::SameLine();
-  app::helpMark("Lines up what is late: quicker paths inside a machine, and quicker machines, wait for the slowest (spectral and oversampled nodes), so everything lands together on the beat. The whole mix then comes out as late as the slowest machine. Off, nothing is delayed. (The latency button in the status bar switches it too.)");
-  group("Graph", "Wire colours by kind of signal, and dashed control wires.");
-  colour("Wire colour: audio", cfg.wireAudio);
-  colour("Wire colour: control", cfg.wireControl);
-  colour("Wire colour: stereo", cfg.wireStereo);
-  colour("Wire colour: parameter", cfg.wireParam);
-  if (app::checkbox("Control wires are dashed", &cfg.wireDashed)) changed = true;
-  if (app::checkbox("Graph: faint grid of dots", &cfg.graphGrid)) changed = true;
-  ImGui::SetNextItemWidth(180 * scale);
-  if (ImGui::SliderInt("Graph: grid spacing (pixels)", &cfg.graphGridSize, 8, 96)) changed = true;
-  ImGui::SetNextItemWidth(180 * scale);
-  if (ImGui::SliderInt("Graph: brighter dot every (0: none)", &cfg.graphGridMajor, 0, 64)) changed = true;
-  if (app::checkbox("Graph: nodes snap to the grid (Ctrl while dragging moves freely)", &cfg.graphSnap)) changed = true;
-  ImGui::SetNextItemWidth(180 * scale);
-  if (ImGui::SliderInt("Graph: wires between close nodes go straight below (pixels; 0: always curved)", &cfg.wireStraight, 0, 400)) changed = true;
-  if (app::checkbox("Graph: dragging a node far out of its chain takes it out", &cfg.graphPullOut)) changed = true;
-  if (app::checkbox("Parameter view: hide command parameters", &cfg.pvHideCc)) changed = true;
-  if (app::checkbox("Floating parameter panels: a faint border", &cfg.panelBorders)) changed = true;
-  if (app::checkbox("Time sliders: tick lines (where song ticks fall on time and rate parameters)", &cfg.tickLines)) changed = true;
-  if (app::checkbox("Time sliders: snap to tick lines (hold Alt to drag freely)", &cfg.tickSnap)) changed = true;
-  group("Song screen", "The sequence editor.");
-  if (app::checkbox("Song overview (a strip at the right showing the whole song scaled to fit: click or drag to scroll)", &cfg.seqOverview)) changed = true;
-  if (app::checkbox("Pattern minimaps (each cell shows a small picture of its pattern)", &cfg.minimapOn)) changed = true;
-  ImGui::BeginDisabled(!cfg.minimapOn);
-  ImGui::Indent(16 * scale);
-  if (app::checkbox("Note lengths (a thin line from each note to the next)", &cfg.minimapLengths)) changed = true;
-  if (app::checkbox("Note off and kill (cyan for ===, magenta for ^^^)", &cfg.minimapCaps)) changed = true;
-  if (app::checkbox("Parameters (a narrow column each at the right edge)", &cfg.minimapParams)) changed = true;
-  ImGui::Unindent(16 * scale);
-  ImGui::EndDisabled();
-  group("Editing", "How the cursor moves.");
-  if (app::checkbox("Sequence editor: show pattern names (off: just the two-digit number; H toggles)", &cfg.seqNames)) changed = true;
-  if (app::checkbox("Up and Down wrap round the first and last row", &cfg.rowWrap)) changed = true;
-  if (app::checkbox("Left and Right wrap round the first and last lane (All lanes view)", &cfg.laneWrap)) changed = true;
-  if (app::fileAssociationSupported()) {
-    group("Files", "Double-clicking a .wax file in the file manager.");
-    static std::string associationNote;   // what the last press of the button did
-    if (app::isOpenerOfWaxFiles()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), ".wax files open in this Wax when double-clicked.");
-    else if (app::textButton("Open .wax files with this Wax")) associationNote = app::registerAsOpenerOfWaxFiles();
-    if (!associationNote.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "%s", associationNote.c_str());
-  }
-  group("Backup", "Snapshots of the song in the preferences folder; File > Backups opens one.");
-  if (app::checkbox("Automatic backups", &cfg.backupOn)) changed = true;
-  ImGui::SetNextItemWidth(220 * scale);
-  if (ImGui::SliderInt("Back up every (minutes)", &cfg.backupMinutes, 1, 60)) changed = true;
-  ImGui::SetNextItemWidth(220 * scale);
-  if (ImGui::SliderInt("Snapshots kept", &cfg.backupKeep, 5, 200)) changed = true;
-  group("Sample", "The Sample screen.");
-  ImGui::SetNextItemWidth(220 * scale);
-  if (ImGui::SliderInt("Auto-slice: sensitivity (%)", &cfg.sliceSensitivity, 0, 100)) changed = true;
-  ImGui::SetNextItemWidth(220 * scale);
-  if (ImGui::SliderInt("Auto-slice: shortest gap (ms)", &cfg.sliceMinGap, 5, 500)) changed = true;
-  if (app::checkbox("Auto-slice: replace the markers in range", &cfg.sliceReplace)) changed = true;
-  if (app::checkbox("Auto-slice: operate on the whole sample", &cfg.sliceWhole)) changed = true;
-  if (app::checkbox("Waveform: hide the loop region", &cfg.waveHideLoop)) changed = true;
-  if (app::checkbox("Waveform: hide the selection", &cfg.waveHideSel)) changed = true;
-  if (app::checkbox("Waveform: hide the sustain loop region", &cfg.waveHideSus)) changed = true;
+
+  page.section("Playing", "How the screens behave while the song runs.");
   {
-    static const struct { const char* id; const char* label; } modes[] = {{"both", "both (relative and absolute)"}, {"relative", "relative: 0000 to FFFF through the sample"}, {"absolute", "absolute: the frame number"}};
-    const char* shown = modes[0].label;
-    for (const auto& mode : modes) if (cfg.hexMode == mode.id) shown = mode.label;
-    ImGui::SetNextItemWidth(330 * scale);
-    if (ImGui::BeginCombo("Slice markers: hex value", shown)) {
-      for (const auto& mode : modes) if (ImGui::Selectable(mode.label, cfg.hexMode == mode.id)) { cfg.hexMode = mode.id; changed = true; }
-      ImGui::EndCombo();
-    }
+    bool on = follow;
+    toggle("Follow mode", "The grids scroll with the playing row.", on);
+    if (on != follow) { follow = on; cfg.follow = on; }
   }
-  ImGui::SetNextItemWidth(220 * scale);
-  if (ImGui::SliderInt("Sample browser: ask before reading files over (MB)", &cfg.sampleAskMB, 1, 2000)) changed = true;
-  ImGui::Spacing();
-  if (app::textButton("Reset to defaults")) { app::resetSettings(); follow = cfg.follow; changed = true; }
+  toggle("Delay compensation", "Lines up what is late: quicker paths inside a machine, and quicker machines, wait for the slowest (spectral and oversampled nodes), so everything lands together on the beat. The whole mix then comes out as late as the slowest machine. Off, nothing is delayed. (The latency button in the status bar switches it too.)", cfg.delayComp);
+  page.endSection();
+
+  page.section("Graph", "Wire colours, the grid and dragging.");
+  colour("Wire: audio", "A mono audio signal.", cfg.wireAudio);
+  colour("Wire: control", "Envelopes, lfos and triggers.", cfg.wireControl);
+  colour("Wire: stereo", "A left and right pair on one wire.", cfg.wireStereo);
+  colour("Wire: parameter", "A control signal that drives a parameter port.", cfg.wireParam);
+  toggle("Control wires are dashed", "Control and parameter wires are drawn dashed, so they read apart from audio at a glance.", cfg.wireDashed);
+  number("Straight wires below (px)", "Below this distance the wire loses its S-curve and becomes a straight line; 0 keeps every wire curved.", cfg.wireStraight, 0, 400);
+  toggle("Grid of dots", "A very faint dot grid behind the nodes, a brighter dot every few.", cfg.graphGrid);
+  number("Grid spacing (px)", "Pixels between dots.", cfg.graphGridSize, 8, 96);
+  number("Brighter dot every", "Dots; 0 for none.", cfg.graphGridMajor, 0, 64);
+  toggle("Snap to the grid", "Moving a node lands it on a dot; hold Ctrl while dragging to move freely.", cfg.graphSnap);
+  toggle("Pull out of a chain", "Dragging a node far out of its chain takes it out (the dashed line); off keeps every wire when you move a node.", cfg.graphPullOut);
+  toggle("Hide command parameters", "The parameter view leaves out the parameters a CC command writes from a pattern.", cfg.pvHideCc);
+  page.endSection();
+
+  page.section("Editing", "Cursor keys and time sliders.");
+  toggle("Pattern names in the sequence", "Off: the cells show only the two-digit pattern number (H toggles).", cfg.seqNames);
+  toggle("Up and Down wrap round", "Up on the first row goes to the last row, and Down on the last goes back to the first.", cfg.rowWrap);
+  toggle("Left and Right wrap round", "In the All lanes view, Left on the first column goes to the last lane's last column, and back.", cfg.laneWrap);
+  toggle("Time sliders: tick lines", "Faint light-blue lines where song ticks fall on time and rate parameters, and the value in ticks.", cfg.tickLines);
+  toggle("Time sliders: snap to ticks", "A mouse drag lands on a line when it is close; hold Alt to drag freely.", cfg.tickSnap);
+  page.endSection();
+
+  page.section("Arrangement", "The song overview and the small pictures of each pattern.");
+  toggle("Song overview", "A strip at the right of the sequence editor showing the whole song scaled to fit: click or drag to scroll.", cfg.seqOverview);
+  toggle("Pattern minimaps", "Each cell of the arrangement shows a small picture of its pattern.", cfg.minimapOn);
+  ImGui::BeginDisabled(!cfg.minimapOn);
+  toggle("Minimaps: note lengths", "A thin line from each note to the next note, note off or note cut.", cfg.minimapLengths);
+  toggle("Minimaps: note off and kill", "Cyan for ===, magenta for ^^^.", cfg.minimapCaps);
+  toggle("Minimaps: parameters", "One narrow column each at the right edge, darker the higher the value.", cfg.minimapParams);
+  ImGui::EndDisabled();
+  page.endSection();
+
+  page.section("Sample", "Auto-slice and slice markers in the sample display.");
+  number("Auto-slice: sensitivity (%)", "Shift+E marks a slice at each hit: higher finds smaller or softer hits.", cfg.sliceSensitivity, 0, 100);
+  number("Auto-slice: shortest gap (ms)", "No two markers closer than this.", cfg.sliceMinGap, 5, 500);
+  toggle("Auto-slice: replace markers", "On: the markers inside the range being sliced are replaced by the new ones; off: they stay and the new ones are added.", cfg.sliceReplace);
+  toggle("Auto-slice: whole sample", "On: Auto-slice ignores the selection and works on the whole sample.", cfg.sliceWhole);
+  toggle("Hide the loop region", "The hide switch at the end of the Loop line on the sample screen.", cfg.waveHideLoop);
+  toggle("Hide the selection", "The edit tools still act on the selection.", cfg.waveHideSel);
+  toggle("Hide the sustain loop", "The hide switch at the end of the SusLoop line on the sample screen.", cfg.waveHideSus);
+  page.row("Marker hex value", "Relative: where the marker sits from 0000 to FFFF across the whole sample (what an Off cell holds). Absolute: the frame number. Both: relative first.", choiceWidth({"both", "relative", "absolute"}));
+  if (choiceWords(cfg.hexMode, {{"both", "both"}, {"relative", "relative"}, {"absolute", "absolute"}})) changed = true;
+  page.endRow();
+  number("Ask before reading (MB)", "In the sample browser a file bigger than this is not read until you say so, with Preview or Load.", cfg.sampleAskMB, 1, 2000);
+  page.endSection();
+
+  page.section("Backup", "Snapshots of the song in the preferences folder; File > Backups opens one.");
+  toggle("Automatic backups", "Only when the song has changed.", cfg.backupOn);
+  ImGui::BeginDisabled(!cfg.backupOn);
+  number("Every (minutes)", nullptr, cfg.backupMinutes, 1, 60);
+  number("Snapshots kept", "The oldest are dropped.", cfg.backupKeep, 5, 200);
+  ImGui::EndDisabled();
+  page.endSection();
+
+  if (app::fileAssociationSupported()) {
+    page.section("Files", "Double-clicking a .wax file in the file manager.");
+    static std::string associationNote;   // what the last press of the button did
+    if (app::isOpenerOfWaxFiles()) page.note(".wax files open in this Wax when double-clicked.");
+    else {
+      const char* word = "Use this Wax";
+      page.row("Open .wax files", nullptr, ImGui::CalcTextSize(word).x);
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y);
+      if (app::textButton(word, false, true)) associationNote = app::registerAsOpenerOfWaxFiles();
+      page.endRow();
+    }
+    if (!associationNote.empty()) page.note(associationNote.c_str());
+    page.endSection();
+  }
+
+  page.section("Settings file", "Kept on this computer: config.json in the preferences folder.");
+  {
+    const char* word = "Reset to defaults";
+    page.row("Put every setting back to its default", nullptr, ImGui::CalcTextSize(word).x);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y);
+    if (app::textButton(word, false, true)) { app::resetSettings(); follow = cfg.follow; changed = true; }
+    page.endRow();
+  }
+  page.endSection();
+  page.finish();
+
   if (changed) app::saveSettings();
 }
 
