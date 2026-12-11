@@ -169,6 +169,7 @@ struct Row {
   int note = -1;
   bool off = false, cutNote = false, insWritten = false;
   int insValue = 0, v = -1;
+  bool offsetOnly = false;   // the row wrote the Off column (or its block count) and no note
 };
 
 double numberAt(const Json& j, const char* key, double fallback) {
@@ -277,7 +278,7 @@ public:
       for (Voice& b : back_) silence(b);
       back_.clear();
       pendingNote_ = -1; pendingOff_ = false; pendingCut_ = false; delayedRow_.reset();
-      cmd_ = par_ = 0; vcol_ = -1; lastFx_ = -1;
+      cmd_ = par_ = 0; vcol_ = -1; lastFx_ = -1; lastNote_ = -1;
     }
   }
 
@@ -518,16 +519,18 @@ private:
 
   // The row's first tick: the note, the instrument, the volume column and the effect's first move.
   void startRow(const Row& row) {
+    const bool again = row.offsetOnly && lastNote_ >= 0;   // an Off value with no note: the last note again, at its volume, from the new place
+    const int note = again ? lastNote_ : row.note;
     const bool porta = cmd_ == 7 || cmd_ == 12 || (row.v >= 0xC1 && row.v <= 0xCA);
     if (row.insWritten) curIns_ = row.insValue;
     if (row.cutNote) silence(host_);
     else if (row.off) keyOffVoice(host_);
-    else if (row.note >= 0) {
-      int glideSlot = -1, glidePlayed = row.note;
-      slotFor(curIns_, row.note, glideSlot, glidePlayed);
+    else if (note >= 0) {
+      int glideSlot = -1, glidePlayed = note;
+      slotFor(curIns_, note, glideSlot, glidePlayed);
       if (porta && host_.active) {
-        int slot = -1, played = row.note;
-        slotFor(curIns_, row.note, slot, played);
+        int slot = -1, played = note;
+        slotFor(curIns_, note, slot, played);
         host_.target = clampPeriod(periodOf(played + tuneOf(host_.slot), linear_));
         if (row.insWritten) { takeDefaults(host_, curIns_); resetVoiceEnvelopes(host_); }
       } else if (glideTime_ > 0 && host_.active && !host_.cutting && host_.keyOn && glidePlayed != host_.note) {
@@ -536,7 +539,7 @@ private:
       } else {
         if (cmd_ == 15 && par_) memO_ = par_;
         const std::optional<double> offset = cmd_ == 15 ? std::optional<double>((memO_ + memHigh_ * 256) * 256) : std::nullopt;
-        if (newNote(row.note, curIns_, offset)) {
+        if (newNote(note, curIns_, offset)) {
           if (row.insWritten) takeDefaults(host_, curIns_);
           else if (hasInstruments_) {
             const Instrument* I = instrumentAt(curIns_);
@@ -547,10 +550,12 @@ private:
           if ((tremWave_ & 4) == 0) tremPos_ = 0;
           if ((panWave_ & 4) == 0) panPos_ = 0;
           tremorCount_ = 0; tremorOn_ = true; retrigCount_ = 0;
+          if (again) host_.vol = lastNoteVol_;
         } else host_.active = false;
       }
     } else if (row.insWritten) { takeDefaults(host_, curIns_); resetVoiceEnvelopes(host_); }
     volumeColumnFirstTick(row.v);
+    if (note >= 0 && host_.active && !row.cutNote && !row.off) { lastNote_ = note; lastNoteVol_ = host_.vol; }
   }
 
   void volumeColumnFirstTick(int vc) {
@@ -799,10 +804,15 @@ private:
     const std::int64_t stamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kFx])] : 0;
     const std::int64_t insStamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kIns])] : 0;
     const std::int64_t vStamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kVcol])] : 0;
+    const std::int64_t offStamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kOffset])] : 0;
+    const std::int64_t blockStamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kBlockCount])] : 0;
+    const bool offWritten = (offStamp != lastOff_ && offStamp != 0) || (blockStamp != lastBlock_ && blockStamp != 0);
+    lastOff_ = offStamp; lastBlock_ = blockStamp;
+    const bool offsetOnly = offWritten && pendingNote_ < 0 && !pendingOff_ && !pendingCut_;
     const bool fxWritten = stamp != lastFx_;
     // A row starts when its Cmd cell is written, and also when a note, a key off or cut, an Ins or a Vol cell comes without one (a row with no
     // effect): so a pattern that only has notes plays every one of them, not just the first.
-    if (fxWritten || pendingNote_ >= 0 || pendingOff_ || pendingCut_ || (insStamp != lastIns_ && insStamp != 0) || (vStamp != lastVcol_ && vStamp != 0)) {
+    if (fxWritten || pendingNote_ >= 0 || pendingOff_ || pendingCut_ || (insStamp != lastIns_ && insStamp != 0) || (vStamp != lastVcol_ && vStamp != 0) || offsetOnly) {
       lastFx_ = stamp;
       const int word = fxWritten ? jsRoundInt(params[slots[kFx]]) : 0;
       cmd_ = (word >> 8) & 0x3f; par_ = word & 255; tickInRow_ = 0; noteCutAt_ = -1; panbrelloOut_ = 0;
@@ -813,7 +823,7 @@ private:
       vcol_ = vWritten ? jsRoundInt(params[slots[kVcol]]) : -1;
       Row row;
       row.note = pendingNote_; row.off = pendingOff_; row.cutNote = pendingCut_; row.insWritten = insWritten;
-      row.insValue = std::max(0, jsRoundInt(params[slots[kIns]])); row.v = vcol_;
+      row.insValue = std::max(0, jsRoundInt(params[slots[kIns]])); row.v = vcol_; row.offsetOnly = offsetOnly;
       pendingNote_ = -1; pendingOff_ = false; pendingCut_ = false; delayedRow_.reset();
       const int sParam = par_ ? par_ : memS_;
       if (cmd_ == 19 && (sParam >> 4) == 13 && (sParam & 15) > 0) { if (par_) memS_ = par_; delayedRow_ = row; }   // SDx: the row starts later
@@ -1044,7 +1054,9 @@ private:
   int pendingNote_ = -1;
   bool pendingOff_ = false, pendingCut_ = false;
   int lastTick_ = 0;
-  std::int64_t lastFx_ = -1, lastIns_ = -1, lastVcol_ = -1;
+  std::int64_t lastFx_ = -1, lastIns_ = -1, lastVcol_ = -1, lastOff_ = -1, lastBlock_ = -1;
+  // The note the last row started and its volume then: a row that writes only the Off column (or the block count) starts it again from there.
+  int lastNote_ = -1, lastNoteVol_ = 64;
   double idleSamples_ = 0;
 };
 

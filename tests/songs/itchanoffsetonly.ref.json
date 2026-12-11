@@ -1,0 +1,17 @@
+{
+  "song": "itchanoffsetonly.wax",
+  "version": "0.886.0",
+  "sampleRate": 44100,
+  "frames": 642688,
+  "seconds": 14.573,
+  "peak": 1.983861,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "244450e6ff5ff67f2b53f616434062e9f9c32bb32a9ae2f076f6b4f13d7603e9",
+  "nodeTypes": [
+    "bus-in",
+    "itchan",
+    "out",
+    "tempo"
+  ]
+}
