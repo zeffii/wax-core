@@ -1,5 +1,5 @@
-// The Instrument screen's strip of sample pictures: along the bottom of the graph, a small picture of each sample a sampler of
-// the machine plays (in slot order), and on each the playheads of the voices sounding from it, each voice its own colour, the
+// The Instrument screen's strip of sample pictures: along the bottom of the graph, a small picture of each sample the machine's
+// sample-playing nodes play (in slot order), and on each the playheads of the voices sounding from it, each voice its own colour, the
 // marker's height the voice's envelope (as the IT channel's window draws them).
 #pragma once
 
@@ -11,8 +11,8 @@
 
 namespace wax::app {
 
-// Draws into [min, max] (the graph area): the strip sits on its bottom edge. `node`: the sampler to show when it is one (the
-// node picked in the graph), else the machine's first sampler. Nothing when the machine has no sampler with samples.
-void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& project, const std::string& instrument, const std::string& node, Engine& engine);
+// Draws into [min, max] (the graph area): the strip sits on its bottom edge, a row of pictures for every node that plays samples of
+// its own (samplers, IT and XM channels; nodes with the same list share one). Nothing when no node has samples.
+void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& project, const std::string& instrument, Engine& engine);
 
 }  // namespace wax::app

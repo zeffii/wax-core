@@ -62,23 +62,41 @@ ImU32 voiceColour(int uid) {   // the golden angle round the hue wheel: each voi
 
 }  // namespace
 
-void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& project, const std::string& instrumentId, const std::string& node, Engine& engine) {
+void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& project, const std::string& instrumentId, Engine& engine) {
   const Instrument* instrument = nullptr;
   for (const Instrument& i : project.instruments) if (i.id == instrumentId) instrument = &i;
   if (!instrument) return;
   if (!settings().sampleStrip) return;
-  // the node picked when it plays samples, else the first that does (a sampler, an IT or XM channel: any with samples of its own)
-  std::string sampler;
-  std::vector<std::string> ids;
+  // every node that plays samples of its own (samplers, IT and XM channels): nodes with the same list share one row of pictures,
+  // and the playheads of all of them are drawn on it
+  struct Group { std::vector<std::string> ids; std::vector<std::string> nodes; };
+  std::vector<Group> groups;
   for (const GraphNode& n : instrument->graph.nodes) {
     std::vector<std::string> list = sampleSlots(*instrument, n.id);
     std::erase_if(list, [](const std::string& id) { return isPoolSample(id); });
     if (list.empty()) continue;
-    if (sampler.empty() || n.id == node) { sampler = n.id; ids = std::move(list); }
-    if (n.id == node) break;
+    auto same = std::find_if(groups.begin(), groups.end(), [&](const Group& g) { return g.ids == list; });
+    if (same == groups.end()) groups.push_back({std::move(list), {n.id}}); else same->nodes.push_back(n.id);
   }
-  if (ids.empty()) return;
-
+  if (groups.empty()) return;
+  std::vector<std::string> ids;
+  std::vector<int> slotOf;   // each picture's slot in its node's list
+  std::vector<std::vector<PlayheadVoice>> headsOf;   // per picture: the voices sounding from it
+  for (const Group& g : groups) {
+    std::vector<PlayheadVoice> voices;
+    for (const std::string& n : g.nodes)
+      if (const std::shared_ptr<PlayheadProbe> probe = engine.runtime().playheads(instrumentId, n)) {
+        probe->watch();
+        for (PlayheadVoice v : probe->read()) { v.uid = v.uid * 31 + static_cast<int>(std::hash<std::string>{}(n) & 0xffff); voices.push_back(v); }   // (each node's voices their own colours)
+      }
+    for (std::size_t k = 0; k < g.ids.size(); k++) {
+      ids.push_back(g.ids[k]);
+      slotOf.push_back(static_cast<int>(k));
+      std::vector<PlayheadVoice> here;
+      for (const PlayheadVoice& v : voices) if (v.slot == static_cast<int>(k)) here.push_back(v);
+      headsOf.push_back(std::move(here));
+    }
+  }
   const float scale = ImGui::GetStyle().FontScaleDpi, gap = 8 * scale, pad = 10 * scale;
   const float tileH = 46 * scale, labelH = 13 * scale;
   const float tileW = std::clamp((max.x - min.x - 2 * pad - gap * (static_cast<float>(ids.size()) - 1)) / static_cast<float>(ids.size()), 40 * scale, 120 * scale);
@@ -86,8 +104,6 @@ void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& proj
   const int rows = static_cast<int>(std::ceil(static_cast<float>(ids.size()) / perRow));
   const float top = max.y - pad - rows * (tileH + labelH) - (rows - 1) * gap;
 
-  std::vector<PlayheadVoice> heads;
-  if (const std::shared_ptr<PlayheadProbe> probe = engine.runtime().playheads(instrumentId, sampler)) { probe->watch(); heads = probe->read(); }
 
   ImFont* font = ImGui::GetFont();
   const float fontSize = 11 * scale;
@@ -96,7 +112,7 @@ void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& proj
     const int row = static_cast<int>(static_cast<float>(k) / perRow), col = static_cast<int>(k) - static_cast<int>(row * perRow);
     const ImVec2 at(min.x + pad + col * (tileW + gap), top + row * (tileH + labelH + gap));
     char label[48];
-    std::snprintf(label, sizeof label, "%02X %s", static_cast<int>(k), ids[k].c_str());
+    std::snprintf(label, sizeof label, "%02X %s", slotOf[k], ids[k].c_str());
     dl->PushClipRect(at, ImVec2(at.x + tileW, at.y + labelH), true);
     dl->AddText(font, fontSize, at, textAlpha(150), label);
     dl->PopClipRect();
@@ -110,8 +126,8 @@ void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& proj
         const float x = p0.x + (c + 0.5f) * tileW / kColumns;
         dl->AddLine(ImVec2(x, mid - o->hi[static_cast<std::size_t>(c)] * half), ImVec2(x, mid - o->lo[static_cast<std::size_t>(c)] * half + 1), textAlpha(110), std::max(1.0f, tileW / kColumns * 0.7f));
       }
-      for (const PlayheadVoice& h : heads) {   // the voices sounding from this sample: their place, the height their envelope
-        if (h.slot != static_cast<int>(k) || o->frames <= 0) continue;
+      for (const PlayheadVoice& h : headsOf[k]) {   // the voices sounding from this sample: their place, the height their envelope
+        if (o->frames <= 0) continue;
         const float x = std::round(p0.x + static_cast<float>(std::clamp(h.frame / o->frames, 0.0, 1.0)) * tileW);
         const float level = std::max(0.0f, std::min(1.0f, h.level)), topY = p1.y - std::max(2 * scale, level * tileH);
         const ImU32 colour = voiceColour(h.uid);
