@@ -46,8 +46,8 @@ void drawInstrumentScreen(FrameContext& f) {
       const float rowsEnd = app::drawPatternBackdrop(dl, min, max, doc.project(), laneInstrument, tick, playing, &rowTop);
       // beside the rows, small: the spectrum of this instrument's own output, as the Master's
       if (OutputTap* tap = session->player->engine().instrumentTap(laneInstrument); tap && rowsEnd > min.x) {
-        const float w = 200 * scale, h = 110 * scale, x = rowsEnd + 28 * scale;
-        if (x + w <= max.x) app::drawInstrumentWaterfall(dl, ImVec2(x, rowTop - h * 0.62f), ImVec2(x + w, rowTop + h * 0.38f), laneInstrument, *tap, session->player->rate(), playing);
+        const float x = rowsEnd + 28 * scale, w = std::min(600 * scale, max.x - x - 8 * scale), h = w * 0.55f;   // (as big as fits, up to 600 wide)
+        if (w >= 200 * scale) app::drawInstrumentWaterfall(dl, ImVec2(x, rowTop - h * 0.62f), ImVec2(x + w, rowTop + h * 0.38f), laneInstrument, *tap, session->player->rate(), playing);
       }
       // along the bottom: a small picture of each sample its sampler or IT/XM channels play, with the playheads of the voices sounding from them
       const app::NodeTrailState& bank = session->graphView.trail;   // (left of the column of node tiles, and of the bank when it is open)

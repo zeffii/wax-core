@@ -98,8 +98,8 @@ void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& proj
     }
   }
   const float scale = ImGui::GetStyle().FontScaleDpi, gap = 8 * scale, pad = 10 * scale;
-  const float tileH = 46 * scale, labelH = 13 * scale;
-  const float tileW = std::clamp((max.x - min.x - 2 * pad - gap * (static_cast<float>(ids.size()) - 1)) / static_cast<float>(ids.size()), 40 * scale, 120 * scale);
+  const float tileH = 92 * scale, labelH = 13 * scale;
+  const float tileW = std::clamp((max.x - min.x - 2 * pad - gap * (static_cast<float>(ids.size()) - 1)) / static_cast<float>(ids.size()), 80 * scale, 240 * scale);
   const float perRow = std::max(1.0f, std::floor((max.x - min.x - 2 * pad + gap) / (tileW + gap)));
   const int rows = static_cast<int>(std::ceil(static_cast<float>(ids.size()) / perRow));
   const float top = max.y - pad - rows * (tileH + labelH) - (rows - 1) * gap;
