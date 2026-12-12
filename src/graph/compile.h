@@ -79,6 +79,23 @@ struct CompileOptions {
 CompiledGraph compileGraph(const Graph& graph, const std::string& instrument, const NodeRegistry& nodeTypes,
                            ParamRegistry& registry, const CompileOptions& options = {});
 
+// ---- nodes that speak in the units of the parameter port they feed (graph/rangetarget.js) ----
+
+// The range node always, the lfo while its output goes to a parameter port: their `lo` and `hi` are in that port's units.
+bool speaksPortUnits(const std::string& type);
+
+// The first parameter port that node `id`'s output goes to: which node and parameter, and its limits.
+struct PortTarget {
+  std::string node, type, param;
+  ParamSpec spec;
+  RangeTarget limits;
+};
+std::optional<PortTarget> portTargetOf(const Graph& graph, const NodeRegistry& nodeTypes, const std::string& id);
+std::optional<RangeTarget> rangeTargetOf(const Graph& graph, const NodeRegistry& nodeTypes, const std::string& id);
+
+// What a port-unit parameter (lo, hi) is when the file does not set it: the bottom or the top of the port fed.
+std::optional<double> portUnitDefault(const std::string& type, const std::string& param, const std::optional<RangeTarget>& target);
+
 // Whether a wide positive range is logarithmic (sliders and pattern columns use the same rule).
 inline bool isLogSpec(const ParamSpec& spec) { return spec.min > 0 && spec.max / spec.min >= 50; }
 

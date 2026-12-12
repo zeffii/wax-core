@@ -20,6 +20,7 @@
 #include "app/widgets.h"
 #include "core/node_registry.h"
 #include "edit/document.h"
+#include "graph/compile.h"
 #include "project/samples.h"
 #include "nodes/drawings.h"
 
@@ -109,11 +110,25 @@ RowKeys panelKeys(int& cursor, int rows) {
 
 // One row of a panel at the cursor: the parameter's name (or `label`), then its bar. `wired`: a wire drives it. Returns true when the value changed.
 bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const Instrument* instrument, const std::string& instrumentId,
-             const GraphNode* picked, const ParamSpec& spec, const std::string& label, bool dim, float total, float nameW, const RowKeys* keys = nullptr, bool marked = false) {
+             const GraphNode* picked, const ParamSpec& spec, const std::string& label, bool dim, float total, float nameW, const RowKeys* keys = nullptr, bool marked = false,
+             const PortTarget* unitsFrom = nullptr) {
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const float rowH = ImGui::GetTextLineHeight() + 3 * scale;
   ImDrawList* dl = ImGui::GetWindowDrawList();
   bool changed = false;
+  // a range node's (or wired lfo's) lo and hi are written and typed in the units of the port it feeds
+  const auto valueText = [&](double v) {
+    if (!unitsFrom) return displayValue(picked->type, spec, v);
+    ParamSpec as = spec;
+    as.name = unitsFrom->param;
+    return displayValue(unitsFrom->type, as, v);
+  };
+  const auto readTyped = [&](const char* typedText, double& out) {
+    if (!unitsFrom) return parseValue(picked->type, spec, typedText, out);
+    ParamSpec as = spec;
+    as.name = unitsFrom->param;
+    return parseValue(unitsFrom->type, as, typedText, out);
+  };
   {
     const std::string address = instrumentId + "." + picked->id + "." + spec.name;
     const double value = engine.registry().slotOf(address) >= 0 ? engine.registry().get(address) : picked->param(spec.name, spec.def);
@@ -152,6 +167,7 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
       ImGui::PushTextWrapPos(300 * scale);
       ImGui::TextUnformatted(spec.name.c_str());
       if (!hint.empty()) ImGui::TextUnformatted(hint.c_str());
+      if (unitsFrom) ImGui::Text("Now in the units of %s.%s.", unitsFrom->node.c_str(), unitsFrom->param.c_str());
       ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "%s", facts);
       ImGui::PopTextWrapPos();
       ImGui::EndTooltip();
@@ -213,7 +229,7 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
                         withAlpha(kTickLine, dim ? 40 : near ? 255 : m.beat ? 179 : 89));
     }
     dl->AddRectFilled(ImVec2(std::min(x, barMax.x - 2 * scale), barMin.y), ImVec2(std::min(x, barMax.x - 2 * scale) + 2 * scale, barMax.y), dim ? kDimText : kAccent);
-    dl->AddText(ImVec2(barMin.x + 4 * scale, p.y + 1.5f * scale), dim ? kDimText : kText, displayValue(picked->type, spec, shown).c_str());
+    dl->AddText(ImVec2(barMin.x + 4 * scale, p.y + 1.5f * scale), dim ? kDimText : kText, valueText(shown).c_str());
     // at the bar's right end, as the web: the command's id (blue), the value in ticks and the pattern cell's hex (red); the ticks go on
     // a narrow panel, the hex on a narrower one
     {
@@ -237,14 +253,14 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     if (ImGui::BeginPopupContextItem("rowmenu")) {
       static char text[64];
       if (ImGui::IsWindowAppearing()) {
-        std::snprintf(text, sizeof text, "%s", displayValue(picked->type, spec, shown).c_str());
+        std::snprintf(text, sizeof text, "%s", valueText(shown).c_str());
         ImGui::SetKeyboardFocusHere();
       }
       ImGui::SetNextItemWidth(120 * scale);
       const bool entered = ImGui::InputText("##type", text, sizeof text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
       if (entered) {
         double typed = 0;
-        if (parseValue(picked->type, spec, text, typed)) { doc.apply(std::make_unique<SetParam>(instrumentId, picked->id, spec.name, typed)); changed = true; }
+        if (readTyped(text, typed)) { doc.apply(std::make_unique<SetParam>(instrumentId, picked->id, spec.name, typed)); changed = true; }
         ImGui::CloseCurrentPopup();
       }
       if (textButton("reset")) { doc.apply(std::make_unique<SetParam>(instrumentId, picked->id, spec.name, spec.def)); changed = true; ImGui::CloseCurrentPopup(); }
@@ -353,6 +369,52 @@ std::vector<std::string> drawSampleList(const Project& project, const Instrument
 }
 }  // namespace
 
+// Under a range node's rows (and a wired lfo's): the port it feeds and that port's whole span, with the stretch lo..hi lit up on it
+// and, for the lfo, a mark where the wave has the port now. Unwired, a range node says so (the web's rangeview.js).
+void drawPortStrip(const Engine& engine, const std::string& instrumentId, const GraphNode& node, const std::optional<PortTarget>& target, float total) {
+  const float scale = ImGui::GetStyle().FontScaleDpi;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const auto paramNow = [&](const std::string& nodeId, const std::string& name, double fallback) {
+    const std::string address = instrumentId + "." + nodeId + "." + name;
+    return engine.registry().slotOf(address) >= 0 ? engine.registry().get(address) : fallback;
+  };
+  ImGui::Dummy(ImVec2(1, 4 * scale));
+  if (!target) {
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + total);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "Not wired to a port: outputs the plain number between lo and hi.");
+    ImGui::PopTextWrapPos();
+    return;
+  }
+  const RangeTarget& t = target->limits;
+  const auto position = [&](double v) {
+    const double x = t.log ? (v > 0 ? std::log(v / t.min) / std::log(t.max / t.min) : 0) : (v - t.min) / (t.max - t.min);
+    return std::clamp(std::isfinite(x) ? x : 0.0, 0.0, 1.0);
+  };
+  const double lo = paramNow(node.id, "lo", node.param("lo", t.min)), hi = paramNow(node.id, "hi", node.param("hi", t.max));
+  ParamSpec as = target->spec;
+  const auto shownValue = [&](double v) { return displayValue(target->type, as, v); };
+
+  ImGui::Text("\xe2\x86\x92 %s.%s", target->node.c_str(), target->param.c_str());
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const float barH = 7 * scale, barW = std::max(20.0f, total - 4 * scale);
+  const ImVec2 barMin(at.x, at.y + 3 * scale), barMax(at.x + barW, at.y + 3 * scale + barH);
+  dl->AddRectFilled(barMin, barMax, textAlpha(28), 2 * scale);
+  const float a = barMin.x + static_cast<float>(position(std::min(lo, hi))) * barW, b = barMin.x + static_cast<float>(position(std::max(lo, hi))) * barW;
+  dl->AddRectFilled(ImVec2(a, barMin.y), ImVec2(std::max(b, a + 1 * scale), barMax.y), accentAlpha(170), 2 * scale);
+  if (node.type == "lfo") {   // where the wave has the port now
+    const double now = paramNow(target->node, target->param, target->spec.def);
+    const float x = barMin.x + static_cast<float>(position(now)) * barW;
+    dl->AddRectFilled(ImVec2(x - 1 * scale, barMin.y - 2 * scale), ImVec2(x + 1 * scale, barMax.y + 2 * scale), kWarm);
+  }
+  ImGui::Dummy(ImVec2(barW, barH + 6 * scale));
+  const std::string ends = shownValue(t.min) + "  ...  " + shownValue(t.max) + (t.log ? "  (log)" : "");
+  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "%s", ends.c_str());
+  std::string stretch = shownValue(lo) + " ... " + shownValue(hi);
+  if (lo > hi) stretch += "  (reversed)";
+  if (lo < t.min || hi > t.max) stretch += "  beyond the port: it stops at the end";
+  ImGui::TextUnformatted(stretch.c_str());
+}
+
 bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine, const std::string& instrumentId, ImVec2 areaMin, ImVec2 areaMax) {
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const Instrument* instrument = findInstrument(doc.project(), instrumentId);
@@ -425,9 +487,27 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
     if (c.to.rfind(prefix, 0) == 0) wired.insert(c.to.substr(prefix.size()));
   }
 
-  // a row shows unless it is the bypass switch, or Hide command parameters is on and a command writes it from a pattern
+  // A range node, or an lfo wired to a parameter port, speaks in the units of the port it feeds: its lo and hi rows take that
+  // port's limits. A wired lfo's swing settings are put away, an unwired one's lo and hi.
+  const std::optional<PortTarget> target = speaksPortUnits(picked->type) ? portTargetOf(instrument->graph, types, picked->id) : std::nullopt;
+  const auto putAway = [&](const std::string& name) {
+    if (picked->type != "lfo") return false;
+    if (target) return name == "amount" || name == "range" || name == "min" || name == "max";
+    return name == "lo" || name == "hi";
+  };
+  const auto rowSpec = [&](const ParamSpec& spec) {
+    if (!target || (spec.name != "lo" && spec.name != "hi")) return spec;
+    ParamSpec ruled = spec;
+    ruled.min = target->limits.min;
+    ruled.max = target->limits.max;
+    ruled.isInt = target->limits.isInt;
+    ruled.def = portUnitDefault(picked->type, spec.name, target->limits).value_or(spec.def);
+    return ruled;
+  };
+
+  // a row shows unless it is the bypass switch, put away (above), or Hide command parameters is on and a command writes it from a pattern
   const auto shown = [&](const ParamSpec& spec) {
-    if (spec.name == "bypass") return false;
+    if (spec.name == "bypass" || putAway(spec.name)) return false;
     if (!settings().pvHideCc) return true;
     for (const Command& c : instrument->commands) if (c.node == picked->id && c.param == spec.name) return false;
     return true;
@@ -443,8 +523,11 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   for (const ParamSpec& spec : type->params) {
     if (!shown(spec)) continue;
     const bool chosen = index++ == state.paramCursor;
-    if (drawRow(state, doc, engine, instrument, instrumentId, picked, spec, spec.name, wired.count(spec.name) > 0, total, nameW, chosen ? &keys : nullptr, chosen)) changed = true;
+    const bool inPortUnits = target && (spec.name == "lo" || spec.name == "hi");
+    if (drawRow(state, doc, engine, instrument, instrumentId, picked, rowSpec(spec), spec.name, wired.count(spec.name) > 0, total, nameW, chosen ? &keys : nullptr, chosen,
+                inPortUnits ? &*target : nullptr)) changed = true;
   }
+  if (picked->type == "range" || target) drawPortStrip(engine, instrumentId, *picked, target, total);
   ImGui::PopFont();
   state.paramContent = measuredContent();
   const std::string pickedId = picked->id;

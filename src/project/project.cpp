@@ -1,11 +1,13 @@
 #include "project/project.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 
+#include "core/node_registry.h"
 #include "project/master.h"
 
 namespace wax {
@@ -267,6 +269,53 @@ void upgradeItLayout(Json& data) {
   }
 }
 
+// An lfo wired to a parameter port, saved before web build 889, sent the port 0 to 1 from its swing (or min and max); since then it
+// runs between lo and hi in the port's own units. Its lo and hi are worked out so it sounds as it did. Port of the web's
+// upgradeLfoPortUnits (src/project/file.js). `instruments` is the object of instrument definitions.
+void upgradeLfoPortUnits(Json& instruments) {
+  if (!instruments.is_object()) return;
+  const NodeRegistry& types = builtinNodes();
+  for (auto& [instrumentId, def] : instruments.items()) {
+    if (!def.is_object() || !def.contains("graph") || !def["graph"].is_object()) continue;
+    Json& graph = def["graph"];
+    if (!graph.contains("nodes") || !graph["nodes"].is_array()) continue;
+    for (Json& lfo : graph["nodes"]) {
+      if (lfo.value("type", std::string()) != "lfo") continue;
+      const Json params = lfo.value("params", Json::object());
+      if (params.contains("lo") || params.contains("hi")) continue;
+      const std::string from = lfo.value("id", std::string()) + ".out";
+      std::string toNode, toParam;
+      for (const Json& wire : graph.value("connections", Json::array())) {
+        if (!wire.is_array() || wire.size() < 2 || !wire[0].is_string() || !wire[1].is_string() || wire[0].get<std::string>() != from) continue;
+        const std::string to = wire[1].get<std::string>();
+        const auto dot = to.find('.');
+        if (dot == std::string::npos || to.compare(dot + 1, 1, "@") != 0) continue;
+        toNode = to.substr(0, dot);
+        toParam = to.substr(dot + 2);
+        break;
+      }
+      if (toNode.empty()) continue;
+      const NodeType* targetType = nullptr;
+      for (const Json& n : graph["nodes"]) if (n.value("id", std::string()) == toNode) targetType = types.find(n.value("type", std::string()));
+      if (!targetType) continue;
+      const int at = targetType->paramIndex(toParam);
+      if (at < 0) continue;
+      const ParamSpec& spec = targetType->params[static_cast<std::size_t>(at)];
+      const bool log = spec.min > 0 && spec.max / spec.min >= 50;
+      const auto valueAt = [&](double x) {
+        x = std::clamp(x, 0.0, 1.0);
+        return log ? spec.min * std::pow(spec.max / spec.min, x) : spec.min + x * (spec.max - spec.min);
+      };
+      const auto number = [&](const char* name, double fallback) { return params.contains(name) && params[name].is_number() ? params[name].get<double>() : fallback; };
+      const bool ranged = number("range", 0) >= 0.5;
+      Json next = params;
+      next["lo"] = valueAt(ranged ? number("min", 0) : 0);
+      next["hi"] = valueAt(ranged ? number("max", 1) : number("amount", 1));
+      lfo["params"] = next;
+    }
+  }
+}
+
 Project parseProject(const std::string& fileText) {
   Json data;
   try {
@@ -284,6 +333,7 @@ Project parseProject(const std::string& fileText) {
     if (!data.contains("instruments")) data["instruments"] = Json::object();
     ensureMaster(data);
     upgradeItLayout(data);
+    upgradeLfoPortUnits(data["instruments"]);
     project.song = readSong(data.at("song"));
     const Json& instruments = data.at("instruments");
     for (const auto& [id, def] : instruments.items()) project.instruments.push_back(readInstrument(id, def));

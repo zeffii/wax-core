@@ -49,37 +49,15 @@ PortKind portKind(const NodeType& def, const std::string& name, const GraphNode&
   return found == def.kinds.end() ? PortKind::Audio : found->second;
 }
 
-// ---- range nodes (graph/rangetarget.js) ----
+// ---- range nodes and wired lfos (graph/rangetarget.js; portTargetOf and the rest are at the end) ----
 
-struct RangeTargetInfo {
-  const ParamSpec* spec = nullptr;
-};
-
-// The first parameter port that a range node's output goes to, or nothing.
-std::optional<RangeTarget> rangeTargetOf(const Graph& graph, const NodeRegistry& nodeTypes, const std::string& id) {
-  for (const Connection& c : graph.connections) {
-    if (c.from != id + ".out") continue;
-    const Endpoint to = splitEndpoint(c.to);
-    if (!isParamPort(to.port)) continue;
-    const auto node = std::find_if(graph.nodes.begin(), graph.nodes.end(), [&](const GraphNode& n) { return n.id == to.node; });
-    if (node == graph.nodes.end()) continue;
-    const NodeType* def = nodeTypes.find(node->type);
-    if (!def) continue;
-    const int at = def->paramIndex(to.port.substr(1));
-    if (at < 0) continue;
-    const ParamSpec& spec = def->params[static_cast<std::size_t>(at)];
-    return RangeTarget{spec.min, spec.max, isLogSpec(spec), spec.isInt};
-  }
-  return std::nullopt;
-}
-
-// A range node feeding several ports becomes one copy per wire (ids "id~2" ...; the copies share the original's
+// A range node (or lfo) feeding several ports becomes one copy per wire (ids "id~2" ...; the copies share the original's
 // parameters through `alias`), each scaled to its own port. The copy's inputs are wired the same as the original's.
 Graph expandRanges(const Graph& source) {
   std::vector<std::pair<std::string, std::vector<Connection>>> outs;
   bool any = false;
   for (const GraphNode& n : source.nodes) {
-    if (n.type != "range") continue;
+    if (!speaksPortUnits(n.type)) continue;
     std::vector<Connection> links;
     for (const Connection& c : source.connections) if (c.from == n.id + ".out") links.push_back(c);
     any = any || links.size() > 1;
@@ -273,9 +251,12 @@ CompiledGraph compileGraph(const Graph& source, const std::string& instrument, c
     node.id = id;
     node.type = n.type;
     node.def = e.def;
+    const std::optional<RangeTarget> target = speaksPortUnits(n.type) ? rangeTargetOf(desc, nodeTypes, id) : std::nullopt;   // the port a range or lfo feeds
+    node.target = target;
     for (const ParamSpec& p : e.def->params) {
       const std::string address = instrument + "." + (n.alias.empty() ? id : n.alias) + "." + p.name;
-      node.slots.push_back(registry.allocate(address, n.param(p.name, p.def), p.min, p.max, p.isInt));
+      const double fallback = portUnitDefault(n.type, p.name, target).value_or(p.def);   // an unset lo or hi: the bottom or top of the port fed
+      node.slots.push_back(registry.allocate(address, n.param(p.name, fallback), p.min, p.max, p.isInt));
     }
 
     for (std::size_t i = 0; i < e.inputNames.size(); i++) {
@@ -347,7 +328,6 @@ CompiledGraph compileGraph(const Graph& source, const std::string& instrument, c
     node.source = n.source;
     node.parts = n.parts;
     node.data = n.data;
-    if (n.type == "range") node.target = rangeTargetOf(desc, nodeTypes, id);
     compiled.nodes.push_back(std::move(node));
   }
 
@@ -376,6 +356,38 @@ CompiledGraph compileGraph(const Graph& source, const std::string& instrument, c
   compiled.wired = !masterNode.connected.empty() && masterNode.connected[0];
   compiled.latency = arrive[masterId];
   return compiled;
+}
+
+std::optional<PortTarget> portTargetOf(const Graph& graph, const NodeRegistry& nodeTypes, const std::string& id) {
+  for (const Connection& c : graph.connections) {
+    if (c.from != id + ".out") continue;
+    const Endpoint to = splitEndpoint(c.to);
+    if (!isParamPort(to.port)) continue;
+    const auto node = std::find_if(graph.nodes.begin(), graph.nodes.end(), [&](const GraphNode& n) { return n.id == to.node; });
+    if (node == graph.nodes.end()) continue;
+    const NodeType* def = nodeTypes.find(node->type);
+    if (!def) continue;
+    const int at = def->paramIndex(to.port.substr(1));
+    if (at < 0) continue;
+    const ParamSpec& spec = def->params[static_cast<std::size_t>(at)];
+    return PortTarget{node->id, node->type, spec.name, spec, RangeTarget{spec.min, spec.max, isLogSpec(spec), spec.isInt}};
+  }
+  return std::nullopt;
+}
+
+std::optional<RangeTarget> rangeTargetOf(const Graph& graph, const NodeRegistry& nodeTypes, const std::string& id) {
+  const auto target = portTargetOf(graph, nodeTypes, id);
+  if (!target) return std::nullopt;
+  return target->limits;
+}
+
+bool speaksPortUnits(const std::string& type) { return type == "range" || type == "lfo"; }
+
+std::optional<double> portUnitDefault(const std::string& type, const std::string& param, const std::optional<RangeTarget>& target) {
+  if (!target || !speaksPortUnits(type)) return std::nullopt;
+  if (param == "lo") return target->min;
+  if (param == "hi") return target->max;
+  return std::nullopt;
 }
 
 }  // namespace wax

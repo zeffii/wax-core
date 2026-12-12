@@ -691,6 +691,8 @@ const ParamHint kParamHints[] = {
   {"lfo", "min", "The lowest value the LFO reaches, when Range is 1. Can be negative."},
   {"lfo", "max", "The highest value the LFO reaches, when Range is 1. Set it below Min to flip the wave upside down."},
   {"lfo", "steps", "How many times per tick the LFO is worked out; between updates it holds its value. 0 does it for every sample. Wired to a parameter, 8 to 24 sounds smooth and costs far less than 0."},
+  {"lfo", "lo", "Wired to a parameter port: the bottom of the wave, in that parameter's own units (Hz, ms ...)."},
+  {"lfo", "hi", "Wired to a parameter port: the top of the wave, in that parameter's own units. Below Lo flips the wave upside down."},
   {"gain", "gain", "Multiplies the level of the signal (1 leaves it unchanged)."},
   {"mix", "mix", "Blend of its two inputs: 0 is all of a, 1 is all of b."},
   {"pan", "pan", "Stereo position: -1 hard left, 0 centre, 1 hard right."},

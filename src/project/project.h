@@ -167,6 +167,10 @@ inline const std::string kMaster = "master";
 Instrument instrumentFromJson(const std::string& id, const Json& data);
 Lane blankLane(const std::string& laneId, const std::string& instrumentId);
 
+// LFOs wired to a parameter port in files from before web build 889: their lo and hi (the port's units) worked out from the old
+// swing, so they sound as they did. `instruments`: the object of instrument definitions.
+void upgradeLfoPortUnits(Json& instruments);
+
 Project parseProject(const std::string& text);
 Project loadProject(const std::string& path);
 

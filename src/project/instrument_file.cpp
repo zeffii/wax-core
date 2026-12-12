@@ -52,6 +52,10 @@ InstrumentFile parseInstrument(const std::string& text) {
     if (!out.samples.contains(s) && !isPoolSample(s)) throw std::runtime_error("The instrument uses unknown sample \"" + s + "\".");
   }
   for (Json& n : out.definition["graph"]["nodes"]) if (n.value("type", std::string()) == "note") n["type"] = "msg";   // the message node was first called note
+  Json one = Json::object();
+  one["one"] = out.definition;
+  upgradeLfoPortUnits(one);
+  out.definition = one["one"];
   return out;
 }
 
