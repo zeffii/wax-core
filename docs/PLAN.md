@@ -418,3 +418,39 @@ Agreed shape if taken up (on a branch): 1. panes with tabs, keys routed by the f
 `session->screen`), nothing else changing; 2. splitting and dividers; 3. a key to move focus, the screen keys switching the focused pane's
 tab; 4. the layout kept in the config. Our own split tree (the vendored ImGui has no docking). The web app stays as it is. Also mulled: a
 WebXR view with the three panels around you (Quest 3 passthrough for the keyboard).
+
+## Library: instruments, chains, samples (planned, 2026-12-13; agree before code)
+
+One library for web and native, so demo songs and user sounds draw on the same bank. No factory sounds: everything in it is
+the user's own (samples recorded or made by the user, full licence control).
+
+Where it lives
+- `library/` in wax-core: `library.json` plus `library/samples/` (the shipped bank, read only in the apps).
+- The user's own library: native in the preferences folder (`%APPDATA%\wax\wax-app\library\`, same layout); web in the
+  browser, with Import / Export of `library.json` (and its samples) to move it between the two.
+- The web app fetches the shipped bank from the wax-core folder on GitHub; native reads it from beside the program.
+
+Entries (each: name, kind, sub-kind, free tags)
+- Instrument: a whole graph, as a .waxi holds it.
+- Chain: connected nodes with one way in and one way out (e.g. filter -> delay -> echo); keeps the control wiring inside it
+  (lfo, env, range), drops wires that lead outside. Inserting splices it after the selected node.
+- Sample: a file in `samples/`, short mono WAV (44.1 or 48 kHz). The library holds its own copies.
+- Kinds and sub-kinds are the user's (percussive/kick, pad/glass ...); none are built in, empty ones are not shown.
+
+Songs
+- A song keeps its own copy of every instrument and sample it takes from the library: library edits never change a song.
+
+Using it
+- Library tab in the browser (beside Patterns / Machines / Samples), grouped by kind.
+- Pie menu at the pointer (a key, as Shift+I opens the machine tree): inner ring the kinds, the chosen kind's sub-kinds fan
+  out around it, then a short list of entries; a click adds it.
+- "Save to library" on an instrument, and on a selection of nodes (as a chain).
+- Dice: pick kinds and counts (4 hats, 2 kicks, 3 perc), draw that many at random into the song's samples; roll again to
+  swap, lock one to keep it. What was drawn is saved in the song, so it plays the same on reopening. Demo songs use it too.
+
+Getting the backlog in
+- A small tool reads a folder of the user's samples, converts each to the bank's format, guesses a kind from the file name
+  (and the sound: length, brightness, attack), and writes a draft `library.json` for the user to correct.
+
+Order (each step usable on its own): file format and loading (both apps) -> Library tab -> save to library -> dice ->
+pie menu -> backlog tool.
