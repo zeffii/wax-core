@@ -665,6 +665,15 @@ void SetInstrumentSetup::revert(Project& project) {
   g.voices = oldVoices_; g.neverSleeps = oldNeverSleeps_;
 }
 
+void SetInstrumentTune::apply(Project& project) {
+  if (semitones_ < -48 || semitones_ > 48) throw std::out_of_range("tune must be -48 to 48 semitones");
+  Graph& g = graphOf(project, instrument_);
+  old_ = g.tune;
+  g.tune = semitones_;
+}
+
+void SetInstrumentTune::revert(Project& project) { graphOf(project, instrument_).tune = old_; }
+
 void SetInstrumentPreview::apply(Project& project) {
   Instrument& instrument = instrumentNamed(project, instrument_);
   old_ = instrument.previewMs;

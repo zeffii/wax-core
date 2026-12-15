@@ -165,6 +165,20 @@ private:
   bool neverSleeps_, oldNeverSleeps_ = false;
 };
 
+// The machine's master tune: semitones every note is moved by on its way in (Graph::tune, -48..48).
+class SetInstrumentTune final : public Edit {
+public:
+  SetInstrumentTune(std::string instrument, int semitones) : instrument_(std::move(instrument)), semitones_(semitones) {}
+  void apply(Project& project) override;
+  void revert(Project& project) override;
+  std::string label() const override { return "Tune of " + instrument_; }
+  std::string graphInstrument() const override { return instrument_; }
+
+private:
+  std::string instrument_;
+  int semitones_, old_ = 0;
+};
+
 // The least time a note previewed on the machine sounds (Instrument::previewMs).
 class SetInstrumentPreview final : public Edit {
 public:

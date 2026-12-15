@@ -128,6 +128,7 @@ private:
   struct RunNode;
   struct VoiceSet;
   struct Instrument;
+  bool tune(Instrument& inst, NoteEvent& event);   // the machine's master tune applied to a note on its way in
   struct Listener;
 
   Instrument* find(const std::string& id);

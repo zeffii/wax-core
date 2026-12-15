@@ -1,6 +1,7 @@
 #include "engine/runtime.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 
@@ -120,6 +121,7 @@ struct GraphRuntime::Instrument {
   };
   std::optional<Kill> kill;
 
+  std::array<int, 128> tunedNotes = [] { std::array<int, 128> none{}; none.fill(-1); return none; }();   // the note each held note really started as (the master tune may change), -1: none
   bool arpLooked = false;
   RunNode* arp = nullptr;              // an arp node takes the notes first
   bool keepLooked = false;
@@ -454,10 +456,38 @@ void GraphRuntime::panic() {
   for (const auto& entry : instruments_) note(entry.first, cut);
 }
 
-void GraphRuntime::note(const std::string& instrument, const NoteEvent& event) {
-  passOn(instrument, event);
+// The machine's master tune (graph.tune, semitones) moves every note on its way in. A note off finds the note that was really
+// started (the tune may have changed since). Notes pushed past 0..127 are dropped (false). Port of webtracker runtime.tuned.
+bool GraphRuntime::tune(Instrument& inst, NoteEvent& event) {
+  const int shift = inst.graph ? inst.graph->tune : 0;
+  const auto held = [](int n) { return std::clamp(n, 0, 127); };
+  if (event.type == NoteType::On) {
+    const int played = held(event.note);
+    if (shift == 0) { inst.tunedNotes[static_cast<std::size_t>(played)] = -1; return true; }
+    const int note = event.note + shift;
+    if (note < 0 || note > 127) return false;
+    inst.tunedNotes[static_cast<std::size_t>(played)] = note;
+    event.note = note;
+    if (event.from >= 0) event.from = held(event.from + shift);
+    return true;
+  }
+  if (event.type == NoteType::Off) {
+    int& was = inst.tunedNotes[static_cast<std::size_t>(held(event.note))];
+    if (was < 0) { if (shift != 0) event.note = held(event.note + shift); return true; }
+    event.note = was;
+    was = -1;
+    return true;
+  }
+  inst.tunedNotes.fill(-1);
+  return true;
+}
+
+void GraphRuntime::note(const std::string& instrument, const NoteEvent& played) {
+  passOn(instrument, played);
   Instrument* inst = find(instrument);
   if (!inst) return;
+  NoteEvent event = played;
+  if (!tune(*inst, event)) return;
   if (inst->sleep) inst->sleep->woken = true;
   if (killed_.count(instrument)) {   // a killed machine sleeps until a note-on: then it runs again, from its reset state
     if (event.type != NoteType::On) return;

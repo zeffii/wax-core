@@ -62,6 +62,7 @@ struct Graph {
   std::vector<GraphNode> nodes;
   std::vector<Connection> connections;
   int voices = 1;          // copies of the graph that play notes at once
+  int tune = 0;            // semitones every note is moved by on its way in (the machine's master tune), -48..48
   bool neverSleeps = false;
 };
 

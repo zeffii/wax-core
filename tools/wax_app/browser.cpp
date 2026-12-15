@@ -301,6 +301,19 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
             session->editStatus = problems.empty() ? std::string() : problems.front();
           }
         }
+        if (name != kMaster) {   // the master tune: semitones every note of the machine is moved by on its way in
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "tune");
+          ImGui::SameLine();
+          char tuneText[16]; std::snprintf(tuneText, sizeof tuneText, "%+d", current->graph.tune);
+          const int more = app::spinBox("##tune", tuneText, 56 * scale);
+          const int next = current->graph.tune + more * (ImGui::GetIO().KeyShift ? 12 : 1);   // (Shift: an octave a step)
+          if (more && next >= -48 && next <= 48) {
+            doc.apply(std::make_unique<SetInstrumentTune>(name, next));
+            const std::vector<std::string> problems = syncGraphs(doc, player.engine());
+            session->editStatus = problems.empty() ? std::string() : problems.front();
+          }
+        }
         if (name != kMaster) {   // the least time a note played from the keys sounds (a slow attack is heard even when the key is let go at once)
           ImGui::AlignTextToFramePadding();
           ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "preview ms");

@@ -115,6 +115,7 @@ std::string serializeProject(const Project& project) {
     Json& graph = definition["graph"];
     if (graph.is_object()) {   // voices and sleep as edited
       if (instrument.graph.voices != 1 || graph.contains("voices")) graph["voices"] = instrument.graph.voices;
+      if (instrument.graph.tune != 0) graph["tune"] = instrument.graph.tune; else graph.erase("tune");
       if (instrument.graph.neverSleeps) graph["sleep"] = "never"; else graph.erase("sleep");
     }
     if (!graph.is_object()) continue;

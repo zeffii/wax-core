@@ -352,6 +352,7 @@ CompiledGraph compileGraph(const Graph& source, const std::string& instrument, c
   compiled.masterLeft = outBufs[masterId].at(0).left;
   compiled.masterRight = outBufs[masterId].at(1).left;
   compiled.voices = desc.voices;
+  compiled.tune = std::clamp(desc.tune, -48, 48);
   compiled.sleeps = !desc.neverSleeps;
   compiled.wired = !masterNode.connected.empty() && masterNode.connected[0];
   compiled.latency = arrive[masterId];

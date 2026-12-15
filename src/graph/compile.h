@@ -61,6 +61,7 @@ struct CompiledGraph {
   int masterLeft = 0;                  // the buffers the output node writes
   int masterRight = 0;
   int voices = 1;
+  int tune = 0;                        // semitones every note is moved by on its way in
   bool sleeps = true;
   int amp = -1;                        // the slot of the hidden channel level after the output node
   int send = -1;                       // the slot of the output node's "master" switch

@@ -1,0 +1,21 @@
+{
+  "song": "tune.wax",
+  "version": "0.889.0",
+  "sampleRate": 44100,
+  "frames": 4039040,
+  "seconds": 91.588,
+  "peak": 0.323716,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "908e3076275a25c530842649edefa3ae1890a55afe81822e9244ab7b11066853",
+  "nodeTypes": [
+    "bus-in",
+    "ensemble",
+    "lfo",
+    "lone",
+    "out",
+    "range",
+    "tempo",
+    "voices"
+  ]
+}

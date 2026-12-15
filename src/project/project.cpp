@@ -75,6 +75,7 @@ Graph readGraph(const Json& data) {
     graph.connections.push_back({c.at(0).get<std::string>(), c.at(1).get<std::string>()});
   }
   graph.voices = data.value("voices", 1);
+  graph.tune = data.contains("tune") && data["tune"].is_number() ? std::clamp(static_cast<int>(std::lround(data["tune"].get<double>())), -48, 48) : 0;
   graph.neverSleeps = text(data, "sleep") == "never";
   return graph;
 }
