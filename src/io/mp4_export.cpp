@@ -1,6 +1,34 @@
 #include "io/mp4_export.h"
 
+#include <algorithm>
 #include <stdexcept>
+#include <vector>
+
+namespace wax {
+
+void rgbToNv12(const std::uint8_t* rgb, int width, int height, std::uint8_t* nv12) {
+  // BT.709, studio range (Y 16-235, Cb Cr 16-240), in 16.16 fixed point
+  const auto luma = [](int r, int g, int b) { return static_cast<std::uint8_t>((11966 * r + 40254 * g + 4064 * b + (16 << 16) + 32768) >> 16); };
+  std::uint8_t* y = nv12;
+  for (int i = 0, n = width * height; i < n; i++) y[i] = luma(rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]);
+  std::uint8_t* uv = nv12 + static_cast<std::ptrdiff_t>(width) * height;
+  for (int row = 0; row < height / 2; row++) {
+    for (int col = 0; col < width / 2; col++) {
+      int r = 0, g = 0, b = 0;   // the average of the 2x2 block
+      for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
+        const std::uint8_t* p = rgb + 3 * ((2 * row + dy) * width + 2 * col + dx);
+        r += p[0]; g += p[1]; b += p[2];
+      }
+      const int cb = (-6596 * r - 22189 * g + 28785 * b + (128 << 18) + (1 << 17)) >> 18;
+      const int cr = (28785 * r - 26145 * g - 2640 * b + (128 << 18) + (1 << 17)) >> 18;
+      uv[2 * col] = static_cast<std::uint8_t>(std::clamp(cb, 16, 240));
+      uv[2 * col + 1] = static_cast<std::uint8_t>(std::clamp(cr, 16, 240));
+    }
+    uv += width;
+  }
+}
+
+}  // namespace wax
 
 #ifdef _WIN32
 
@@ -33,7 +61,7 @@ namespace wax {
 
 namespace {
 
-constexpr UINT32 kWidth = 1920, kHeight = 1080, kFps = 30;
+constexpr UINT32 kWidth = kMp4Width, kHeight = kMp4Height, kFps = kMp4Fps;
 constexpr UINT32 kVideoBitrate = 5'000'000;           // X asks for at least 5000 kbps
 constexpr UINT32 kAudioBytesPerSecond = 24000;        // 192 kbps, the most the encoder offers
 constexpr LONGLONG kSecond = 10'000'000;              // Media Foundation counts time in 100 ns units
@@ -100,7 +128,7 @@ void writeSample(IMFSinkWriter* writer, DWORD stream, const void* bytes, DWORD s
 
 bool canWriteMp4() { return true; }
 
-void writeBlackMp4(const std::string& path, const StereoAudio& audio) {
+void writeMp4(const std::string& path, const StereoAudio& audio, const Mp4Picture& picture) {
   const UINT32 rate = audio.sampleRate == 48000 ? 48000 : 44100;   // (the AAC encoder takes these two)
   if (static_cast<UINT32>(audio.sampleRate) != rate) throw std::runtime_error("MP4 export: the sound must be at 44.1 or 48 kHz");
   MediaFoundation mf;
@@ -126,6 +154,8 @@ void writeBlackMp4(const std::string& path, const StereoAudio& audio) {
     MFSetAttributeSize(out, MF_MT_FRAME_SIZE, kWidth, kHeight);
     MFSetAttributeRatio(out, MF_MT_FRAME_RATE, kFps, 1);
     MFSetAttributeRatio(out, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+    out->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+    out->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
     check(writer->AddStream(out, &video), "adding the video stream");
     Com<IMFMediaType> in;
     check(MFCreateMediaType(in.put()), "the picture type");
@@ -135,6 +165,8 @@ void writeBlackMp4(const std::string& path, const StereoAudio& audio) {
     MFSetAttributeSize(in, MF_MT_FRAME_SIZE, kWidth, kHeight);
     MFSetAttributeRatio(in, MF_MT_FRAME_RATE, kFps, 1);
     MFSetAttributeRatio(in, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+    in->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+    in->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
     check(writer->SetInputMediaType(video, in, nullptr), "setting the picture type");
   }
   // the sound: AAC-LC out, 16-bit PCM in
@@ -164,9 +196,10 @@ void writeBlackMp4(const std::string& path, const StereoAudio& audio) {
   }
   check(writer->BeginWriting(), "starting to write");
 
-  // one black frame, used for every frame: Y at 16, U and V at 128
-  std::vector<BYTE> black(static_cast<std::size_t>(kWidth) * kHeight * 3 / 2, 128);
-  std::fill(black.begin(), black.begin() + static_cast<std::ptrdiff_t>(kWidth) * kHeight, static_cast<BYTE>(16));
+  // the frame handed to the encoder: black (Y at 16, U and V at 128) unless there is a picture to draw
+  std::vector<BYTE> frame(static_cast<std::size_t>(kWidth) * kHeight * 3 / 2, 128);
+  std::fill(frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(kWidth) * kHeight, static_cast<BYTE>(16));
+  std::vector<std::uint8_t> rgb(picture ? static_cast<std::size_t>(kWidth) * kHeight * 3 : 0);
 
   const std::size_t frames = audio.frames();
   const LONGLONG length = static_cast<LONGLONG>(frames) * kSecond / rate;
@@ -188,7 +221,11 @@ void writeBlackMp4(const std::string& path, const StereoAudio& audio) {
       writeSample(writer, sound, pcm.data(), static_cast<DWORD>(n * 4), soundTime, end - soundTime);
       at += n;
     } else {
-      writeSample(writer, video, black.data(), static_cast<DWORD>(black.size()), nextPicture, frameTime);
+      if (picture) {
+        picture(static_cast<double>(nextPicture) / kSecond, rgb.data());
+        rgbToNv12(rgb.data(), kWidth, kHeight, frame.data());
+      }
+      writeSample(writer, video, frame.data(), static_cast<DWORD>(frame.size()), nextPicture, frameTime);
       nextPicture += frameTime;
     }
   }
@@ -203,7 +240,7 @@ namespace wax {
 
 bool canWriteMp4() { return false; }
 
-void writeBlackMp4(const std::string&, const StereoAudio&) {
+void writeMp4(const std::string&, const StereoAudio&, const Mp4Picture&) {
   throw std::runtime_error("MP4 export uses Windows' own encoders: not available on this system");
 }
 

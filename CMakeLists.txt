@@ -140,6 +140,10 @@ add_library(waxcore
   src/app/machines.cpp
   src/app/native_additions.cpp
   src/app/lane_rows.cpp
+  src/app/note_roll.cpp
+  src/app/pattern_colour.cpp
+  src/app/tracker_video.cpp
+  src/app/stb_truetype_impl.cpp
   src/app/module_util.cpp
   src/app/xm_import.cpp
   src/app/it_import.cpp
@@ -236,6 +240,7 @@ add_library(waxcore
   src/nodes/wavefolder.cpp
   src/nodes/westcoast.cpp)
 target_include_directories(waxcore PUBLIC src third_party)
+set_source_files_properties(src/app/stb_truetype_impl.cpp PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>")
 # Results must be the same on every machine: no fused multiply-add, no fast-math.
 if(NOT MSVC)
   target_compile_options(waxcore PUBLIC -ffp-contract=off)
@@ -352,10 +357,10 @@ if(WAX_LIVE)
       third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp
       third_party/imgui/imgui_widgets.cpp third_party/imgui/imgui_impl_sdl3.cpp third_party/imgui/imgui_impl_sdlrenderer3.cpp
       PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>")
-    add_executable(wax-app tools/wax_app.cpp tools/wax_app/header.cpp tools/wax_app/keyboard.cpp tools/wax_app/browser.cpp tools/wax_app/song_screen.cpp tools/wax_app/pattern_screen.cpp tools/wax_app/instrument_screen.cpp tools/wax_app/info_screen.cpp tools/wax_app/config_screen.cpp src/app/theme.cpp src/app/fonts.cpp src/app/pattern_view.cpp src/app/note_roll.cpp src/app/widgets.cpp src/app/param_panel.cpp src/app/slider_ticks.cpp src/app/sequence_view.cpp src/app/minimap.cpp src/app/vector_window.cpp src/app/genexpr_window.cpp src/app/code_panel.cpp src/app/song_keys.cpp src/app/mixer_view.cpp src/app/envelope_editor.cpp src/app/envelope_window.cpp
+    add_executable(wax-app tools/wax_app.cpp tools/wax_app/header.cpp tools/wax_app/keyboard.cpp tools/wax_app/browser.cpp tools/wax_app/song_screen.cpp tools/wax_app/pattern_screen.cpp tools/wax_app/instrument_screen.cpp tools/wax_app/info_screen.cpp tools/wax_app/config_screen.cpp src/app/theme.cpp src/app/fonts.cpp src/app/pattern_view.cpp src/app/widgets.cpp src/app/param_panel.cpp src/app/slider_ticks.cpp src/app/sequence_view.cpp src/app/minimap.cpp src/app/vector_window.cpp src/app/genexpr_window.cpp src/app/code_panel.cpp src/app/song_keys.cpp src/app/mixer_view.cpp src/app/envelope_editor.cpp src/app/envelope_window.cpp
   src/app/dx_window.cpp src/app/gate_window.cpp src/app/chord_window.cpp src/app/interpolate_window.cpp src/app/chord_builder.cpp src/app/itchan_window.cpp src/app/machine_help.cpp src/app/wavetable_window.cpp src/app/shape_window.cpp
   src/app/graph_view.cpp src/app/pattern_backdrop.cpp src/app/master_waterfall.cpp src/app/sample_strip.cpp src/app/genexpr_highlight.cpp src/app/graph_toolbar.cpp src/app/toolbar.cpp src/app/pattern_toolbar.cpp src/app/sequence_toolbar.cpp
-  src/app/node_look.cpp src/app/node_trail.cpp src/app/shortcut_sheet.cpp src/app/pattern_list.cpp src/app/curve_view.cpp src/app/sample_browser.cpp src/app/sample_view.cpp src/app/pattern_colour.cpp src/app/config.cpp src/app/file_association.cpp src/app/insert_menu.cpp src/app/machine_tree.cpp src/app/icons.cpp src/app/node_help.cpp src/app/node_tooltip.cpp src/app/draw_stats.cpp src/app/node_envelope.cpp src/app/node_pictures.cpp src/app/node_response.cpp src/app/node_strip.cpp src/app/pogue_picture.cpp src/app/offline_render.cpp src/app/cardinal_picture.cpp src/app/space_pictures.cpp)
+  src/app/node_look.cpp src/app/node_trail.cpp src/app/shortcut_sheet.cpp src/app/pattern_list.cpp src/app/curve_view.cpp src/app/sample_browser.cpp src/app/sample_view.cpp src/app/config.cpp src/app/file_association.cpp src/app/insert_menu.cpp src/app/machine_tree.cpp src/app/icons.cpp src/app/node_help.cpp src/app/node_tooltip.cpp src/app/draw_stats.cpp src/app/node_envelope.cpp src/app/node_pictures.cpp src/app/node_response.cpp src/app/node_strip.cpp src/app/pogue_picture.cpp src/app/offline_render.cpp src/app/cardinal_picture.cpp src/app/space_pictures.cpp)
     target_include_directories(wax-app PRIVATE third_party/imgui third_party tools ${CMAKE_BINARY_DIR}/generated)
     # the build's date and commit, shown at the right of the header (rewritten on every build, see cmake/build_info.cmake)
     add_custom_target(wax_build_info

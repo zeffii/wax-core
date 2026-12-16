@@ -360,7 +360,7 @@ std::string themeFile();
 void saveTheme();
 void loadTheme();
 bool drawSplash(double seconds, const std::string& build);
-void startExport(Session& session, const std::string& path, bool mp4 = false);   // a WAV, or (mp4) a video with a black picture for X
+void startExport(Session& session, const std::string& path, bool mp4 = false);   // a WAV, or (mp4) a video for X: the rows scrolling with the piano roll
 Project blankProject();
 void drawPatternMenu(Session* session, Document& doc, Player& player);
 std::string laneMachine(const Document& doc, const std::string& laneId);

@@ -29,6 +29,8 @@ RenderResult renderSong(const Project& project, const RenderOptions& options) {
   double tailLeft = jsRound(options.tailSeconds * options.sampleRate) + lag;
   std::vector<float> left, right;
   float blockLeft[kBlock], blockRight[kBlock];
+  std::vector<double> tickSamples;
+  if (options.logTicks) sequencer.logTicks(&tickSamples);
   sequencer.play(0, true);
   while (left.size() < limit) {
     if (!sequencer.playing() && tailLeft <= 0) break;
@@ -44,6 +46,9 @@ RenderResult renderSong(const Project& project, const RenderOptions& options) {
   result.audio.sampleRate = static_cast<int>(options.sampleRate);
   result.audio.left.assign(left.begin() + static_cast<std::ptrdiff_t>(skip), left.end());
   result.audio.right.assign(right.begin() + static_cast<std::ptrdiff_t>(skip), right.end());
+  sequencer.logTicks(nullptr);
+  // (the trimmed start is the chains' delay: the sound of a tick comes out `lag` late, so in the trimmed audio it starts where it fired)
+  for (const double at : tickSamples) result.tickSeconds.push_back(at / options.sampleRate);
   return result;
 }
 

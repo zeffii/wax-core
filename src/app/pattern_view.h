@@ -6,12 +6,9 @@
 
 #include "app/note_roll.h"
 #include "project/project.h"
+#include "seq/lane.h"   // flattenLane
 
 namespace wax::app {
-
-// The rows of a lane as text cells, tick by tick: each placement's pattern copied in where it starts.
-// A tick with no pattern under it has no cells.
-std::vector<std::vector<std::string>> flattenLane(const Lane& lane, int songLength);
 
 // The editing cursor to draw, and whether the view should scroll to keep it in sight.
 // One lane's grid: its cells (rows[tick][column]), the column headings, and the tint of each row (the colour of the pattern that plays there).

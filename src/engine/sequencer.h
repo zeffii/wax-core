@@ -63,6 +63,8 @@ public:
 
   bool playing() const { return playing_; }
   int tick() const { return tick_; }
+  // While set, every tick that fires adds the sample it fires at (counted from the first process call) to `log` (for a video of the song).
+  void logTicks(std::vector<double>* log) { tickLog_ = log; }
   // The tick being heard (audio thread): with delay compensation on, what is heard is the slowest chain late, so this is where the
   // sound is, not where the song is (as the web's transport). Without it, the same as tick().
   int heardTick();
@@ -120,6 +122,8 @@ private:
   std::atomic<int> loopStart_{0}, loopEnd_{0};
   std::atomic<int> length_{16};
   bool wrapped_ = false;   // once: the last row has fired
+  std::vector<double>* tickLog_ = nullptr;
+  double samplesOut_ = 0;   // samples processed so far (for the tick log)
   bool gainSet_ = false;
   double gain_ = 1;        // the master volume the last span ended on
 };

@@ -485,6 +485,7 @@ double Sequencer::liveSpan() {
 
 void Sequencer::fireTick() {
   if (once_ && wrapped_) { stop(); return; }   // the last row has had its full length
+  if (tickLog_) tickLog_->push_back(samplesOut_);
   runtime_.clock().tickId++;   // nodes that count song ticks (the MOD channel) watch this
   for (auto& lane : lanes_) playRow(*lane);
   sounding_ = tick_;
@@ -578,6 +579,7 @@ void Sequencer::process(float* left, float* right, int n) {
     }
     if (preview_ > 0 && (preview_ -= span) <= 0) releaseAll();
     done += span;
+    samplesOut_ += span;
   }
 }
 

@@ -39,6 +39,10 @@ struct RowOwner {
 };
 std::vector<RowOwner> rowOwners(const Lane& lane, int songLength);
 
+// The rows of a lane as text cells, tick by tick: each placement's pattern copied in where it starts.
+// A tick with no pattern under it has no cells.
+std::vector<std::vector<std::string>> flattenLane(const Lane& lane, int songLength);
+
 // One lane of the project made ready (the same as its entry in prepareSong). Used when a lane is edited while the song plays.
 // Throws std::runtime_error with the lane and row when a pattern cannot be read.
 PreparedLane prepareLane(const Project& project, const Lane& source, const ParamRegistry& registry);

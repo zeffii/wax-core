@@ -13,17 +13,6 @@
 
 namespace wax::app {
 
-std::vector<std::vector<std::string>> flattenLane(const Lane& lane, int songLength) {
-  std::vector<std::vector<std::string>> rows(static_cast<std::size_t>(std::max(0, songLength)));
-  const std::vector<RowOwner> owners = rowOwners(lane, songLength);
-  for (std::size_t tick = 0; tick < owners.size(); tick++) {
-    if (owners[tick].pattern < 0) continue;
-    std::istringstream words(lane.patterns[static_cast<std::size_t>(owners[tick].pattern)].rows[static_cast<std::size_t>(owners[tick].row)]);
-    for (std::string cell; words >> cell;) rows[tick].push_back(cell);
-  }
-  return rows;
-}
-
 // A cell with nothing in it: only dots (and blanks).
 static bool cellIsEmpty(const std::string& cell) {
   for (const char ch : cell) if (ch != '.' && ch != ' ') return false;

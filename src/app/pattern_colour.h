@@ -2,18 +2,19 @@
 // pattern's index. Stepping goes through the presets and back to automatic.
 #pragma once
 
-#include "imgui.h"
-
 #include "project/project.h"
 
 namespace wax::app {
 
+// Colours are packed as ImGui packs them (red in the low byte, alpha in the high), so they go straight into ImU32;
+// this file needs no ImGui (the video export draws with it too).
+
 // The pattern's colour at an alpha (0-255).
-ImU32 patternColour(const Pattern& pattern, int alpha);
+unsigned int patternColour(const Pattern& pattern, int alpha);
 
 // The 16 presets, for a picker: how many there are, and one of them at an alpha.
 int patternPresetCount();
-ImU32 patternPresetColour(int preset, int alpha);
+unsigned int patternPresetColour(int preset, int alpha);
 
 // A custom colour as the web stores it: "#rrggbb" from red, green, blue in 0-1.
 Json customPatternColor(float red, float green, float blue);

@@ -8,6 +8,7 @@
 #include "app/shortcut_sheet.h"
 #include "build_info.h"   // (generated in the build folder: WAX_BUILD_DATE, WAX_BUILD_HASH)
 #include "imgui_internal.h"   // (ConfigNavEnableTabbing)
+#include "app/tracker_video.h"
 #include "project/instrument_file.h"
 
 namespace wax::tool {
@@ -115,17 +116,26 @@ bool drawSplash(double seconds, const std::string& build) {
   return true;
 }
 
-// Renders the song as it is now to a WAV file (or, `mp4`, a video with a black picture for X) on another thread; the answer (a message for the
-// status line) arrives through `exporting`.
+// Renders the song as it is now to a WAV file (or, `mp4`, a video for X: the rows scrolling through the playhead, with the piano roll behind)
+// on another thread; the answer (a message for the status line) arrives through `exporting`.
 void startExport(Session& session, const std::string& path, bool mp4) {
   if (session.exporting.valid() && session.exporting.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { session.editStatus = "an export is already running"; return; }
   session.editStatus = "exporting " + path + " ...";
-  session.exporting = std::async(std::launch::async, [project = session.doc->project(), path, mp4]() -> std::string {
+  // the lanes as the video shows them, taken now (the engine's columns live on this thread)
+  std::vector<app::VideoLane> lanes;
+  if (mp4) lanes = app::videoLanes(session.doc->project(), [&](const std::string& id) -> const std::vector<Column>& { return session.player->engine().laneColumns(id); });
+  session.exporting = std::async(std::launch::async, [project = session.doc->project(), path, mp4, lanes = std::move(lanes)]() mutable -> std::string {
     try {
       RenderOptions render;
       render.threads = 2;
-      const RenderResult result = renderSong(project, render);
-      if (mp4) writeBlackMp4(path, result.audio); else writeWav(path, result.audio);
+      render.logTicks = mp4;
+      RenderResult result = renderSong(project, render);
+      if (mp4) {
+        app::TrackerVideo video(project, std::move(lanes), std::move(result.tickSeconds), kMp4Width, kMp4Height);
+        writeMp4(path, result.audio, [&video](double seconds, std::uint8_t* rgb) { video.draw(seconds, rgb); });
+      } else {
+        writeWav(path, result.audio);
+      }
       std::string note = result.warnings.empty() ? std::string() : "  (" + result.warnings.front() + ")";
       const double seconds = static_cast<double>(result.audio.frames()) / result.audio.sampleRate;
       if (mp4 && seconds > 140) note += "  (" + std::to_string(static_cast<int>(seconds)) + " s: X takes 140 s without a subscription)";
