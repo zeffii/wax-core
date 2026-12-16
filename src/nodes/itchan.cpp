@@ -29,7 +29,8 @@ enum Param {
   kSubdivide, kPortDown, kPortUp, kPortFineDown, kPortFineUp, kPortTo, kVibSpeed, kVibDepth, kVibWave, kVibPhase, kVibSync,
   kRange,   // one of the sample's ranges (the sampler's F1), 65535 off
   // the sampler's volume slides (XXYY: XX the time in subticks, or 10 ms steps for the Ms ones; YY the amount)
-  kVolLin, kVolLog, kVolDown, kVolUp, kVolFineDown, kVolFineUp, kVolDownMs, kVolUpMs, kVolFineDownMs, kVolFineUpMs
+  kVolLin, kVolLog, kVolDown, kVolUp, kVolFineDown, kVolFineUp, kVolDownMs, kVolUpMs, kVolFineDownMs, kVolFineUpMs,
+  kReverse   // Cmd 0A: 1 backward, 0 forward (as S9F, S9E)
 };
 constexpr double kRangeFade = 0.002;   // seconds: a range's end fades out over this, finishing at the end
 constexpr int kPortKinds = 4;   // kPortDown to kPortFineUp
@@ -841,6 +842,9 @@ private:
       effectLaterTick(tickInRow_);
       if (cmd_ != 18) host_.outVol = host_.vol;
     }
+    const std::int64_t revStamp = clock_ ? clock_->stamps[static_cast<std::size_t>(slots[kReverse])] : 0;   // Cmd 0A: backward (1) or forward (0), on a note's row for that note
+    if (revStamp != lastRev_ && revStamp != 0) { host_.rev = params[slots[kReverse]] >= 0.5f; host_.dir = host_.rev ? -1 : 1; }
+    lastRev_ = revStamp;
     allTick();
   }
 
@@ -1059,7 +1063,7 @@ private:
   int pendingNote_ = -1;
   bool pendingOff_ = false, pendingCut_ = false;
   int lastTick_ = 0;
-  std::int64_t lastFx_ = -1, lastIns_ = -1, lastVcol_ = -1, lastOff_ = -1, lastBlock_ = -1;
+  std::int64_t lastFx_ = -1, lastIns_ = -1, lastVcol_ = -1, lastOff_ = -1, lastBlock_ = -1, lastRev_ = -1;
   // The note the last row started and its volume then: a row that writes only the Off column (or the block count) starts it again from there.
   int lastNote_ = -1, lastNoteVol_ = 64;
   double idleSamples_ = 0;
@@ -1088,7 +1092,8 @@ void registerItChan(NodeRegistry& registry) {
                  {"range", 0, 65535, 65535, true},        // one of the sample's ranges (F1); 65535 off
                  {"volLin", 0, 65535, 0, true}, {"volLog", 0, 65535, 0, true}, {"volDown", 0, 65535, 0, true}, {"volUp", 0, 65535, 0, true},   // the sampler's volume slides
                  {"volFineDown", 0, 65535, 0, true}, {"volFineUp", 0, 65535, 0, true}, {"volDownMs", 0, 65535, 0, true}, {"volUpMs", 0, 65535, 0, true},
-                 {"volFineDownMs", 0, 65535, 0, true}, {"volFineUpMs", 0, 65535, 0, true}};
+                 {"volFineDownMs", 0, 65535, 0, true}, {"volFineUpMs", 0, 65535, 0, true},
+                 {"reverse", 0, 1, 0, true}};   // written from the pattern (Cmd 0A): 1 the playing sample turns backward, 0 forward again
   type.create = [](const NodeContext& context) { return std::make_unique<ItChan>(context); };
   registry.add(std::move(type));
 }

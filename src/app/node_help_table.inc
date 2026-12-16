@@ -1852,6 +1852,7 @@ const ParamHint kParamHints[] = {
   {"itchan", "volUpMs", "Like volUp, but the time is 10 * XX milliseconds."},
   {"itchan", "volFineDownMs", "Like volFineDown, but the time is 10 * XX milliseconds."},
   {"itchan", "volFineUpMs", "Like volFineUp, but the time is 10 * XX milliseconds."},
+  {"itchan", "reverse", "Plays the sample backward: 0001 turns it round where it is (on a note's row, that note starts backward from its offset, so give it an Off value), 0000 forward again. The same as the effects S9F and S9E."},
   {"tempo", "bpm", "Beats per minute. A pattern can change it as the song plays."},
   {"tempo", "swing", "Percent: 50 is straight, 75 the most."},
   {"tempo", "tpb", "Ticks per beat."},
