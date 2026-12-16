@@ -27,7 +27,10 @@ namespace wax::app {
 namespace {
 
 constexpr float kPortRadius = 4.5f;   // a port's drawn radius (the compact look draws it three quarters as big)
-constexpr float kPortReach = 9;       // how near the mouse must be to a port at rest
+constexpr float kPortReach = 12;      // how near the mouse must be to a port at rest
+constexpr float kHandleOut = 14;      // a wire's end handle sits this far along the wire from its port
+constexpr float kHandleShow = 40;     // the handles of the wires at a port show while the mouse is this near the port
+constexpr float kHandleReach = 7;     // and one is taken when the mouse is this near it
 constexpr float kDragReach = 30;      // while a wire is pulled: the nearest port of the side it can land on, this close, takes it
 constexpr float kNearRange = 64;      // ports swell as the mouse comes within this distance
 constexpr float kStripStep = 11, kStripGap = 7;   // parameter ports hang in a strip of dots under the tile
@@ -408,6 +411,40 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
     wires.push_back({&c, portPos(a->second, true, indexOf(a->second.type->outputs, fromPort), scale), portPos(b->second, false, indexOf(b->second.inputs, toPort), scale), kindOf(a->second, fromPort)});
   }
   const auto lifted = [&](const Connection& c) { return state.rewire.started && c.from == state.rewire.from && c.to == state.rewire.to; };
+  // Each end of a wire has a small handle a little way along the wire from its port, shown while the mouse is near that port (as Max
+  // does): pressing one picks up that wire by that end, so where several wires meet a port the right one is simply the one you grab.
+  // A handle under the mouse wins over the port.
+  struct WireHandle { const Connection* c; bool inputEnd; ImVec2 at; float shown; };
+  std::vector<WireHandle> handles;
+  int handleHit = -1;
+  if (windowHovered && !dragging && state.held.empty()) {
+    const auto alongFrom = [&](const WireEnds& w, bool fromInput) {   // the point kHandleOut along the curve from one end
+      const float arm = wireArm(w.p0, w.p1, scale), want = kHandleOut * scale;
+      ImVec2 last = fromInput ? w.p1 : w.p0;
+      float run = 0;
+      for (int k = 1; k <= 64; k++) {
+        const float t = static_cast<float>(k) / 64;
+        const ImVec2 pt = bezierAt(w.p0, w.p1, arm, fromInput ? 1 - t : t);
+        run += std::hypot(pt.x - last.x, pt.y - last.y);
+        last = pt;
+        if (run >= want) return pt;
+      }
+      return last;
+    };
+    float best = kHandleReach * scale;
+    for (const WireEnds& w : wires) {
+      for (int end = 0; end < 2; end++) {
+        const ImVec2 port = end ? w.p1 : w.p0;
+        const float away = std::hypot(io.MousePos.x - port.x, io.MousePos.y - port.y);
+        if (away > kHandleShow * scale) continue;
+        const ImVec2 at = alongFrom(w, end == 1);
+        handles.push_back({w.c, end == 1, at, 1 - away / (kHandleShow * scale)});
+        const float d = std::hypot(io.MousePos.x - at.x, io.MousePos.y - at.y);
+        if (d <= best) { best = d; handleHit = static_cast<int>(handles.size()) - 1; }
+      }
+    }
+    if (handleHit >= 0) hover = Hit{};
+  }
   // While a tile is dragged: the wire it is over (it is put into that wire when let go), and whether it is far out of its own chain (its
   // neighbours are then joined up). Only a node with an audio input and an audio output, and a wire that carries audio, take part.
   const Tile* dragTile = nullptr;
@@ -494,6 +531,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
       }
     }
   }
+  if (handleHit >= 0) hoverWire = handles[static_cast<std::size_t>(handleHit)].c;   // (the grabbed wire is lit)
   for (const WireEnds& w : wires) {
     if (lifted(*w.c)) continue;
     const bool chosenWire = w.c->from == state.wireFrom && w.c->to == state.wireTo;
@@ -636,6 +674,21 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
   }
   if (!tipShown) state.tipNode.clear();
 
+  // the wire handles near the mouse (see WireHandle), over the tiles: faint dots that firm up as the mouse nears their port, the one
+  // under the mouse a ring in the accent colour
+  for (int i = 0; i < static_cast<int>(handles.size()); i++) {
+    const WireHandle& h = handles[static_cast<std::size_t>(i)];
+    const float s = std::max(1.0f, scale);
+    if (i == handleHit) {
+      dl->AddCircleFilled(h.at, 3.5f * s, kAccent, 16);
+      dl->AddCircle(h.at, 5.5f * s, kAccent, 16, 1.0f);
+    } else {
+      ImVec4 c = ImGui::ColorConvertU32ToFloat4(kText);
+      c.w = 0.25f + 0.55f * h.shown;
+      dl->AddCircleFilled(h.at, 2.2f * s, ImGui::ColorConvertFloat4ToU32(c), 12);
+    }
+  }
+
   // Wiring, as in the web app. Pressing a port with wires (no Shift) picks up a wire by that end once the mouse has moved a little; pressing
   // a free input pulls a wire from it towards an output; pressing an output (or Shift+pressing any port) pulls a new wire from it.
   const auto portAt = [&](const std::string& address, bool output) {
@@ -688,7 +741,13 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
   const bool idle = state.wiring.empty() && state.wiringIn.empty() && !state.rewire.active && !onHandle;
   if (idle && windowHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     state.message.clear();
-    if (!hover.node.empty()) {
+    if (handleHit >= 0) {   // a wire's end handle: that wire is picked up by that end
+      const WireHandle& h = handles[static_cast<std::size_t>(handleHit)];
+      state.held.clear();
+      state.wireFrom.clear(); state.wireTo.clear();
+      state.rewire = {true, false, h.inputEnd, h.c->from, h.c->to, io.MousePos};
+      picked = nodeOfAddress(h.inputEnd ? h.c->to : h.c->from);
+    } else if (!hover.node.empty()) {
       const std::string address = hover.node + "." + hover.port;
       const Connection* first = nullptr;
       for (const Connection& c : graph.connections) if (!first && (hover.output ? c.from == address : c.to == address)) first = &c;
