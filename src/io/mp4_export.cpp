@@ -12,6 +12,9 @@
 #include <vector>
 
 #define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX   // (windows.h would make min and max macros, which break std::max)
+#endif
 #include <windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
