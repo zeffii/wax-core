@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "app/pattern_colour.h"
+#include "seq/automation.h"
 #include "seq/lane.h"
 #include "imgui/imstb_truetype.h"
 
@@ -162,6 +163,27 @@ LaneLayout layOut(const VideoLane& lane, bool notesOnly) {
   return layout;
 }
 
+// How bright each tick of a lane is drawn: where the lane's Volume curve ("out.gain") is, along its own 0..1 scale. Outside the curve's anchors
+// and in its gaps the level holds where the curve last was (as the sound does); before its first anchor it is where the curve starts.
+// No curve (or one switched off): 1 throughout.
+std::vector<float> volumeLevels(const Lane& lane, int length) {
+  std::vector<float> level(static_cast<std::size_t>(std::max(0, length)), 1.0f);
+  if (!lane.raw.is_object() || length < 2) return level;
+  for (const Json& curve : lane.raw.value("curves", Json::array())) {
+    if (!curve.is_object() || curve.value("target", std::string()) != "out.gain") continue;
+    const std::vector<double> values = sampleCurve(curve, 0, length - 1, length);
+    const auto first = std::find_if(values.begin(), values.end(), [](double x) { return !std::isnan(x); });
+    if (first == values.end()) continue;
+    double held = *first;
+    for (std::size_t t = 0; t < values.size(); t++) {
+      if (!std::isnan(values[t])) held = values[t];
+      level[t] = static_cast<float>(std::clamp(held, 0.0, 1.0));
+    }
+    break;
+  }
+  return level;
+}
+
 }  // namespace
 
 std::vector<VideoLane> videoLanes(const Project& project, const std::function<const std::vector<Column>&(const std::string& laneId)>& columnsOf) {
@@ -177,6 +199,7 @@ std::vector<VideoLane> videoLanes(const Project& project, const std::function<co
     shown.tint.assign(owners.size(), 0);
     for (std::size_t t = 0; t < owners.size(); t++)
       if (owners[t].pattern >= 0) shown.tint[t] = patternColour(lane.patterns[static_cast<std::size_t>(owners[t].pattern)], 255);
+    shown.level = volumeLevels(lane, project.song.length);
     lanes.push_back(std::move(shown));
   }
   return lanes;
@@ -297,13 +320,18 @@ void TrackerVideo::draw(double seconds, std::uint8_t* rgb) {
   double laneX = v.firstLane;
   for (std::size_t i = 0; i < v.lanes.size(); i++) {
     const VideoLane& lane = v.lanes[i];
+    // the lane's Volume curve dims its rows (never quite out: a silent stretch still shows faintly)
+    const auto brightness = [&lane](int t, int alpha) {
+      const float level = t >= 0 && t < static_cast<int>(lane.level.size()) ? lane.level[static_cast<std::size_t>(t)] : 1.0f;
+      return static_cast<int>(std::lround(alpha * (0.12f + 0.88f * level)));
+    };
     const LaneLayout& layout = v.layouts[i];
     const NoteRoll& roll = v.rolls[i];
     const double laneWidth = layout.width * ch;
     // its name, in the colour of the pattern under the playhead
     canvas.clipAll();
     const unsigned int nowTint = tick >= 0 && tick < static_cast<int>(lane.tint.size()) ? lane.tint[static_cast<std::size_t>(tick)] : 0;
-    v.smallFont.draw(canvas, laneX, namesTop, lane.name, nowTint ? unpack(nowTint) : kDim, 255);
+    v.smallFont.draw(canvas, laneX, namesTop, lane.name, nowTint ? unpack(nowTint) : kDim, brightness(std::clamp(tick, 0, v.length - 1), 255));
     canvas.clipTo(static_cast<int>(laneX) - 2, static_cast<int>(top), static_cast<int>(laneX + laneWidth) + 2, static_cast<int>(bottom));
 
     // the piano roll behind: a bar per sounding note, pitch across the lane, its first row capped
@@ -316,8 +344,8 @@ void TrackerVideo::draw(double seconds, std::uint8_t* rgb) {
           const int note = static_cast<int>(roll.notes[at]);
           if (note < 0) continue;
           const double x = laneX + (note - roll.low) * key, y = rowTop(t);
-          canvas.rect(x, y, x + std::max(2.0, key - 1), y + rowHeight, colour, 60);
-          if (roll.notes[at + 1] > 0) canvas.rect(x, y, x + std::max(2.0, key - 1), y + 3, colour, 200);
+          canvas.rect(x, y, x + std::max(2.0, key - 1), y + rowHeight, colour, brightness(t, 60));
+          if (roll.notes[at + 1] > 0) canvas.rect(x, y, x + std::max(2.0, key - 1), y + 3, colour, brightness(t, 200));
         }
       }
     }
@@ -331,7 +359,7 @@ void TrackerVideo::draw(double seconds, std::uint8_t* rgb) {
       for (std::size_t k = 0; k < layout.cells.size(); k++) {
         const std::size_t c = layout.cells[k];
         const std::string text = c < cells.size() ? cells[c] : std::string(static_cast<std::size_t>(layout.chars[k]), '.');
-        v.cellFont->draw(canvas, laneX + layout.at[k] * ch, y, text, colour, fade(t));
+        v.cellFont->draw(canvas, laneX + layout.at[k] * ch, y, text, colour, brightness(t, fade(t)));
       }
     }
     laneX += laneWidth + v.laneGap * ch;
