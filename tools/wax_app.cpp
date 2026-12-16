@@ -921,7 +921,6 @@ int main(int argc, char** argv) {
   }
 
   float meterL = 0, meterR = 0;
-  bool titleUnsaved = false;
   std::map<ImGuiKey, int> held;
   int octave = 3, playFromRequest = -1, frame = 0;
   std::string selectedLane;
@@ -1109,13 +1108,10 @@ int main(int argc, char** argv) {
       }
     }
     if (session && session->exporting.valid() && session->exporting.wait_for(std::chrono::seconds(0)) == std::future_status::ready) session->editStatus = session->exporting.get();
-    if (session) {   // an asterisk in the title while the song has changes that are not saved
-      const bool unsaved = session->doc->modified();
-      if (unsaved != titleUnsaved) {
-        titleUnsaved = unsaved;
-        const std::string title = "Wax - " + session->project.song.name + (unsaved ? " *" : "");
-        SDL_SetWindowTitle(window, title.c_str());
-      }
+    if (session) {   // the song's name in the title (it follows the name box as it is typed), an asterisk while there are unsaved changes
+      static std::string shownTitle;
+      const std::string title = "Wax - " + session->doc->project().song.name + (session->doc->modified() ? " *" : "");
+      if (title != shownTitle) { shownTitle = title; SDL_SetWindowTitle(window, title.c_str()); }
     }
     if (session && playFromRequest >= 0) {
       session->player->ring().push({LiveCommand::Play, playFromRequest, 1});

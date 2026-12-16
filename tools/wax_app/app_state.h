@@ -28,6 +28,7 @@
 #include "app/draw_stats.h"
 #include "app/lane_rows.h"
 #include "app/minimap.h"
+#include "app/note_roll.h"
 #include "app/wave_trace.h"
 #include "app/pattern_toolbar.h"
 #include "app/sequence_toolbar.h"
@@ -168,6 +169,7 @@ struct Session {
   app::CurveView curveView;   // the lane curves drawn over the Song screen: the one each lane shows, what is dragged
   std::vector<std::string> playable;                                       // the machines a keyboard can play
   app::LaneRows rows;                      // every lane's rows as the tables show them, kept up to date with the document
+  app::NoteRolls rolls;                    // the piano roll behind each lane's rows (made again when its rows change)
   app::WaveTraces waves;                   // the IT channels' waveforms down their lanes' rows (switched on per node)
   std::string audioName;
   bool pickedTab = false;   // the first lane that is not the master is shown at first

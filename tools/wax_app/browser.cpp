@@ -144,6 +144,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
     if (session->screen == Screen::Pattern) {   // how the grid is shown
       ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "Pattern view");
       if (app::checkbox("All lanes side by side", &app::settings().patternAll)) app::saveSettings();
+      if (app::checkbox("Piano roll behind notes", &app::settings().noteRoll)) app::saveSettings();
       if (app::checkbox("Tint patterns by colour", &app::settings().tintPatterns)) app::saveSettings();
       if (app::checkbox("Note preview", &app::settings().notePreview)) app::saveSettings();
       ImGui::SetNextItemWidth(120 * ImGui::GetStyle().FontScaleDpi);

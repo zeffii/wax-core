@@ -24,6 +24,7 @@ struct Settings {
   bool stripShown = true;
   float mixerHeight = 178.0f;   // the mixer's height in web pixels (the grip on its top edge changes it; pulled under 20 it hides)
   bool insertCut = false;   // Insert silence cuts a pattern that runs across the cursor row (off: it stays whole)
+  bool noteRoll = true;        // the Pattern screen draws a piano roll faintly behind each lane's rows
   bool patternAll = false;     // the Pattern screen shows every lane side by side (off: one lane, picked by its tab)
   static constexpr bool kNotePreviewDefault = true;   // never off by default
   bool notePreview = kNotePreviewDefault;   // a note typed into the grid sounds as it goes in

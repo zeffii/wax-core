@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "app/note_roll.h"
 #include "project/project.h"
 
 namespace wax::app {
@@ -26,6 +27,8 @@ struct PatternLane {
   std::vector<unsigned int> edge;               // on a pattern's first row (kStart): the pattern's colour, for the bar drawn across its top
   // A faint waveform down the lane's rows (wave_trace.h): per tick, kWaveSlices pairs of (lowest, highest) values; nullptr: none
   const std::vector<float>* wave = nullptr;
+  // The piano roll behind the rows (note_roll.h); nullptr: none
+  const NoteRoll* roll = nullptr;
 };
 
 struct CursorView {
