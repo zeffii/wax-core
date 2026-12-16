@@ -2,6 +2,7 @@
 // allows. Port of renderSong() in webtracker src/audio/export.js and of the engine set-up in tools/wax-mcp/core.mjs.
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@ struct RenderOptions {
   double maxSeconds = 7200;
   int threads = 1;              // render the instruments of a block side by side on this many threads; the sound is the same
   bool logTicks = false;        // fill RenderResult::tickSeconds
+  std::vector<std::string> recordInstruments;   // fill RenderResult::instrumentAudio for these
 };
 
 struct RenderResult {
@@ -23,6 +25,7 @@ struct RenderResult {
   double peak = 0;
   std::vector<std::string> warnings;   // what the song uses that this engine does not do yet
   std::vector<double> tickSeconds;     // (logTicks) where each tick starts in the audio, in seconds: tickSeconds[t] for tick t
+  std::map<std::string, std::vector<float>> instrumentAudio;   // (recordInstruments) each one's own output, mono, in step with `audio`
 };
 
 // The song is played once from the top; when its last row has sounded the notes are released and the tail is rendered.

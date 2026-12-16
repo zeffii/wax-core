@@ -66,7 +66,10 @@ public:
 
   // The loudest sample an instrument made since the last call (the window thread asks; the mixer's meters). 0 for an unknown one.
   float takeLevel(const std::string& instrument);
-  OutputTap* instrumentTap(const std::string& instrument);   // its newest output, for a picture of it (nullptr: no such instrument)
+  OutputTap* instrumentTap(const std::string& instrument);
+  // While set, every block each listed instrument makes is added (left and right averaged) to its entry of `into` (an offline render, for a
+  // picture of what each lane sounds like). Keyed by instrument id; instruments not in the map are not recorded.
+  void recordOutputs(std::map<std::string, std::vector<float>>* into) { record_ = into; }   // its newest output, for a picture of it (nullptr: no such instrument)
 
   // A note for an instrument: to its arp when it has one, else to its voices (see deliver).
   void note(const std::string& instrument, const NoteEvent& event);
@@ -168,7 +171,8 @@ private:
   std::map<std::string, std::shared_ptr<const Json>> datas_;   // the latest data sent for each node (audio thread), put back when an instrument is rebuilt
   void giveData(Instrument& inst, const std::string& nodeId, const Json& data);
   std::unordered_map<std::string, std::atomic<float>> levels_;   // per instrument, for the meters: added in load(), never removed
-  std::unordered_map<std::string, std::unique_ptr<OutputTap>> taps_;   // per instrument, its newest output while a picture watches it: as levels_
+  std::unordered_map<std::string, std::unique_ptr<OutputTap>> taps_;
+  std::map<std::string, std::vector<float>>* record_ = nullptr;   // per instrument, its newest output while a picture watches it: as levels_
   std::unordered_map<std::string, std::unique_ptr<CompiledGraph>> graphs_;    // kept to rebuild an instrument that went bad
 
   bool sleepIdle_ = true;

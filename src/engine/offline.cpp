@@ -31,6 +31,8 @@ RenderResult renderSong(const Project& project, const RenderOptions& options) {
   float blockLeft[kBlock], blockRight[kBlock];
   std::vector<double> tickSamples;
   if (options.logTicks) sequencer.logTicks(&tickSamples);
+  for (const std::string& id : options.recordInstruments) result.instrumentAudio[id];
+  if (!result.instrumentAudio.empty()) runtime.recordOutputs(&result.instrumentAudio);
   sequencer.play(0, true);
   while (left.size() < limit) {
     if (!sequencer.playing() && tailLeft <= 0) break;
@@ -47,6 +49,11 @@ RenderResult renderSong(const Project& project, const RenderOptions& options) {
   result.audio.left.assign(left.begin() + static_cast<std::ptrdiff_t>(skip), left.end());
   result.audio.right.assign(right.begin() + static_cast<std::ptrdiff_t>(skip), right.end());
   sequencer.logTicks(nullptr);
+  runtime.recordOutputs(nullptr);
+  for (auto& [id, samples] : result.instrumentAudio) {   // (trimmed as the mix is, and cut to its length)
+    samples.erase(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(std::min(skip, samples.size())));
+    samples.resize(result.audio.left.size(), 0.0f);
+  }
   // (the trimmed start is the chains' delay: the sound of a tick comes out `lag` late, so in the trimmed audio it starts where it fired)
   for (const double at : tickSamples) result.tickSeconds.push_back(at / options.sampleRate);
   return result;

@@ -27,6 +27,7 @@ constexpr Rgb kText{200, 200, 205};
 constexpr Rgb kDim{90, 90, 98};
 constexpr Rgb kPlayBand{40, 16, 16};
 constexpr Rgb kTrack{30, 30, 34};
+constexpr Rgb kWaveWhite{232, 230, 222};
 
 Rgb unpack(unsigned int packed) {
   return {static_cast<int>(packed & 255), static_cast<int>(packed >> 8 & 255), static_cast<int>(packed >> 16 & 255)};
@@ -142,7 +143,10 @@ struct LaneLayout {
   std::vector<int> at;              // the character each starts at
   std::vector<int> chars;           // and how many it takes
   int width = 0;                    // in characters
+  int cellsWidth = 0;               // the cells alone (a sampled lane's wave strip follows them)
 };
+
+constexpr int kWaveChars = 8;       // a sampled lane's wave strip, beside its cells
 
 LaneLayout layOut(const VideoLane& lane, bool notesOnly) {
   LaneLayout layout;
@@ -159,7 +163,8 @@ LaneLayout layOut(const VideoLane& lane, bool notesOnly) {
     layout.chars.push_back(chars);
     at += chars;
   }
-  layout.width = std::max(at, static_cast<int>(lane.name.size()));
+  layout.cellsWidth = at;
+  layout.width = lane.sampled ? at + 1 + kWaveChars : at;
   return layout;
 }
 
@@ -192,6 +197,10 @@ std::vector<VideoLane> videoLanes(const Project& project, const std::function<co
     if (lane.instrument == "master") continue;
     VideoLane shown;
     shown.name = lane.id;
+    shown.instrument = lane.instrument;
+    if (const Instrument* machine = project.findInstrument(lane.instrument))
+      for (const GraphNode& node : machine->graph.nodes)
+        if (node.type == "sampler" || node.type == "itchan" || node.type == "modchan" || node.type == "xmchan") shown.sampled = true;
     shown.columns = columnsOf(lane.id);
     if (shown.columns.empty()) continue;
     shown.rows = flattenLane(lane, project.song.length);
@@ -203,6 +212,22 @@ std::vector<VideoLane> videoLanes(const Project& project, const std::function<co
     lanes.push_back(std::move(shown));
   }
   return lanes;
+}
+
+std::vector<std::string> sampledInstruments(const std::vector<VideoLane>& lanes) {
+  std::vector<std::string> ids;
+  for (const VideoLane& lane : lanes)
+    if (lane.sampled && std::find(ids.begin(), ids.end(), lane.instrument) == ids.end()) ids.push_back(lane.instrument);
+  return ids;
+}
+
+void attachWaves(std::vector<VideoLane>& lanes, std::map<std::string, std::vector<float>>& recorded, double sampleRate) {
+  for (VideoLane& lane : lanes) {
+    const auto found = recorded.find(lane.instrument);
+    if (!lane.sampled || found == recorded.end()) continue;
+    lane.wave = found->second;   // (a copy: two lanes may play the same machine)
+    lane.waveRate = sampleRate;
+  }
 }
 
 struct TrackerVideo::Impl {
@@ -219,6 +244,19 @@ struct TrackerVideo::Impl {
   int rowHeight = 26;
   double laneGap = 3;   // characters between lanes
   double firstLane = 0;  // where the first lane starts (pixels)
+
+  std::vector<float> wavePeaks;   // per lane, its loudest sample (the wave is drawn to fill the lane)
+
+  // The time at a song position (ticks, with a fraction): the inverse of tickAt.
+  double secondsAt(double position) const {
+    if (tickSeconds.empty()) return 0;
+    const double clamped = std::max(0.0, position);
+    const std::size_t t = std::min(static_cast<std::size_t>(clamped), tickSeconds.size() - 1);
+    double span = 0;
+    if (t + 1 < tickSeconds.size()) span = tickSeconds[t + 1] - tickSeconds[t];
+    else if (t > 0) span = tickSeconds[t] - tickSeconds[t - 1];
+    return tickSeconds[t] + (clamped - static_cast<double>(t)) * span;
+  }
 
   // The song position at `seconds`, in ticks with a fraction (the playhead moves smoothly between rows).
   double tickAt(double seconds) const {
@@ -267,6 +305,11 @@ TrackerVideo::TrackerVideo(const Project& project, std::vector<VideoLane> lanes,
   const double across = chars * v.cellFont->advance();
   v.firstLane = 60 + 6 * v.smallFont.advance() + std::max(0.0, (room - across) / 2);
 
+  for (const VideoLane& lane : v.lanes) {
+    float peak = 0;
+    for (const float x : lane.wave) peak = std::max(peak, std::abs(x));
+    v.wavePeaks.push_back(peak);
+  }
   for (const VideoLane& lane : v.lanes) {
     NoteRolls once;
     v.rolls.push_back(once.of(lane.name, 0, lane.rows, lane.columns));
@@ -331,12 +374,50 @@ void TrackerVideo::draw(double seconds, std::uint8_t* rgb) {
     // its name, in the colour of the pattern under the playhead
     canvas.clipAll();
     const unsigned int nowTint = tick >= 0 && tick < static_cast<int>(lane.tint.size()) ? lane.tint[static_cast<std::size_t>(tick)] : 0;
-    v.smallFont.draw(canvas, laneX, namesTop, lane.name, nowTint ? unpack(nowTint) : kDim, brightness(std::clamp(tick, 0, v.length - 1), 255));
+    const std::size_t nameChars = static_cast<std::size_t>(std::max(1.0, laneWidth / v.smallFont.advance()));
+    v.smallFont.draw(canvas, laneX, namesTop, lane.name.substr(0, nameChars), nowTint ? unpack(nowTint) : kDim, brightness(std::clamp(tick, 0, v.length - 1), 255));
     canvas.clipTo(static_cast<int>(laneX) - 2, static_cast<int>(top), static_cast<int>(laneX + laneWidth) + 2, static_cast<int>(bottom));
+
+    // a sampled lane's sound, running down the rows as they do: across each line of pixels, the lowest and highest the wave went in that
+    // line's stretch of time, centred in the lane and scaled to the lane's loudest
+    if (!lane.wave.empty() && v.wavePeaks[i] > 0) {
+      const double stripLeft = laneX + (layout.cellsWidth + 1) * ch, half = kWaveChars * ch / 2;
+      const double centre = stripLeft + half, scale = half / v.wavePeaks[i];
+      canvas.rect(centre, top, centre + 1, bottom, kTrack, 255);   // the strip's zero line
+      // off-white, leaning a little towards the colour of the pattern on that row
+      const auto waveColour = [&lane](int t) {
+        const unsigned int packed = t >= 0 && t < static_cast<int>(lane.tint.size()) ? lane.tint[static_cast<std::size_t>(t)] : 0;
+        const Rgb tint = packed ? unpack(packed) : kWaveWhite;
+        return Rgb{(3 * kWaveWhite.r + tint.r) / 4, (3 * kWaveWhite.g + tint.g) / 4, (3 * kWaveWhite.b + tint.b) / 4};
+      };
+      // only the outline: each edge joined to where it was on the line of pixels above
+      double lastLow = centre, lastHigh = centre;
+      for (int y = static_cast<int>(top); y < static_cast<int>(bottom); y++) {
+        const double from = v.secondsAt(position + (y - middle) / rowHeight), to = v.secondsAt(position + (y + 1 - middle) / rowHeight);
+        const auto a = static_cast<std::ptrdiff_t>(from * lane.waveRate), b = static_cast<std::ptrdiff_t>(to * lane.waveRate);
+        float low = 0, high = 0;
+        if (b > 0 && a < static_cast<std::ptrdiff_t>(lane.wave.size())) {
+          for (std::ptrdiff_t k = std::max<std::ptrdiff_t>(0, a); k <= std::min<std::ptrdiff_t>(b, static_cast<std::ptrdiff_t>(lane.wave.size()) - 1); k++) {
+            low = std::min(low, lane.wave[static_cast<std::size_t>(k)]);
+            high = std::max(high, lane.wave[static_cast<std::size_t>(k)]);
+          }
+        }
+        const double xLow = std::round(centre + low * scale), xHigh = std::round(centre + high * scale);
+        if (xHigh - xLow >= 1 || lastHigh - lastLow >= 1) {
+          const int t = static_cast<int>(std::floor(position + (y - middle) / rowHeight));
+          const int alpha = brightness(t, 210);
+          const Rgb colour = waveColour(t);
+          canvas.rect(std::min(xLow, lastLow), y, std::max(xLow, lastLow) + 1, y + 1, colour, alpha);
+          canvas.rect(std::min(xHigh, lastHigh), y, std::max(xHigh, lastHigh) + 1, y + 1, colour, alpha);
+        }
+        lastLow = xLow;
+        lastHigh = xHigh;
+      }
+    }
 
     // the piano roll behind: a bar per sounding note, pitch across the lane, its first row capped
     if (roll.high > roll.low) {
-      const double key = laneWidth / (roll.high - roll.low + 1);
+      const double key = layout.cellsWidth * ch / (roll.high - roll.low + 1);
       for (int t = std::max(0, first); t <= last && t < static_cast<int>(lane.rows.size()); t++) {
         const Rgb colour = lane.tint[static_cast<std::size_t>(t)] ? unpack(lane.tint[static_cast<std::size_t>(t)]) : kText;
         for (int voice = 0; voice < NoteRoll::kVoices; voice++) {

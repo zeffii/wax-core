@@ -870,6 +870,15 @@ void GraphRuntime::process(float* left, float* right, int n) {
   };
   for (std::size_t i = 0; i < order.size(); i++) if (order[i] != "master") aftermath(order[i], i, false);
 
+  // An offline render recording what instruments make (a missing or silent one records silence, so every recording stays in step)
+  if (record_) {
+    for (auto& [id, samples] : *record_) {
+      Instrument* inst = find(id);
+      const bool sounding = inst && !killed_.count(id);
+      for (int k = 0; k < n; k++) samples.push_back(sounding ? 0.5f * (inst->left[k] + inst->right[k]) : 0.0f);
+    }
+  }
+
   // What each instrument sounded at: the loudest sample of the block, kept for the mixer's meters (whether or not it goes into the mix).
   for (std::size_t i = 0; i < order.size(); i++) {
     if (order[i] == "master") continue;

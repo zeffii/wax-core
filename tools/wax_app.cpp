@@ -129,8 +129,10 @@ void startExport(Session& session, const std::string& path, bool mp4) {
       RenderOptions render;
       render.threads = 2;
       render.logTicks = mp4;
+      render.recordInstruments = app::sampledInstruments(lanes);
       RenderResult result = renderSong(project, render);
       if (mp4) {
+        app::attachWaves(lanes, result.instrumentAudio, render.sampleRate);
         app::TrackerVideo video(project, std::move(lanes), std::move(result.tickSeconds), kMp4Width, kMp4Height);
         writeMp4(path, result.audio, [&video](double seconds, std::uint8_t* rgb) { video.draw(seconds, rgb); });
       } else {

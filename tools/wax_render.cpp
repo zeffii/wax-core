@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -38,6 +39,13 @@ int main(int argc, char** argv) {
     const wax::Project project = wax::loadProject(in);
     const auto started = std::chrono::steady_clock::now();
     options.logTicks = !framePrefix.empty();
+    std::vector<wax::app::VideoLane> lanes;
+    std::unique_ptr<wax::Engine> columnsEngine;   // (the lanes' columns, for the video)
+    if (!framePrefix.empty()) {
+      columnsEngine = std::make_unique<wax::Engine>(project, options.sampleRate);
+      lanes = wax::app::videoLanes(project, [&](const std::string& id) -> const std::vector<wax::Column>& { return columnsEngine->laneColumns(id); });
+      options.recordInstruments = wax::app::sampledInstruments(lanes);
+    }
     wax::RenderResult result = wax::renderSong(project, options);
     const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     wax::writeWav(out, result.audio);
@@ -46,9 +54,8 @@ int main(int argc, char** argv) {
                 project.song.name.c_str(), seconds, result.peak, took, took > 0 ? seconds / took : 0.0, out.c_str());
     for (const std::string& warning : result.warnings) std::printf("  note: %s\n", warning.c_str());
     if (!framePrefix.empty()) {
-      const wax::Engine engine(project, options.sampleRate);
-      wax::app::TrackerVideo video(project, wax::app::videoLanes(project, [&](const std::string& id) -> const std::vector<wax::Column>& { return engine.laneColumns(id); }),
-                                   result.tickSeconds, wax::kMp4Width, wax::kMp4Height);
+      wax::app::attachWaves(lanes, result.instrumentAudio, options.sampleRate);
+      wax::app::TrackerVideo video(project, std::move(lanes), result.tickSeconds, wax::kMp4Width, wax::kMp4Height);
       std::vector<std::uint8_t> rgb(static_cast<std::size_t>(wax::kMp4Width) * wax::kMp4Height * 3);
       std::istringstream times(frameTimes);
       for (std::string at; std::getline(times, at, ',');) {
