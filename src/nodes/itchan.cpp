@@ -141,6 +141,7 @@ struct Voice {
   int slot = -1;
   double pos = 0;
   int dir = 1, note = kC5, ins = -1;
+  bool rev = false;   // S9F: the sample plays backward
   double period = 0, outPeriod = 0, target = 0;
   int vol = 64, outVol = 64, pan = 32;
   double gain = 0;
@@ -670,6 +671,9 @@ private:
         else if (x >= 7 && x <= 12) envOverride_[static_cast<std::size_t>((x - 7) >> 1)] = (x & 1) == 1;
         break;
       case 8: host_.pan = std::min(64, x * 4 + (x >> 2)); break;
+      case 9:   // S9E forward, S9F backward: the playing sample turns round where it is (on a note's row it starts backward)
+        if (x == 14 || x == 15) { host_.rev = x == 15; host_.dir = host_.rev ? -1 : 1; }
+        break;
       case 10: memHigh_ = x; break;
       case 12: if (x == 0) silence(host_); else noteCutAt_ = x; break;
       default: break;
@@ -731,7 +735,7 @@ private:
         const int rate = memQ_ & 15;
         if (rate && ++retrigCount_ >= rate) {
           retrigCount_ = 0;
-          host_.pos = host_.rangeEnd >= 0 ? host_.rangeStart : 0; host_.dir = 1;
+          host_.pos = host_.rangeEnd >= 0 ? host_.rangeStart : 0; host_.dir = 1; host_.rev = false;
           if (bankAt(host_.slot)) host_.active = true;
           host_.vol = clampVol(retriggerVolume(memQ_ >> 4, host_.vol));
         }
@@ -897,7 +901,7 @@ private:
     const bool looping = useSus || mainLoop;
     const bool pingpong = looping && (useSus ? S->spp : S->pp);
     const double span = le - ls, top = le - 1;
-    if (!pingpong) v.dir = 1;
+    if (!pingpong) v.dir = v.rev ? -1 : 1;   // (S9F: backward)
     const bool stereo = it3_ && !S->right->empty();
     const std::vector<float>& rightData = *S->right;
     const double xf = it3_ && looping && !pingpong ? (tracked ? trackedXfade : useSus ? S->sxf : S->xf) : 0;
@@ -917,8 +921,9 @@ private:
           if (p > top) { p = 2 * top - p; v.dir = -1; }
         }
       } else if (looping) {
-        if (p >= le) p = ls + std::fmod(p - ls, span);
-      } else if (p >= len || (ranged && p >= v.rangeEnd)) { v.active = false; break; }
+        if (v.dir > 0 && p >= le) p = ls + std::fmod(p - ls, span);
+        else if (v.dir < 0 && p < ls) p = le - std::fmod(ls - p, span);   // backward round a forward loop: from its start to its end
+      } else if (v.dir > 0 ? p >= len || (ranged && p >= v.rangeEnd) : p < 0 || (ranged && p < v.rangeStart)) { v.active = false; break; }
       double sl = readLeft(p), sr = stereo ? readRight(p) : sl;
       if (xf > 0 && p >= le - xf) {   // inside the crossfade the loop's tail blends into the audio before its start
         const double t = (p - (le - xf)) / xf, wa = js::cos(t * kPi / 2), wb = js::sin(t * kPi / 2);

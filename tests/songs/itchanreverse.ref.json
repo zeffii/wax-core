@@ -1,0 +1,17 @@
+{
+  "song": "itchanreverse.wax",
+  "version": "0.890.0",
+  "sampleRate": 44100,
+  "frames": 642688,
+  "seconds": 14.573,
+  "peak": 2.060676,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "b66c2b73f43de5532a57af81165f703dd47d7483f28fd86f9143c1b2fc9046a5",
+  "nodeTypes": [
+    "bus-in",
+    "itchan",
+    "out",
+    "tempo"
+  ]
+}
