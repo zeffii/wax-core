@@ -1,5 +1,7 @@
 #include "app/sample_strip.h"
 
+#include "app/sample_hex.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
@@ -134,6 +136,19 @@ void drawSampleStrip(ImDrawList* dl, ImVec2 min, ImVec2 max, const Project& proj
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), withAlpha(colour, 60));
         dl->AddRectFilled(ImVec2(x - 1, topY), ImVec2(x + 1, p1.y), colour);
         dl->AddTriangleFilled(ImVec2(x - 3.5f * scale, topY), ImVec2(x + 3.5f * scale, topY), ImVec2(x, topY + 5 * scale), colour);
+      }
+      // Under the mouse: the place as the pattern writes it. The Off cell (0000..FFFF through the sample); a sample longer than
+      // 65536 frames shows the extended form too, hh:hhhh (Cmd FF's block count, then the Off cell).
+      const ImVec2 mouse = ImGui::GetIO().MousePos;
+      if (o->frames > 1 && mouse.x >= p0.x && mouse.x < p1.x && mouse.y >= p0.y && mouse.y < p1.y) {
+        const int frames = static_cast<int>(o->frames);
+        const int frame = std::clamp(static_cast<int>(std::lround((mouse.x - p0.x) / tileW * (frames - 1))), 0, frames - 1);
+        const std::string text = frames > 65536 ? frameHex(frame, frames) + "  " + sliceHex(frame, frames) : sliceHex(frame, frames);
+        dl->AddLine(ImVec2(mouse.x, p0.y), ImVec2(mouse.x, p1.y), textAlpha(170));
+        const ImVec2 size = font->CalcTextSizeA(fontSize, FLT_MAX, 0, text.c_str());
+        const float boxX = std::clamp(mouse.x + 4 * scale, p0.x, p1.x - size.x - 6 * scale);   // (beside the line, kept inside the tile)
+        dl->AddRectFilled(ImVec2(boxX, p0.y + 2 * scale), ImVec2(boxX + size.x + 6 * scale, p0.y + 4 * scale + size.y), withAlpha(kBg, 230));
+        dl->AddText(font, fontSize, ImVec2(boxX + 3 * scale, p0.y + 3 * scale), kText, text.c_str());
       }
     }
   }

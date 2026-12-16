@@ -1,5 +1,7 @@
 #include "app/sample_view.h"
 
+#include "app/sample_hex.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -128,25 +130,6 @@ std::vector<int> laneOfRanges(const std::vector<std::pair<int, int>>& ranges) {
 int rangeNumber(const std::vector<std::pair<int, int>>& ranges, int from, int to) {
   for (std::size_t i = 0; i < ranges.size(); i++) if (ranges[i].first == from && ranges[i].second == to) return static_cast<int>(i);
   return -1;
-}
-
-std::string hex4(int frame) {
-  char text[16];
-  std::snprintf(text, sizeof text, "%04X", frame & 0xffff);
-  return text;
-}
-
-// What a marker shows for its place, as an Off cell would need it: 0000..FFFF through the sample.
-std::string sliceHex(int frame, int frames) {
-  return hex4(static_cast<int>(std::lround(static_cast<double>(frame) / std::max(1, frames - 1) * 65535)));
-}
-
-// The absolute place as hex: four digits while the sample fits in them, else "hh:hhhh" (the 65536-frame blocks passed, then what is left).
-std::string frameHex(int frame, int frames) {
-  char text[24];
-  if (frames > 65536) std::snprintf(text, sizeof text, "%02X:%04X", frame / 65536, frame % 65536);
-  else std::snprintf(text, sizeof text, "%04X", frame);
-  return text;
 }
 
 // What a marker shows for its place, by the "hex value" setting: relative, absolute or both.
