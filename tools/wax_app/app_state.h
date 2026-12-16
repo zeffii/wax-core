@@ -86,6 +86,7 @@
 #include "live/player.h"
 #include "engine/offline.h"
 #include "project/project.h"
+#include "io/mp4_export.h"
 #include "io/wav.h"
 #include "project/samples.h"
 
@@ -95,7 +96,7 @@ namespace wax::tool {
 using namespace wax;
 
 // File dialogs answer on another thread; the window picks the answer up between frames.
-enum class DialogKind { Open, Save, Export, DemosFolder, InstrumentExport, InstrumentImport };
+enum class DialogKind { Open, Save, Export, ExportMp4, DemosFolder, InstrumentExport, InstrumentImport };
 struct DialogAnswer {
   std::mutex mutex;
   std::string path;
@@ -103,7 +104,7 @@ struct DialogAnswer {
   bool ready = false;
 };
 inline DialogAnswer gAnswer;
-enum class DialogRequest { None, Open, SaveAs, Export, New, ClearArrangement, ClearPatterns, DemosFolder, InstrumentExport, InstrumentImport };
+enum class DialogRequest { None, Open, SaveAs, Export, ExportMp4, New, ClearArrangement, ClearPatterns, DemosFolder, InstrumentExport, InstrumentImport };
 inline float gFileX = 0;          // the screen x of the File word, as drawn last frame: the browser's tabs start at the same x
 inline float gIconCentre = 0;      // the screen y of the middle of the transport icons, as drawn last frame: the File word is centred on it
 inline constexpr float kFileGap = 18;   // the space either side of the File word, in web pixels: from the rail's line, and to the Play button
@@ -357,7 +358,7 @@ std::string themeFile();
 void saveTheme();
 void loadTheme();
 bool drawSplash(double seconds, const std::string& build);
-void startExport(Session& session, const std::string& path);
+void startExport(Session& session, const std::string& path, bool mp4 = false);   // a WAV, or (mp4) a video with a black picture for X
 Project blankProject();
 void drawPatternMenu(Session* session, Document& doc, Player& player);
 std::string laneMachine(const Document& doc, const std::string& laneId);

@@ -115,17 +115,21 @@ bool drawSplash(double seconds, const std::string& build) {
   return true;
 }
 
-// Renders the song as it is now to a WAV file on another thread; the answer (a message for the status line) arrives through `exporting`.
-void startExport(Session& session, const std::string& path) {
+// Renders the song as it is now to a WAV file (or, `mp4`, a video with a black picture for X) on another thread; the answer (a message for the
+// status line) arrives through `exporting`.
+void startExport(Session& session, const std::string& path, bool mp4) {
   if (session.exporting.valid() && session.exporting.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { session.editStatus = "an export is already running"; return; }
   session.editStatus = "exporting " + path + " ...";
-  session.exporting = std::async(std::launch::async, [project = session.doc->project(), path]() -> std::string {
+  session.exporting = std::async(std::launch::async, [project = session.doc->project(), path, mp4]() -> std::string {
     try {
       RenderOptions render;
       render.threads = 2;
       const RenderResult result = renderSong(project, render);
-      writeWav(path, result.audio);
-      return "exported " + path + (result.warnings.empty() ? std::string() : "  (" + result.warnings.front() + ")");
+      if (mp4) writeBlackMp4(path, result.audio); else writeWav(path, result.audio);
+      std::string note = result.warnings.empty() ? std::string() : "  (" + result.warnings.front() + ")";
+      const double seconds = static_cast<double>(result.audio.frames()) / result.audio.sampleRate;
+      if (mp4 && seconds > 140) note += "  (" + std::to_string(static_cast<int>(seconds)) + " s: X takes 140 s without a subscription)";
+      return "exported " + path + note;
     } catch (const std::exception& e) {
       return std::string("export failed: ") + e.what();
     }
@@ -1025,7 +1029,8 @@ int main(int argc, char** argv) {
       static const SDL_DialogFileFilter filters[] = {{"Wax songs", "wax"}, {"All files", "*"}};
       static const SDL_DialogFileFilter openFilters[] = {{"Wax songs and tracker modules", "wax;xm;it"}, {"All files", "*"}};
       static const SDL_DialogFileFilter wavFilter[] = {{"WAV audio", "wav"}};
-      static DialogKind saveKind = DialogKind::Save, exportKind = DialogKind::Export;
+      static DialogKind saveKind = DialogKind::Save, exportKind = DialogKind::Export, mp4Kind = DialogKind::ExportMp4;
+      static const SDL_DialogFileFilter mp4Filter[] = {{"MP4 video", "mp4"}};
       static DialogKind demosKind = DialogKind::DemosFolder;
       static DialogKind instExportKind = DialogKind::InstrumentExport, instImportKind = DialogKind::InstrumentImport;
       static const SDL_DialogFileFilter instFilter[] = {{"Wax instruments", "waxi"}, {"All files", "*"}};
@@ -1050,6 +1055,11 @@ int main(int argc, char** argv) {
         std::string suggestion = session->path.empty() ? session->project.song.name + ".wav" : session->path;
         if (suggestion.size() > 4 && suggestion.substr(suggestion.size() - 4) == ".wax") suggestion = suggestion.substr(0, suggestion.size() - 4) + ".wav";
         SDL_ShowSaveFileDialog(dialogDone, &exportKind, window, wavFilter, 1, suggestion.c_str());
+      } else if (session && gRequest == DialogRequest::ExportMp4) {
+        static std::string suggestion;   // (kept alive while the dialog is open)
+        suggestion = session->path.empty() ? session->project.song.name + ".mp4" : session->path;
+        if (suggestion.size() > 4 && suggestion.substr(suggestion.size() - 4) == ".wax") suggestion = suggestion.substr(0, suggestion.size() - 4) + ".mp4";
+        SDL_ShowSaveFileDialog(dialogDone, &mp4Kind, window, mp4Filter, 1, suggestion.c_str());
       } else if (session) SDL_ShowSaveFileDialog(dialogDone, &saveKind, window, filters, 2, session->path.c_str());
       gRequest = DialogRequest::None;
     }
@@ -1081,6 +1091,9 @@ int main(int argc, char** argv) {
         else if (kind == DialogKind::Export && session) {
           if (chosen.size() < 4 || chosen.substr(chosen.size() - 4) != ".wav") chosen += ".wav";
           startExport(*session, chosen);
+        } else if (kind == DialogKind::ExportMp4 && session) {
+          if (chosen.size() < 4 || chosen.substr(chosen.size() - 4) != ".mp4") chosen += ".mp4";
+          startExport(*session, chosen, true);
         } else if (session) {
           if (chosen.size() < 4 || chosen.substr(chosen.size() - 4) != ".wax") chosen += ".wax";
           try {

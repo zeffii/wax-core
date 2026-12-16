@@ -67,6 +67,7 @@ add_library(waxcore
   src/engine/engine.cpp
   src/engine/offline.cpp
   src/io/wav.cpp
+  src/io/mp4_export.cpp
   src/nodeseq/nodeseq.cpp
   src/nodeseq/seq_parse.cpp
   src/nodeseq/types.cpp
