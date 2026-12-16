@@ -60,6 +60,16 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
   // column order and widths (which put the new columns among the next lane's)
   for (const PatternLane& lane : lanes) tableId += "/" + lane.id + ":" + std::to_string(lane.labels->size());
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + charWidth);   // (the grid starts a character's width clear of the browser's drag handle)
+  // A fresh table (a note column added, a parameter exposed, another lane shown) starts where the last one was scrolled to, not at row 0:
+  // the rows are the song's ticks in every layout, so the same place stays in view.
+  static std::string lastTableId;
+  static ImVec2 lastScroll(0, 0);
+  if (!lastTableId.empty() && tableId != lastTableId) {
+    // (a new window's first frame has no content yet, so its scroll would be held to 0: give it room for the place it keeps)
+    const ImVec2 room = ImGui::GetContentRegionAvail();
+    ImGui::SetNextWindowContentSize(ImVec2(lastScroll.x + room.x, lastScroll.y + room.y));
+    ImGui::SetNextWindowScroll(lastScroll);
+  }
   const bool began = ImGui::BeginTable(tableId.c_str(), columns + 1, tableFlags, ImVec2(0, std::max(60.0f, ImGui::GetContentRegionAvail().y - infoHeight)));
   ImGui::PopStyleVar();
   if (!began) return result;
@@ -297,6 +307,8 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
     draw->PopClipRect();
   }
   ImGui::PopStyleColor(3);
+  lastTableId = tableId;
+  lastScroll = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());   // (the table's own scroll, inside it)
   ImGui::EndTable();
   if (loopTopY >= 0 || loopBottomY >= 0) {   // the loop's limits: a yellow line across the table at its start and at its end
     const ImVec2 from = ImGui::GetWindowPos();
