@@ -454,3 +454,25 @@ Getting the backlog in
 
 Order (each step usable on its own): file format and loading (both apps) -> Library tab -> save to library -> dice ->
 pie menu -> backlog tool.
+
+## Cloud songs and samples by URL (planned, 2026-12-18; agree before code)
+
+Songs saved to a private GitHub repo (e.g. zeffii/wax-songs), every save a commit, so every version is kept. Web and native alike, no
+server: both talk to GitHub's REST API with a fine-grained token that can only read and write that one repo.
+
+Steps (each its own build; agree each before starting):
+1. **Samples by URL (format).** A sample entry has either `data` (embedded, as now) or `url` (+ `sha256`, `rate`, `frames`; the other
+   fields unchanged). Relative URLs resolve against the song's location. WAV or FLAC. Web and native readers, an upgrade-free change
+   (old songs are all `data`). Parity test: a song with URL samples renders the same as its embedded twin.
+2. **Loading and cache.** Samples fetched when a song opens, cached locally by hash (native: the preferences folder; web: Cache Storage).
+   Play and exports wait until every sample is loaded (no silent gaps); sample strips and panels show a small loading mark meanwhile.
+   A hash mismatch says the sample changed on the server.
+3. **Cloud connection.** Config > Cloud: repo name and token (stored locally only: native settings, web localStorage). A test button.
+   Fetches of `url` samples inside the repo go through the same connection (private repos need the token).
+4. **Save / open.** File > Save to cloud (a commit per save, message = song name + time), File > Open from cloud (list of songs in the
+   repo). Samples saved once into a shared `samples/` folder by hash, the song pointing at them; "embed all" for a self-contained file to
+   share.
+5. **Versions.** File > Cloud versions: the song's commit history (date, message), open any one; it opens as a copy until saved.
+
+Open: repo name; whether a conflict (the song changed in the cloud since it was opened, e.g. from the other machine) asks or saves as a
+copy.
