@@ -242,6 +242,7 @@ struct TrackerVideo::Impl {
   Font titleFont{34}, smallFont{22};
   std::unique_ptr<Font> cellFont;
   int rowHeight = 26;
+  int rowStep = 1;       // show every this many rows
   double laneGap = 3;   // characters between lanes
   double firstLane = 0;  // where the first lane starts (pixels)
 
@@ -272,9 +273,10 @@ struct TrackerVideo::Impl {
   }
 };
 
-TrackerVideo::TrackerVideo(const Project& project, std::vector<VideoLane> lanes, std::vector<double> tickSeconds, int width, int height)
+TrackerVideo::TrackerVideo(const Project& project, std::vector<VideoLane> lanes, std::vector<double> tickSeconds, int width, int height, int rowStep)
     : impl_(std::make_unique<Impl>()) {
   Impl& v = *impl_;
+  v.rowStep = std::clamp(rowStep, 1, 4);
   v.title = project.song.name;
   for (char& c : v.title) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
   v.bpm = project.song.bpm;
@@ -346,15 +348,20 @@ void TrackerVideo::draw(double seconds, std::uint8_t* rgb) {
   const double textDrop = (rowHeight - v.cellFont->height()) / 2;
   canvas.rect(0, middle - rowHeight / 2 - 1, v.width, middle + rowHeight / 2 + 1, kPlayBand, 255);
   canvas.clipTo(0, static_cast<int>(top), v.width, static_cast<int>(bottom));
-  const int first = static_cast<int>(std::floor(position + (top - middle) / rowHeight)) - 1;
-  const int last = static_cast<int>(std::ceil(position + (bottom - middle) / rowHeight)) + 1;
-  // row t is in the middle halfway through its time, so it is inside the playhead band for as long as it sounds
-  const auto rowTop = [&](int t) { return middle + (t + 0.5 - position) * rowHeight - rowHeight / 2; };
-  const auto fade = [&](int t) { return std::max(40, 255 - static_cast<int>(std::abs(t + 0.5 - position) * 9)); };
+  // (with a row step of 2 or more, one line of text stands for that many ticks: only every step-th row shows, and the rows move slower)
+  const int step = v.rowStep;
+  const auto positionAtY = [&](double y) { return position + (y - middle) / rowHeight * step; };
+  const auto yAt = [&](double tickPosition) { return middle + (tickPosition - position) / step * rowHeight; };
+  const int first = (static_cast<int>(std::floor(positionAtY(top))) / step - 1) * step;   // (a shown row: a multiple of the step)
+  const int last = static_cast<int>(std::ceil(positionAtY(bottom))) + step;
+  const int shownTick = tick / step * step;   // the shown row in the playhead band
+  // row t is in the middle halfway through its time, so it is inside the playhead band for as long as it (and the rows it stands for) sound
+  const auto rowTop = [&](int t) { return yAt(t); };
+  const auto fade = [&](int t) { return std::max(40, 255 - static_cast<int>(std::abs((t + step / 2.0 - position) / step) * 9)); };
 
   // row numbers in hex, the first of each beat brighter
   const bool longSong = v.length > 0xFFF;
-  for (int t = std::max(0, first); t <= last && t < v.length; t++) {
+  for (int t = std::max(0, first); t <= last && t < v.length; t += step) {
     char number[8];
     std::snprintf(number, sizeof number, longSong ? "%04X" : "%03X", t);
     v.cellFont->draw(canvas, margin, rowTop(t) + textDrop, number, t % v.ticksPerBeat == 0 ? kText : kDim, fade(t));
@@ -393,7 +400,7 @@ void TrackerVideo::draw(double seconds, std::uint8_t* rgb) {
       // only the outline: each edge joined to where it was on the line of pixels above
       double lastLow = centre, lastHigh = centre;
       for (int y = static_cast<int>(top); y < static_cast<int>(bottom); y++) {
-        const double from = v.secondsAt(position + (y - middle) / rowHeight), to = v.secondsAt(position + (y + 1 - middle) / rowHeight);
+        const double from = v.secondsAt(positionAtY(y)), to = v.secondsAt(positionAtY(y + 1));
         const auto a = static_cast<std::ptrdiff_t>(from * lane.waveRate), b = static_cast<std::ptrdiff_t>(to * lane.waveRate);
         float low = 0, high = 0;
         if (b > 0 && a < static_cast<std::ptrdiff_t>(lane.wave.size())) {
@@ -404,7 +411,7 @@ void TrackerVideo::draw(double seconds, std::uint8_t* rgb) {
         }
         const double xLow = std::round(centre + low * scale), xHigh = std::round(centre + high * scale);
         if (xHigh - xLow >= 1 || lastHigh - lastLow >= 1) {
-          const int t = static_cast<int>(std::floor(position + (y - middle) / rowHeight));
+          const int t = static_cast<int>(std::floor(positionAtY(y)));
           const int alpha = brightness(t, 210);
           const Rgb colour = waveColour(t);
           canvas.rect(std::min(xLow, lastLow), y, std::max(xLow, lastLow) + 1, y + 1, colour, alpha);
@@ -424,18 +431,33 @@ void TrackerVideo::draw(double seconds, std::uint8_t* rgb) {
           const std::size_t at = (static_cast<std::size_t>(t) * NoteRoll::kVoices + static_cast<std::size_t>(voice)) * 2;
           const int note = static_cast<int>(roll.notes[at]);
           if (note < 0) continue;
-          const double x = laneX + (note - roll.low) * key, y = rowTop(t);
-          canvas.rect(x, y, x + std::max(2.0, key - 1), y + rowHeight, colour, brightness(t, 60));
-          if (roll.notes[at + 1] > 0) canvas.rect(x, y, x + std::max(2.0, key - 1), y + 3, colour, brightness(t, 200));
+          const double x = laneX + (note - roll.low) * key, y = yAt(t), below = yAt(t + 1);   // (every tick, shown row or not)
+          canvas.rect(x, y, x + std::max(2.0, key - 1), below, colour, brightness(t, 60));
+          if (roll.notes[at + 1] > 0) canvas.rect(x, y, x + std::max(2.0, key - 1), y + std::min(3.0, std::max(2.0, below - y)), colour, brightness(t, 200));
+        }
+      }
+    }
+
+    // between shown rows (a row step of 2 or more): a note off or cut on a hidden row is a 2 px line across its note cell, on the edge below
+    // the shown row it falls in (in its time it would cross that row's text)
+    if (step > 1) {
+      for (int t = std::max(0, first); t <= last && t < static_cast<int>(lane.rows.size()); t++) {
+        if (t % step == 0) continue;
+        const std::vector<std::string>& cells = lane.rows[static_cast<std::size_t>(t)];
+        for (std::size_t k = 0; k < layout.cells.size(); k++) {
+          const std::size_t c = layout.cells[k];
+          if (c >= cells.size() || lane.columns[c].kind != ColumnKind::Note || (cells[c] != "===" && cells[c] != "^^^")) continue;
+          const double x = laneX + layout.at[k] * ch, y = std::round(yAt(t / step * step + step)) - 1;
+          canvas.rect(x, y, x + layout.chars[k] * ch, y + 2, kText, brightness(t, fade(t)));
         }
       }
     }
 
     // the cells: the playhead row in the pattern's colour, the rest fading with distance
-    for (int t = std::max(0, first); t <= last && t < static_cast<int>(lane.rows.size()); t++) {
+    for (int t = std::max(0, first); t <= last && t < static_cast<int>(lane.rows.size()); t += step) {
       const std::vector<std::string>& cells = lane.rows[static_cast<std::size_t>(t)];
       if (cells.empty()) continue;
-      const Rgb colour = t == tick && lane.tint[static_cast<std::size_t>(t)] ? unpack(lane.tint[static_cast<std::size_t>(t)]) : kText;
+      const Rgb colour = t == shownTick && lane.tint[static_cast<std::size_t>(t)] ? unpack(lane.tint[static_cast<std::size_t>(t)]) : kText;
       const double y = rowTop(t) + textDrop;
       for (std::size_t k = 0; k < layout.cells.size(); k++) {
         const std::size_t c = layout.cells[k];

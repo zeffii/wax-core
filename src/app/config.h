@@ -28,6 +28,7 @@ struct Settings {
   bool patternAll = false;     // the Pattern screen shows every lane side by side (off: one lane, picked by its tab)
   static constexpr bool kNotePreviewDefault = true;   // never off by default
   bool notePreview = kNotePreviewDefault;   // a note typed into the grid sounds as it goes in
+  int videoRowStep = 1;         // File > Export MP4 shows every this many rows (1 to 4): fewer rows pass by in a song with many ticks per beat
   int editStep = 1;             // rows the caret moves down after a value is entered in a field (0 to 16; 0: it stays)
   float codeText = 1.0f;         // the code window's text size (Ctrl + / - / 0 while it has the keyboard)
   float patternDots = 0.45f;     // how bright an empty cell's dots are against a written cell, in the pattern grid

@@ -1,4 +1,4 @@
-// wax-render song.wax [out.wav] [--tail seconds] [--threads n] [--video-frames s1,s2,... prefix]
+// wax-render song.wax [out.wav] [--tail seconds] [--threads n] [--video-frames s1,s2,... prefix] [--video-step n]
 // Renders a song offline to a 32-bit float WAV, the way webtracker's tools/render-ref.mjs does, so the two can be
 // compared with wax-compare. --video-frames also writes the MP4 export's picture at those seconds, as prefix-<seconds>.ppm.
 #include <algorithm>
@@ -22,10 +22,12 @@ int main(int argc, char** argv) {
   std::vector<std::string> paths;
   wax::RenderOptions options;
   std::string frameTimes, framePrefix;
+  int videoStep = 1;
   for (int i = 1; i < argc; i++) {
     const std::string arg = argv[i];
     if (arg == "--tail" && i + 1 < argc) options.tailSeconds = std::atof(argv[++i]);
     else if (arg == "--threads" && i + 1 < argc) options.threads = std::max(1, std::atoi(argv[++i]));
+    else if (arg == "--video-step" && i + 1 < argc) videoStep = std::atoi(argv[++i]);
     else if (arg == "--video-frames" && i + 2 < argc) { frameTimes = argv[++i]; framePrefix = argv[++i]; }
     else paths.push_back(arg);
   }
@@ -55,7 +57,7 @@ int main(int argc, char** argv) {
     for (const std::string& warning : result.warnings) std::printf("  note: %s\n", warning.c_str());
     if (!framePrefix.empty()) {
       wax::app::attachWaves(lanes, result.instrumentAudio, options.sampleRate);
-      wax::app::TrackerVideo video(project, std::move(lanes), result.tickSeconds, wax::kMp4Width, wax::kMp4Height);
+      wax::app::TrackerVideo video(project, std::move(lanes), result.tickSeconds, wax::kMp4Width, wax::kMp4Height, videoStep);
       std::vector<std::uint8_t> rgb(static_cast<std::size_t>(wax::kMp4Width) * wax::kMp4Height * 3);
       std::istringstream times(frameTimes);
       for (std::string at; std::getline(times, at, ',');) {

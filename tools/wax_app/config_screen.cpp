@@ -297,6 +297,10 @@ void drawConfigScreen(FrameContext& f) {
   number("Ask before reading (MB)", "In the sample browser a file bigger than this is not read until you say so, with Preview or Load.", cfg.sampleAskMB, 1, 2000);
   page.endSection();
 
+  page.section("Video export", "The picture of File > Export MP4.");
+  number("Show every Nth row", "1 shows every row. 2 shows every second row (the others still play, their notes still show in the piano roll and the wave), so the rows pass half as fast: easier to read in a song with many ticks per beat.", cfg.videoRowStep, 1, 4);
+  page.endSection();
+
   page.section("Backup", "Snapshots of the song in the preferences folder; File > Backups opens one.");
   toggle("Automatic backups", "Only when the song has changed.", cfg.backupOn);
   ImGui::BeginDisabled(!cfg.backupOn);

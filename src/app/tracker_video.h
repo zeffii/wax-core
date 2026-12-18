@@ -40,8 +40,9 @@ void attachWaves(std::vector<VideoLane>& lanes, std::map<std::string, std::vecto
 
 class TrackerVideo {
 public:
-  // `tickSeconds`: where each tick starts in the sound (RenderResult::tickSeconds).
-  TrackerVideo(const Project& project, std::vector<VideoLane> lanes, std::vector<double> tickSeconds, int width, int height);
+  // `tickSeconds`: where each tick starts in the sound (RenderResult::tickSeconds). `rowStep`: show every this many rows (1 to 4; the
+  // piano roll and the waves still show every tick).
+  TrackerVideo(const Project& project, std::vector<VideoLane> lanes, std::vector<double> tickSeconds, int width, int height, int rowStep = 1);
   ~TrackerVideo();
 
   // Draws the frame at `seconds` into `rgb` (width * height * 3 bytes, top row first).

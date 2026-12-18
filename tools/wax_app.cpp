@@ -124,7 +124,7 @@ void startExport(Session& session, const std::string& path, bool mp4) {
   // the lanes as the video shows them, taken now (the engine's columns live on this thread)
   std::vector<app::VideoLane> lanes;
   if (mp4) lanes = app::videoLanes(session.doc->project(), [&](const std::string& id) -> const std::vector<Column>& { return session.player->engine().laneColumns(id); });
-  session.exporting = std::async(std::launch::async, [project = session.doc->project(), path, mp4, lanes = std::move(lanes)]() mutable -> std::string {
+  session.exporting = std::async(std::launch::async, [project = session.doc->project(), path, mp4, lanes = std::move(lanes), rowStep = app::settings().videoRowStep]() mutable -> std::string {
     try {
       RenderOptions render;
       render.threads = 2;
@@ -133,7 +133,7 @@ void startExport(Session& session, const std::string& path, bool mp4) {
       RenderResult result = renderSong(project, render);
       if (mp4) {
         app::attachWaves(lanes, result.instrumentAudio, render.sampleRate);
-        app::TrackerVideo video(project, std::move(lanes), std::move(result.tickSeconds), kMp4Width, kMp4Height);
+        app::TrackerVideo video(project, std::move(lanes), std::move(result.tickSeconds), kMp4Width, kMp4Height, rowStep);
         writeMp4(path, result.audio, [&video](double seconds, std::uint8_t* rgb) { video.draw(seconds, rgb); });
       } else {
         writeWav(path, result.audio);
