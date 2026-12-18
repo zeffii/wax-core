@@ -467,12 +467,15 @@ Steps (each its own build; agree each before starting):
 2. **Loading and cache.** Samples fetched when a song opens, cached locally by hash (native: the preferences folder; web: Cache Storage).
    Play and exports wait until every sample is loaded (no silent gaps); sample strips and panels show a small loading mark meanwhile.
    A hash mismatch says the sample changed on the server.
-3. **Cloud connection.** Config > Cloud: repo name and token (stored locally only: native settings, web localStorage). A test button.
-   Fetches of `url` samples inside the repo go through the same connection (private repos need the token).
-4. **Save / open.** File > Save to cloud (a commit per save, message = song name + time), File > Open from cloud (list of songs in the
-   repo). Samples saved once into a shared `samples/` folder by hash, the song pointing at them; "embed all" for a self-contained file to
+3. **Cloud connection.** Config > Cloud: any number of repos, each with a short name, owner/repo, branch and token (stored locally only:
+   native settings, web localStorage), e.g. "songs" (private) and "shared" (public). A test button per repo. Fetches of `url` samples inside
+   a repo go through its connection (private repos need the token).
+4. **Save / open.** File > Save to cloud (pick the repo; a commit per save, message = song name + time), File > Open from cloud (pick
+   the repo, list its songs). File > Share: saves a copy (samples embedded, or into that repo's samples/) to the public repo and copies a
+   link that opens it in the web app without a token (`?song=` + the raw URL). Samples saved once into a shared `samples/` folder by hash, the song pointing at them; "embed all" for a self-contained file to
    share.
 5. **Versions.** File > Cloud versions: the song's commit history (date, message), open any one; it opens as a copy until saved.
 
-Open: repo name; whether a conflict (the song changed in the cloud since it was opened, e.g. from the other machine) asks or saves as a
+Decided: repos are the user's own choice (configurable, several); shared songs go to a public repo.
+A conflict (the song changed in the cloud since it was opened, e.g. from the other machine): a Config choice, ask (default) or save as a
 copy.
