@@ -890,6 +890,10 @@ WAX_TEST("document", testNodeSamples) {
   check(samplesOf("Snaree").is_string() && samplesOf("Snaree") == "HHOD4", "and one left is a plain id again");
   doc.undo(); doc.undo();
   check(samplesOf("Snaree") == first, "undo brings the first choice back");
+  // a sample chosen for an instrument the file already had is saved (it was not, so a restart lost it)
+  doc.apply(std::make_unique<wax::SetNodeSamples>("Snaree", "sampler", std::vector<std::string>{"HHOD4"}));
+  const wax::Project back = wax::parseProject(wax::serializeProject(doc.project()));
+  check(back.findInstrument("Snaree")->raw["samples"]["sampler"] == "HHOD4", "saved and read back");
   std::printf("ok: node samples\n");
 }
 
