@@ -215,8 +215,7 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
           }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {   // N: a pattern under the caret gets its own copy; where none is, a new empty one of 16 rows (as the web)
-          bool made = false;
-          const std::string laneId = current->id;   // (the edit replaces the lane)
+          bool made = false;   // (the lane is found again by laneId afterwards: the edit replaces it)
           if (seq::placementAt(*current, tick)) made = change("clone", "Cloned: this placement now has its own copy.", [&](Lane& l) { return seq::clonePlacement(l, tick); });
           else made = change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, rowStart, 16, false); });
           if (made)   // the new pattern becomes the list's pick, so Space places it next
