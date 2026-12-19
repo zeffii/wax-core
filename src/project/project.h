@@ -46,6 +46,7 @@ struct GraphNode {
   Json parts;                        // sidechain on a meta machine: which of its machines (null: all)
   double x = 0, y = 0;               // where the node's tile sits in the graph view (web pixels)
   bool keepView = false;             // its pictures (the envelopes) stay beside it when it is not picked (Alt+V)
+  int presetRow = -1;                // its parameter view shows the song preset row: -1 as the node type has it (presetRowDefault), 0 off, 1 on
   bool placed = false;               // the file gave a position (else the view lays the node out)
   Json data;                         // what a node carries besides parameters (a drawn wave, a chord list, ...), or null
 
@@ -171,6 +172,9 @@ Lane blankLane(const std::string& laneId, const std::string& instrumentId);
 // LFOs wired to a parameter port in files from before web build 889: their lo and hi (the port's units) worked out from the old
 // swing, so they sound as they did. `instruments`: the object of instrument definitions.
 void upgradeLfoPortUnits(Json& instruments);
+// Songs saved before web 893 numbered presets from 0; those become 10xx (instrument presets) and the 00 cells recalling them follow.
+// `data` is the whole file (or { instruments: { one: def } } for an instrument file). Returns how many presets were renumbered.
+int upgradePresetRanges(Json& data);
 
 Project parseProject(const std::string& text);
 Project loadProject(const std::string& path);

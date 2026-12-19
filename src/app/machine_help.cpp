@@ -39,7 +39,7 @@ struct Row {
 
 }  // namespace
 
-int drawMachineHelp(MachineHelp& h, const Project& project, const Lane* lane, const std::vector<Column>& columns, int focus) {
+int drawMachineHelp(MachineHelp& h, const Project& project, const Lane* lane, const std::vector<Column>& columns, int focus, int* value) {
   if (!h.open) return -1;
   const float scale = ImGui::GetStyle().FontScaleDpi;
   ImGui::SetNextWindowSize(ImVec2(460 * scale, 520 * scale), ImGuiCond_FirstUseEver);
@@ -105,7 +105,7 @@ int drawMachineHelp(MachineHelp& h, const Project& project, const Lane* lane, co
         if (!cmd->presets.empty()) {
           Row r;
           r.id = 0; r.hex = "00"; r.name = "Recall preset";
-          r.help = "The value is the preset number (" + std::to_string(cmd->presets.size()) + " saved for this instrument).";
+          r.help = "The value is the preset's number (" + std::to_string(cmd->presets.size()) + " in this song for this instrument, listed under PRESETS). A preset for one node changes only that node.";
           rows.push_back(r);
         }
         std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.id < b.id; });
@@ -143,6 +143,41 @@ int drawMachineHelp(MachineHelp& h, const Project& project, const Lane* lane, co
           ImGui::PopID();
         }
         if (!shown) ImGui::TextColored(dim, "No command matches.");
+        // the song's presets for this instrument, grouped by who they are for (the instrument, then each node): a click writes 00 and the number
+        std::vector<const PresetValues*> presets;
+        for (const PresetValues& p : cmd->presets) {
+          char number[8];
+          std::snprintf(number, sizeof number, "%04X", p.id);
+          if (has({number, p.name, p.node.empty() ? std::string("instrument") : p.node})) presets.push_back(&p);
+        }
+        if (!presets.empty()) {
+          ImGui::Dummy(ImVec2(1, 4 * scale));
+          ImGui::TextColored(dim, "PRESETS");
+          ImGui::SameLine(0, 8 * scale);
+          helpMark("00 and the number recalls one: 10xx the instrument's, 20xx a node's (that node only). Click one to write it into the Cmd cell under the cursor.");
+          std::vector<std::string> scopes{std::string()};
+          for (const PresetValues* p : presets) if (!p->node.empty() && std::find(scopes.begin(), scopes.end(), p->node) == scopes.end()) scopes.push_back(p->node);
+          for (const std::string& scope : scopes) {
+            bool titled = false;
+            for (const PresetValues* p : presets) {
+              if (p->node != scope) continue;
+              if (!titled) { ImGui::TextColored(dim, "%s", scope.empty() ? "instrument" : scope.c_str()); titled = true; }
+              ImGui::PushID(p->id + 0x10000);
+              char cell[12];
+              std::snprintf(cell, sizeof cell, "00%04X", p->id);
+              ImGui::BeginGroup();
+              ImGui::TextColored(warm, "  %s", cell);
+              ImGui::SameLine(0, 8 * scale);
+              ImGui::TextUnformatted(p->name.c_str());
+              ImGui::EndGroup();
+              if (ImGui::IsItemHovered()) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { clicked = 0; if (value) *value = p->id; }
+              }
+              ImGui::PopID();
+            }
+          }
+        }
       } else ImGui::TextColored(dim, "This machine has no commands; everything it takes is in the columns above.");
     }
   }

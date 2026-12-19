@@ -390,7 +390,7 @@ WAX_TEST("graph", testPresets) {
   int a = -1, b = -1;
   doc.apply(std::make_unique<wax::SetPresets>(id, wax::presetsWithAdded(first, "bright", values, a), "Save preset"));
   doc.apply(std::make_unique<wax::SetPresets>(id, wax::presetsWithAdded(doc.project().instruments[1], "", values, b), "Save preset"));
-  check(a >= 0 && b == a + 1, "the lowest free number each time");
+  check(a == wax::kInstrumentPresets && b == a + 1, "the lowest free number each time, from 1000");
   const wax::Project reread = wax::parseProject(wax::serializeProject(doc.project()));
   check(reread.instruments[1].raw.value("presets", wax::Json::array()).size() >= 2, "presets are saved");
   // a recalled preset sets the parameters, and undo puts them back
@@ -419,6 +419,24 @@ WAX_TEST("graph", testPresets) {
   check(wax::capturePresetData(doc.project().instruments[1]).contains(drawnNode), "the drawings are captured again");
   doc.undo();
   check(!dataOf().is_object() || !dataOf().contains("wave"), "undo takes the drawings off again");
+  // a preset for one node: only that node's values, numbered from 2000
+  const wax::Json nodeValues = wax::capturePreset(doc.project().instruments[1], none, drawnNode);
+  bool onlyThatNode = !nodeValues.empty();
+  for (const auto& [key, value] : nodeValues.items()) onlyThatNode &= key.rfind(drawnNode + ".", 0) == 0;
+  check(onlyThatNode, "a node preset holds that node only");
+  int n = -1;
+  doc.apply(std::make_unique<wax::SetPresets>(id, wax::presetsWithAdded(doc.project().instruments[1], "solo", nodeValues, n, wax::Json(), drawnNode), "Save preset"));
+  check(n == wax::kNodePresets, "node presets are numbered from 2000");
+  wax::Json saved;
+  for (const wax::Json& p : wax::presetList(doc.project().instruments[1])) if (p.value("id", -1) == n) saved = p;
+  check(wax::presetScope(saved) == drawnNode && wax::presetTitle(saved) == drawnNode + " \xC2\xB7 2000 solo", "it names its node");
+  // songs from before web 893: presets numbered from 0 move to 10xx, and the 00 cells that recall them follow
+  wax::Json old = wax::Json::parse(R"({"instruments":{"lead":{"presets":[{"id":0,"name":"a","values":{}},{"id":2,"name":"b","values":{}}]}},
+    "lanes":[{"instrument":"lead","patterns":{"p":{"rows":["C-4 40 000002","... .. 000000","... .. 010000","... .. 000009"]}}}]})");
+  check(wax::upgradePresetRanges(old) == 2, "old presets renumbered");
+  check(old["instruments"]["lead"]["presets"][0]["id"] == 0x1000 && old["instruments"]["lead"]["presets"][1]["id"] == 0x1001, "into 10xx in order");
+  check(old["lanes"][0]["patterns"]["p"]["rows"] == wax::Json::array({"C-4 40 001001", "... .. 001000", "... .. 010000", "... .. 000009"}), "the cells follow");
+  check(wax::upgradePresetRanges(old) == 0, "once");
   std::printf("ok: presets\n");
 }
 

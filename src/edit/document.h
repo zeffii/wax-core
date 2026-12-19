@@ -351,6 +351,19 @@ private:
   std::vector<std::pair<std::string, bool>> before_;
 };
 
+// Whether a node's parameter view shows its song preset row: -1 as its type has it, 0 off, 1 on (GraphNode::presetRow).
+class SetPresetRow final : public Edit {
+public:
+  SetPresetRow(std::string instrument, std::string node, int value) : instrument_(std::move(instrument)), node_(std::move(node)), value_(value) {}
+  void apply(Project& project) override;
+  void revert(Project& project) override;
+  std::string label() const override { return "Song preset row"; }
+
+private:
+  std::string instrument_, node_;
+  int value_, before_ = -1;
+};
+
 // An instrument one place earlier (direction -1) or later (+1) in the list. The master stays first.
 class MoveInstrument final : public Edit {
 public:

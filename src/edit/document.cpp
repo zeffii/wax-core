@@ -1193,6 +1193,15 @@ void SetKeepView::revert(Project& project) {
     for (const auto& [id, was] : before_) if (id == node.id) node.keepView = was;
 }
 
+void SetPresetRow::apply(Project& project) {
+  for (GraphNode& node : instrumentNamed(project, instrument_).graph.nodes)
+    if (node.id == node_) { before_ = node.presetRow; node.presetRow = value_; }
+}
+
+void SetPresetRow::revert(Project& project) {
+  for (GraphNode& node : instrumentNamed(project, instrument_).graph.nodes) if (node.id == node_) node.presetRow = before_;
+}
+
 void MoveInstrument::apply(Project& project) {
   from_ = to_ = -1;
   for (std::size_t i = 0; i < project.instruments.size(); i++) if (project.instruments[i].id == instrument_) from_ = static_cast<int>(i);

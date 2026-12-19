@@ -477,9 +477,10 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     const Lane* helpLane = nullptr;
     for (const Lane& l : doc.project().lanes) if (l.id == editor.lane()) helpLane = &l;
     const std::vector<Column> helpColumns = helpLane ? player.engine().laneColumns(helpLane->id) : std::vector<Column>();
-    const int command = app::drawMachineHelp(session->machineHelp, doc.project(), helpLane, helpColumns, -1);
+    int presetNumber = -1;
+    const int command = app::drawMachineHelp(session->machineHelp, doc.project(), helpLane, helpColumns, -1, &presetNumber);
     if (command >= 0) {
-      if (editor.writeCommand(command)) { char text[40]; std::snprintf(text, sizeof text, "Command %02X written.", command); session->editStatus = text; syncLanes(doc, player.engine()); }
+      if (editor.writeCommand(command, presetNumber)) { char text[40]; std::snprintf(text, sizeof text, "Command %02X written.", command); session->editStatus = text; syncLanes(doc, player.engine()); }
       else session->editStatus = "Move to the Cmd column first (in a pattern).";
     }
   }
@@ -496,6 +497,11 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     if (!problems.empty()) session->interpolate.message = problems.front();
   }
   if (!session->interpolate.message.empty()) { session->editStatus = session->interpolate.message; session->interpolate.message.clear(); }
+  if (app::drawPresetPopup(session->presetPopup, *session->editor, doc, player.engine())) {   // Ctrl+P's popup: a preset written (or saved)
+    const std::vector<std::string> problems = syncLanes(doc, player.engine());
+    if (!problems.empty()) session->presetPopup.message = problems.front();
+  }
+  if (!session->presetPopup.message.empty()) session->editStatus = std::exchange(session->presetPopup.message, std::string());
   {   // the chord progression builder (native only): Ctrl+Alt+P opens it on the cursor's lane
     if (io.KeyCtrl && io.KeyAlt && !io.KeyShift && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_P, false)) {
       const Song& current = doc.project().song;

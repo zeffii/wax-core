@@ -132,7 +132,12 @@ std::string describeColumn(const Project& project, const Lane& lane, const std::
         }
       } else if (id == 0 && !c.presets.empty()) {
         parts.push_back("00: recall preset");
-        parts.push_back("number " + std::to_string(std::stoul(token.substr(2), nullptr, 16)));
+        const int number = static_cast<int>(std::stoul(token.substr(2), nullptr, 16));
+        const PresetValues* preset = nullptr;
+        for (const PresetValues& p : c.presets) if (p.id == number) preset = &p;
+        char hex[8];
+        std::snprintf(hex, sizeof hex, "%04X", number);
+        parts.push_back(preset ? (preset->node.empty() ? std::string("instrument") : preset->node) + " \xC2\xB7 " + hex + " " + preset->name : std::string("no preset ") + hex);
       } else if (command && target && target->setting) {   // saves or loads the settings of its group
         parts.push_back(token.substr(0, 2) + (target->setting == 1 ? ": save settings" : ": load settings"));
         parts.push_back("number " + std::to_string(std::stoul(token.substr(2), nullptr, 16)));

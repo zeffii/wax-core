@@ -76,6 +76,7 @@ void drawInstrumentScreen(FrameContext& f) {
     const std::vector<std::string> graphProblems = syncGraphs(doc, player.engine()), laneProblems = syncLanes(doc, player.engine());
     session->editStatus = !graphProblems.empty() ? graphProblems.front() : !laneProblems.empty() ? laneProblems.front() : std::string();
   }
+  if (!session->panel.presets.status.empty()) session->editStatus = std::exchange(session->panel.presets.status, std::string());   // the song preset row's last word
 }
 
 }  // namespace wax::tool

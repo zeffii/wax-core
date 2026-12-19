@@ -18,7 +18,7 @@ struct MachineHelp {
 };
 
 // Draws the window when open. `lane` and `columns` are the cursor's lane; `focus` the command under the cursor (-1: none). Returns the command
-// clicked, -1 when none was.
-int drawMachineHelp(MachineHelp& help, const Project& project, const Lane* lane, const std::vector<Column>& columns, int focus);
+// clicked, -1 when none was; a click on one of the song's presets (the PRESETS list) returns 0 and puts its number in `value`.
+int drawMachineHelp(MachineHelp& help, const Project& project, const Lane* lane, const std::vector<Column>& columns, int focus, int* value = nullptr);
 
 }  // namespace wax::app

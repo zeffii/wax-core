@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -64,6 +66,7 @@ GraphNode readNode(const Json& n) {
   node.parts = n.value("parts", Json());
   node.data = n.value("data", Json());
   node.keepView = n.value("keepView", false);
+  if (n.contains("presetRow") && n["presetRow"].is_boolean()) node.presetRow = n["presetRow"].get<bool>() ? 1 : 0;
   if (n.contains("x") && n["x"].is_number() && n.contains("y") && n["y"].is_number()) { node.x = n["x"].get<double>(); node.y = n["y"].get<double>(); node.placed = true; }
   return node;
 }
@@ -317,6 +320,57 @@ void upgradeLfoPortUnits(Json& instruments) {
   }
 }
 
+// (as upgradePresetRanges in the web's src/project/presets.js)
+int upgradePresetRanges(Json& data) {
+  constexpr int kInstrumentRange = 0x1000;
+  int moved = 0;
+  if (!data.contains("instruments") || !data["instruments"].is_object()) return 0;
+  for (auto& [instrumentId, def] : data["instruments"].items()) {
+    if (!def.is_object() || !def.contains("presets") || !def["presets"].is_array()) continue;
+    Json& presets = def["presets"];
+    std::vector<Json*> old;
+    std::set<int> used;
+    for (Json& p : presets) {
+      used.insert(p.value("id", -1));
+      if (p.value("id", 0) < kInstrumentRange) old.push_back(&p);
+    }
+    if (old.empty()) continue;
+    std::stable_sort(old.begin(), old.end(), [](const Json* a, const Json* b) { return a->value("id", 0) < b->value("id", 0); });
+    std::map<int, int> renumbered;
+    int next = kInstrumentRange;
+    for (Json* p : old) {
+      while (used.count(next)) next++;
+      renumbered[p->value("id", 0)] = next;
+      used.insert(next);
+      (*p)["id"] = next;
+      moved++;
+    }
+    std::stable_sort(presets.begin(), presets.end(), [](const Json& a, const Json& b) { return a.value("id", 0) < b.value("id", 0); });
+    if (!data.contains("lanes") || !data["lanes"].is_array()) continue;
+    for (Json& lane : data["lanes"]) {
+      if (lane.value("instrument", std::string()) != instrumentId || !lane.contains("patterns")) continue;
+      for (auto& [patternId, pattern] : lane["patterns"].items()) {
+        if (!pattern.contains("rows") || !pattern["rows"].is_array()) continue;
+        for (Json& row : pattern["rows"]) {
+          if (!row.is_string()) continue;
+          std::string line = row.get<std::string>();
+          const std::size_t end = line.find_last_not_of(" \t");
+          if (end == std::string::npos) continue;
+          const std::size_t start = line.find_last_of(" \t", end) == std::string::npos ? 0 : line.find_last_of(" \t", end) + 1;
+          const std::string cell = line.substr(start, end + 1 - start);
+          if (cell.size() != 6 || cell[0] != '0' || cell[1] != '0' || cell.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) continue;
+          const auto found = renumbered.find(static_cast<int>(std::stoul(cell.substr(2), nullptr, 16)));
+          if (found == renumbered.end()) continue;
+          char replacement[8];
+          std::snprintf(replacement, sizeof replacement, "00%04X", found->second);
+          row = line.substr(0, start) + replacement + line.substr(end + 1);
+        }
+      }
+    }
+  }
+  return moved;
+}
+
 Project parseProject(const std::string& fileText) {
   Json data;
   try {
@@ -335,6 +389,7 @@ Project parseProject(const std::string& fileText) {
     ensureMaster(data);
     upgradeItLayout(data);
     upgradeLfoPortUnits(data["instruments"]);
+    upgradePresetRanges(data);
     project.song = readSong(data.at("song"));
     const Json& instruments = data.at("instruments");
     for (const auto& [id, def] : instruments.items()) project.instruments.push_back(readInstrument(id, def));

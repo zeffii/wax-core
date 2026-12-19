@@ -229,4 +229,10 @@ std::string menuGroupOf(const std::string& type) {
   return "";
 }
 
+std::string menuCategoryOf(const std::string& type) {
+  for (const MenuType& t : kMenuTypes) if (type == t.type) return t.category;
+  for (const NativeMenuNode& t : nativeMenuNodes()) if (type == t.type) return t.category;
+  return "";
+}
+
 }  // namespace wax::app

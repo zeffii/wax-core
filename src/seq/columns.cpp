@@ -72,6 +72,8 @@ Column commandColumn(const Instrument& instrument, const ParamRegistry& registry
   for (const Json& p : instrument.raw.value("presets", Json::array())) {
     PresetValues preset;
     preset.id = p.value("id", 0);
+    preset.name = p.value("name", std::string());
+    preset.node = p.value("node", std::string());
     const Json values = p.value("values", Json::object());
     for (const auto& [key, value] : values.items()) {
       const int slot = registry.slotOf(instrument.id + "." + key);

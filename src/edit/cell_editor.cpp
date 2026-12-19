@@ -336,12 +336,13 @@ bool CellEditor::typeNoteCut() {
   return true;
 }
 
-bool CellEditor::writeCommand(int id) {
+bool CellEditor::writeCommand(int id, int given) {
   if (cell_ >= static_cast<int>(columns_.size()) || columns_[static_cast<std::size_t>(cell_)].kind != ColumnKind::Cmd) return false;
   const Place at = place();
   if (!at.pattern) return false;
   const std::string old = cellsOf(at.pattern->rows[static_cast<std::size_t>(at.row)])[static_cast<std::size_t>(cell_)];
-  const std::string value = old.size() == 6 && old != tokenBlank(columns_[static_cast<std::size_t>(cell_)].token) ? old.substr(2) : "0000";
+  std::string value = old.size() == 6 && old != tokenBlank(columns_[static_cast<std::size_t>(cell_)].token) ? old.substr(2) : "0000";
+  if (given >= 0) { char digits[8]; std::snprintf(digits, sizeof digits, "%04X", given & 0xFFFF); value = digits; }
   char hex[4];
   std::snprintf(hex, sizeof hex, "%02X", id & 255);
   return setCell(std::string(hex) + value, false);

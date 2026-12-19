@@ -27,6 +27,8 @@ std::vector<BankGroup> menuBank(const std::set<std::string>& available);
 
 // Where a node type sits in the insert menu: its group ("Filter & EQ", "Reverb", "Synths"...; "" when it is not listed).
 std::string menuGroupOf(const std::string& type);
+// Its category ("Sources", "Effects", "Control", ...; "" when it is not listed).
+std::string menuCategoryOf(const std::string& type);
 
 // Opens the popup `id` at the mouse and resets the menu.
 void openInsertMenu(InsertMenuState& state, const char* id);

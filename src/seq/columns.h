@@ -38,6 +38,7 @@ struct GroupValue {
 // A preset, recalled by command 00: the slots and values to write.
 struct PresetValues {
   int id = 0;
+  std::string name, node;   // node: the node it is for (empty: the whole instrument), for the status line
   std::vector<int> slots;
   std::vector<double> values;
 };

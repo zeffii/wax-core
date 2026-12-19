@@ -366,9 +366,10 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
           if (current) {
           const Json presets = current->raw.is_object() && current->raw.contains("presets") ? current->raw["presets"] : Json::array();
           bool selectedExists = false;
-          for (const Json& p : presets) selectedExists |= p.value("id", -1) == session->selectedPreset;
+          for (const Json& p : presets) selectedExists |= p.value("id", -1) == session->selectedPreset && presetScope(p).empty();
           if (!selectedExists) session->selectedPreset = -1;
           for (const Json& p : presets) {
+            if (!presetScope(p).empty()) continue;   // a node's own presets are in its parameter view
             const int id = p.value("id", 0);
             const std::string label = presetLabel(id) + "  " + p.value("name", std::string());
             if (app::textButton(label.c_str(), id == session->selectedPreset)) {

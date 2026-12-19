@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 
+#include "app/song_presets.h"
 #include "edit/document.h"
 #include "engine/engine.h"
 #include "imgui.h"
@@ -45,6 +46,7 @@ struct ParamPanelState {
   std::map<std::string, ExposedWindow> pinned;   // a window kept open for each pinned machine (its id)
   std::set<std::string> pinsSeen;                // the pins as keepPins last saw them (to tell what the user changed)
   bool open = false;        // the window is shown: a double-click on a node opens it, its close button hides it
+  SongPresetRow presets;    // the picked node's song preset row (its status: what the last action said, for the status line)
 };
 
 // Whether a node type has a window of its own to edit something (drawings, steps, code, a wave...): the buttons of that window are what

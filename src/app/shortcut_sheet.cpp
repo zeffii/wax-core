@@ -84,6 +84,7 @@ const std::vector<Shortcut>& patternShortcuts() {
       {"Ctrl+Left, Ctrl+Right", "the first character of the next or previous column"},
       {"Ctrl+Up, Ctrl+Down", "two rows up or down (Shift: select)"},
       {"Ctrl+I", "interpolate the selection along a curve (Enter keeps it, Esc puts it back)"},
+      {"Ctrl+P", "in a Cmd cell: the song presets (10xx instrument, 20xx a node); Enter writes one, the last lines save a new one"},
       {"Shift+Q, Shift+A", "transpose the notes under the cursor or in the selection a semitone (Ctrl+Shift: an octave)"},
       {"Alt+Up, Alt+Down", "the tempo a bpm up or down (Shift: ten), on every screen"},
       {"Ctrl+Comma, Ctrl+Period", "move the hex values under the cursor or in the selection by one (Shift: a digit)"},

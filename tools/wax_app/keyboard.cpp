@@ -7,9 +7,9 @@ namespace wax::tool {
 KeyFocus keyFocusOf(const Session& session) {
   KeyFocus focus;
   focus.sequenceCaret = session.edit && session.screen == Screen::Song;
-  focus.gridCaret = session.edit && session.screen == Screen::Pattern && !session.interpolate.hasKeys();   // (the Interpolate popup has the keys while it is open)
+  focus.gridCaret = session.edit && session.screen == Screen::Pattern && !session.interpolate.hasKeys() && !session.presetPopup.hasKeys();   // (the Interpolate and preset popups have the keys while they are open)
   focus.gridEditing = focus.gridCaret && !session.envelopes.wantsKeys();
-  focus.pianoKeys = session.screen != Screen::Sample && !focus.sequenceCaret;
+  focus.pianoKeys = session.screen != Screen::Sample && !focus.sequenceCaret && !session.presetPopup.hasKeys();
   return focus;
 }
 
@@ -280,6 +280,10 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         edited |= (text && *text) ? editor.paste(text) : editor.paste();
       }
       if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_A, false)) editor.selectAll();   // (Ctrl+Shift+A transposes)
+      if (session->screen == Screen::Pattern && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_P, false)) {   // Ctrl+P: the lane's song presets, in a Cmd cell
+        const std::string problem = app::openPresetPopup(session->presetPopup, editor, doc, player.engine());
+        if (!problem.empty()) session->editStatus = problem;
+      }
       if (session->screen == Screen::Pattern && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_I, false)) {   // Ctrl+I: the Interpolate popup on the selection
         const std::string problem = app::openInterpolate(session->interpolate, editor);
         if (!problem.empty()) session->editStatus = problem;
@@ -295,7 +299,7 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
       }
     }
     const bool typing = focusNow().gridEditing && !ctrl && !io.KeyAlt;   // (only the pattern editor types into the grid: on the Instrument, Info and Config screens the keys only play; the sequence has its own keys, above)
-    if (session->screen == Screen::Pattern && !ctrl && !session->interpolate.hasKeys() && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !editor.selection().active && !session->envelopes.wantsKeys()) {   // Esc with nothing selected: back to the sequence (as the web)
+    if (session->screen == Screen::Pattern && !ctrl && !session->interpolate.hasKeys() && !session->presetPopup.hasKeys() && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !editor.selection().active && !session->envelopes.wantsKeys()) {   // Esc with nothing selected: back to the sequence (as the web)
       if (session->solo.on) { session->solo.end(editor); session->editStatus = "Solo-edit ended."; }
       else { session->screen = Screen::Song; session->handoff.scrollToCursor(); }
     }

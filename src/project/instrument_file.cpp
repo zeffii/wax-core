@@ -55,7 +55,10 @@ InstrumentFile parseInstrument(const std::string& text) {
   Json one = Json::object();
   one["one"] = out.definition;
   upgradeLfoPortUnits(one);
-  out.definition = one["one"];
+  Json whole = Json::object();
+  whole["instruments"] = one;
+  upgradePresetRanges(whole);
+  out.definition = whole["instruments"]["one"];
   return out;
 }
 

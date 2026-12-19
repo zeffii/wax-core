@@ -463,6 +463,8 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);   // a small face: more rows fit
 
   drawEditorButtons(state, *picked);
+  // the node's song presets (on by default for the big generators; the tick at the bottom shows or hides the row)
+  if (presetRowShown(*picked) && drawSongPresetRow(state.presets, doc, engine, *instrument, *picked, ImGui::GetContentRegionAvail().x)) changed = true;
   std::vector<std::string> sampleEdit;   // the new list of samples, when one was changed (applied after the rows are drawn)
   if (nodePlaysSamples(picked->type)) sampleEdit = drawSampleList(doc.project(), *instrument, *picked);
   std::optional<std::string> sourceEdit;
@@ -528,12 +530,20 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
                 inPortUnits ? &*target : nullptr)) changed = true;
   }
   if (picked->type == "range" || target) drawPortStrip(engine, instrumentId, *picked, target, total);
+  std::optional<int> presetRowEdit;   // the song preset row switched on or off (applied after the rows are drawn)
+  {
+    bool rowOn = presetRowShown(*picked);
+    ImGui::Spacing();
+    if (checkbox("song presets", &rowOn)) presetRowEdit = rowOn == presetRowDefault(picked->type) ? -1 : (rowOn ? 1 : 0);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show this node's song presets: kept in the song, recalled from a pattern with 00 and the number (20xx)");
+  }
   ImGui::PopFont();
   state.paramContent = measuredContent();
   const std::string pickedId = picked->id;
   ImGui::End();
   if (!sampleEdit.empty()) { doc.apply(std::make_unique<SetNodeSamples>(instrumentId, pickedId, sampleEdit)); changed = true; }
   if (sourceEdit) { doc.apply(std::make_unique<SetNodeSource>(instrumentId, pickedId, *sourceEdit)); changed = true; }
+  if (presetRowEdit) doc.apply(std::make_unique<SetPresetRow>(instrumentId, pickedId, *presetRowEdit));
   return changed;
 }
 

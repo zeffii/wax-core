@@ -50,6 +50,7 @@
 #include "app/chord_window.h"
 #include "app/chord_builder.h"
 #include "app/interpolate_window.h"
+#include "app/preset_popup.h"
 #include "app/itchan_window.h"
 #include "app/machine_help.h"
 #include "app/wavetable_window.h"
@@ -208,6 +209,7 @@ struct Session {
   app::ChordWindow chords;
   std::set<std::string> recompile;   // instruments to send to the engine again (the delay compensation switched): tried each frame until taken
   app::InterpolateWindow interpolate;   // Ctrl+I in the pattern editor
+  app::PresetPopup presetPopup;         // Ctrl+P in a Cmd cell
   app::ChordBuilder chordBuilder;   // the chord progression builder (native only)
   app::ItChanWindow itchan;
   app::MachineHelp machineHelp;
