@@ -25,6 +25,7 @@ struct SongEdit {
   std::vector<Lane> waypoint;    // W: the arrangement as it was; Shift+W goes back to it
   bool hasWaypoint = false;
   seq::Clip clip;                // Ctrl+C / Ctrl+X: the placements of a block with copies of their patterns
+  std::string pickPattern;       // N made a pattern: the pattern list picks it (so Space places it next); the caller takes it
 };
 
 // What the keys act on, and the places they report to.

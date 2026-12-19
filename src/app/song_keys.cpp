@@ -215,8 +215,14 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
           }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {   // N: a pattern under the caret gets its own copy; where none is, a new empty one of 16 rows (as the web)
-          if (seq::placementAt(*current, tick)) change("clone", "Cloned: this placement now has its own copy.", [&](Lane& l) { return seq::clonePlacement(l, tick); });
-          else change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, rowStart, 16, false); });
+          bool made = false;
+          const std::string laneId = current->id;   // (the edit replaces the lane)
+          if (seq::placementAt(*current, tick)) made = change("clone", "Cloned: this placement now has its own copy.", [&](Lane& l) { return seq::clonePlacement(l, tick); });
+          else made = change("insert a pattern", "Pattern inserted.", [&](Lane& l) { return seq::insertPattern(l, context, rowStart, 16, false); });
+          if (made)   // the new pattern becomes the list's pick, so Space places it next
+            for (const Lane& l : doc.project().lanes)
+              if (l.id == laneId)
+                if (const Placement* p = seq::placementAt(l, tick)) state.pickPattern = p->pattern;
         }
         if (ImGui::IsKeyPressed(ImGuiKey_S, false)) change("slice", "Sliced.", [&](Lane& l) { return seq::slicePlacement(l, tick); });
         if (ImGui::IsKeyPressed(ImGuiKey_M, false)) change("mute", "Mute marker flipped here.", [&](Lane& l) { return seq::toggleMute(l, context, rowStart); });

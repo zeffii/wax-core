@@ -139,6 +139,10 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
     if (session->screen == Screen::Song && !session->edit && !io.WantTextInput && !ctrl && !io.KeyAlt &&   // an arrow key in the sequence puts the caret in play, and moves it
         (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_RightArrow))) session->edit = true;
     if (focusNow().sequenceCaret) app::songCursorKeys(session->song, songEnv);   // the Song screen cursor, selection and edits
+    if (!session->song.pickPattern.empty()) {   // N made a pattern: the list picks it
+      session->patternList.picked = std::exchange(session->song.pickPattern, std::string());
+      session->patternList.scrollToPicked = true;
+    }
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z)) { if (io.KeyShift) doc.redo(); else doc.undo(); edited = true; }
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y)) { doc.redo(); edited = true; }
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O, false)) gRequest = DialogRequest::Open;
