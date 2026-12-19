@@ -44,6 +44,7 @@ void drawPatternScreen(FrameContext& f) {
       grid.labels = &session->player->engine().columnLabels(shownLane->id);
       grid.blanks = &session->player->engine().columnBlanks(shownLane->id);
       grid.wave = session->waves.of(doc, session->player->engine(), *shownLane, *grid.rows);   // an IT channel's faint waveform, when switched on
+      grid.rollOctaves = app::settings().noteRollOctaves;
       if (app::settings().noteRoll)   // the piano roll behind the rows
         grid.roll = &session->rolls.of(shownLane->id, session->rows.version(shownLane->id), *grid.rows, session->player->engine().laneColumns(shownLane->id));
       if (app::settings().tintPatterns) {   // each pattern's rows in the pattern's colour, faintly

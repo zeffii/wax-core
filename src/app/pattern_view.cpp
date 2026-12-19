@@ -28,15 +28,15 @@ static bool columnUsed(const std::vector<std::vector<std::string>>& rows, int c)
 
 // This cell's part of the piano roll's row `tick` (each cell of a lane draws only what falls inside it: the table clips nothing between
 // cells). Pitch runs left to right from the lane's `left` edge to its `right`; a bar per sounding note, its start capped, in the colour of
-// the pattern playing there; a faint line at every C.
-static void drawRollPart(const NoteRoll& roll, int tick, float left, float right, float rowPitch, ImU32 patternTint) {
+// the pattern playing there; with `octaves`, a faint line at every C.
+static void drawRollPart(const NoteRoll& roll, int tick, float left, float right, float rowPitch, ImU32 patternTint, bool octaves) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 at = ImGui::GetCursorScreenPos();
   const float pad = ImGui::GetStyle().CellPadding.x;
   const float cellLeft = at.x - pad, cellRight = at.x + ImGui::GetContentRegionAvail().x + pad;
   const float top = at.y - ImGui::GetStyle().CellPadding.y, bottom = top + rowPitch;
   const float keyW = (right - left) / static_cast<float>(roll.high - roll.low + 1);
-  for (int n = roll.low; n <= roll.high; n++) {
+  for (int n = roll.low; octaves && n <= roll.high; n++) {
     if (n % 12 != 0) continue;
     const float x = left + keyW * static_cast<float>(n - roll.low);
     if (x >= cellLeft && x < cellRight) dl->AddRectFilled(ImVec2(x, top), ImVec2(x + 1, bottom), withAlpha(kText, 30));
@@ -244,7 +244,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
           }
           if (lane.roll && li < laneSpans.size() && laneSpans[li].second > laneSpans[li].first && lane.roll->high > lane.roll->low
               && (static_cast<std::size_t>(tick) + 1) * NoteRoll::kVoices * 2 <= lane.roll->notes.size())
-            drawRollPart(*lane.roll, tick, originX + laneSpans[li].first + charWidth * 0.5f, originX + laneSpans[li].second - charWidth * 0.5f, rowPitch, patternTint);
+            drawRollPart(*lane.roll, tick, originX + laneSpans[li].first + charWidth * 0.5f, originX + laneSpans[li].second - charWidth * 0.5f, rowPitch, patternTint, lane.rollOctaves);
           const bool here = cursor.show && cursorLane && tick == cursor.tick && c == cursor.cell;
           if (cursor.show && cursorLane && cursor.selected && tick >= cursor.tick0 && tick <= cursor.tick1 && c >= cursor.cell0 && c <= cursor.cell1)
             ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, accentAlpha(55));

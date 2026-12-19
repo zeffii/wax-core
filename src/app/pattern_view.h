@@ -26,6 +26,7 @@ struct PatternLane {
   const std::vector<float>* wave = nullptr;
   // The piano roll behind the rows (note_roll.h); nullptr: none
   const NoteRoll* roll = nullptr;
+  bool rollOctaves = true;   // the roll's faint line at every C
 };
 
 struct CursorView {

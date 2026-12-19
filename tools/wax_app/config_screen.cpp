@@ -266,6 +266,7 @@ void drawConfigScreen(FrameContext& f) {
 
   page.section("Editing", "Cursor keys and time sliders.");
   toggle("Piano roll behind notes", "The pattern editor draws each lane's notes faintly behind its rows: pitch left to right, a bar down the rows while a note sounds, in the pattern's colour.", cfg.noteRoll);
+  toggle("Octave lines in the roll", "A faint line down the piano roll where each octave starts (at every C).", cfg.noteRollOctaves);
   toggle("Pattern names in the sequence", "Off: the cells show only the two-digit pattern number (H toggles).", cfg.seqNames);
   toggle("Up and Down wrap round", "Up on the first row goes to the last row, and Down on the last goes back to the first.", cfg.rowWrap);
   toggle("Left and Right wrap round", "In the All lanes view, Left on the first column goes to the last lane's last column, and back.", cfg.laneWrap);
