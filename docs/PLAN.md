@@ -495,3 +495,7 @@ presets in the browser (those belong with the library).
 - **Pattern popup** in a Cmd cell (key to be checked against the web key handlers; Ctrl+P proposed): the lane's presets grouped by
   scope (instrument, then each node), Enter writes `00` + id, typing filters, "save current as new" asks instrument or node.
 - **Names where the number shows**: the status line on a `00` cell, and the machine help's `00` entry listing the song's presets.
+- Decided 2026-12-19: the popup lists the presets of the lane the pattern belongs to; several preset rows are simply several node panels
+  in the parameter view's strip, each row labelled "<node> presets" with the node's glyph and colour; pattern column headers stay short
+  (Cmd, or Cmd1/Cmd2 with several Cmd columns); the status bar is where a `00` cell is named ("cardinal · 05 dark"). Proposed, not yet
+  agreed: a per-instrument number of Cmd columns, so one row can recall a preset per node.
