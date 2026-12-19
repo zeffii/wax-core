@@ -479,3 +479,19 @@ Steps (each its own build; agree each before starting):
 Decided: repos are the user's own choice (configurable, several); shared songs go to a public repo.
 A conflict (the song changed in the cloud since it was opened, e.g. from the other machine): a Config choice, ask (default) or save as a
 copy.
+
+## Song presets per node (planned, 2026-12-19; agree before code)
+
+Song presets (instrument.presets, recalled by Cmd 00) get a scope: the whole instrument (as now, no `node`) or one node
+(`"node": "cardinal"`, values of that node only). One id list for both, so `00` + id recalls either; old songs unchanged. Recalling a
+node preset changes only that node's parameters and drawings. Called "song presets" to keep them apart from the web's per-type node
+presets in the browser (those belong with the library).
+
+- **Preset row in a node's parameter view** (list, save new, overwrite, rename, remove; scoped to that node). Shown by default for the
+  big generators: Sources with 20 or more parameters (sampler, fourpole, lone, cardinal, snarl, fmsynth, duette, drumsynth, westcoast,
+  itchan, subsynth, piano2, drumsynth2, compass, piano, wavetable at the time of writing). Any other node: off, switched on per node
+  (a toggle in the node's menu, saved with the node). Exceptions (a type always shown, or never) are flags in the node table, added
+  when asked.
+- **Pattern popup** in a Cmd cell (key to be checked against the web key handlers; Ctrl+P proposed): the lane's presets grouped by
+  scope (instrument, then each node), Enter writes `00` + id, typing filters, "save current as new" asks instrument or node.
+- **Names where the number shows**: the status line on a `00` cell, and the machine help's `00` entry listing the song's presets.
