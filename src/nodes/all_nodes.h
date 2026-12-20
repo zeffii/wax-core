@@ -48,6 +48,7 @@ void registerFollower(NodeRegistry& registry);
 void registerRange(NodeRegistry& registry);
 void registerEnvFx(NodeRegistry& registry);
 void registerCtrl(NodeRegistry& registry);
+void registerBild(NodeRegistry& registry);
 void registerNotePan(NodeRegistry& registry);
 void registerHpss(NodeRegistry& registry);
 void registerSimplify(NodeRegistry& registry);   // simplify

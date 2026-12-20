@@ -143,6 +143,7 @@ std::string serializeProject(const Project& project) {
       if (edited.presetRow >= 0) node["presetRow"] = edited.presetRow == 1; else node.erase("presetRow");
       if (edited.placed) { node["x"] = edited.x; node["y"] = edited.y; }
       if (edited.data.is_object() && !(node.contains("data") && node["data"] == edited.data)) node["data"] = edited.data;
+      if (edited.patch.is_object()) node["patch"] = edited.patch; else node.erase("patch");
       nodes.push_back(std::move(node));
     }
     graph["nodes"] = std::move(nodes);

@@ -177,6 +177,7 @@ add_library(waxcore
   src/nodes/range.cpp
   src/nodes/envfx.cpp
   src/nodes/ctrl.cpp
+  src/nodes/bild.cpp
   src/nodes/notepan.cpp
   src/nodes/hpss.cpp src/nodes/simplify.cpp
   src/nodes/bodyblur.cpp

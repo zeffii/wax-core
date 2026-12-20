@@ -45,6 +45,7 @@ const NodeRegistry& builtinNodes() {
     registerRange(r);
     registerEnvFx(r);
     registerCtrl(r);
+    registerBild(r);
     registerNotePan(r);
     registerHpss(r);
     registerSimplify(r);

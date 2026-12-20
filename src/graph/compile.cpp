@@ -86,6 +86,74 @@ Graph expandRanges(const Graph& source) {
   return graph;
 }
 
+// ---- bild nodes (graph/bild.js) ----
+
+// A bild node's patch unpacked into the graph: its blocks become nodes "<bild>/<block>", a wire from the bild node's out comes from what
+// the patch sends to "out", the bild node becomes a bildmacros node (same id, so its m1..m8 keep their place), and each macro target is
+// a range node "<bild>/~m<k>-<n>" from that macro into the block's parameter port, lo and hi in the parameter's units.
+Graph expandBuilders(const Graph& source) {
+  if (std::none_of(source.nodes.begin(), source.nodes.end(), [](const GraphNode& n) { return n.type == "bild"; })) return source;
+  static const std::set<std::string> forbidden = {"bild", "bildmacros", "out", "voices", "tempo"};
+  Graph graph = source;
+  graph.nodes.clear();
+  graph.connections.clear();
+  std::map<std::string, std::vector<std::string>> outOf;   // bild id -> where its out comes from, inside the patch
+  for (const GraphNode& n : source.nodes) {
+    if (n.type != "bild") { graph.nodes.push_back(n); continue; }
+    const std::string id = n.id;
+    GraphNode macros = n;
+    macros.type = "bildmacros";
+    macros.patch = Json();
+    graph.nodes.push_back(macros);
+    const Json patch = n.patch.is_object() ? n.patch : Json::object();
+    std::vector<GraphNode> blocks;
+    for (const Json& b : patch.value("nodes", Json::array())) {
+      GraphNode block = graphNodeFromJson(b);
+      if (forbidden.count(block.type)) throw problem("a bild patch cannot hold a \"" + block.type + "\" node (in \"" + id + "\")");
+      blocks.push_back(std::move(block));
+    }
+    std::vector<std::string>& sources = outOf[id];
+    for (const Json& c : patch.value("connections", Json::array())) {
+      const Endpoint from = splitEndpoint(c.at(0).get<std::string>());
+      const std::string to = c.at(1).get<std::string>();
+      if (to == "out") { sources.push_back(id + "/" + from.node + "." + from.port); continue; }
+      const Endpoint toEnd = splitEndpoint(to);
+      graph.connections.push_back({id + "/" + from.node + "." + from.port, id + "/" + toEnd.node + "." + toEnd.port});
+    }
+    const Json macroList = patch.value("macros", Json::array());
+    for (std::size_t k = 0; k < macroList.size() && k < 8; k++) {
+      const Json targets = macroList[k].value("targets", Json::array());
+      for (std::size_t i = 0; i < targets.size(); i++) {
+        const Json& t = targets[i];
+        const std::string node = t.value("node", std::string()), param = t.value("param", std::string());
+        const auto block = std::find_if(blocks.begin(), blocks.end(), [&](const GraphNode& b) { return b.id == node; });
+        if (block == blocks.end()) throw problem("macro " + std::to_string(k + 1) + " of bild \"" + id + "\" names no block \"" + node + "\"");
+        if (std::find(block->ports.begin(), block->ports.end(), param) == block->ports.end()) block->ports.push_back(param);
+        GraphNode range;
+        range.id = id + "/~m" + std::to_string(k + 1) + "-" + std::to_string(i + 1);
+        range.type = "range";
+        range.params = Json::object();
+        range.params["lo"] = t.value("lo", 0.0);
+        range.params["hi"] = t.value("hi", 1.0);
+        graph.nodes.push_back(range);
+        graph.connections.push_back({id + ".m" + std::to_string(k + 1), range.id + ".in"});
+        graph.connections.push_back({range.id + ".out", id + "/" + node + ".@" + param});
+      }
+    }
+    for (GraphNode& block : blocks) {
+      block.id = id + "/" + block.id;
+      graph.nodes.push_back(std::move(block));
+    }
+  }
+  for (const Connection& c : source.connections) {
+    const Endpoint from = splitEndpoint(c.from);
+    const auto bild = outOf.find(from.node);
+    if (bild != outOf.end() && from.port == "out") { for (const std::string& src : bild->second) graph.connections.push_back({src, c.to}); continue; }
+    graph.connections.push_back(c);
+  }
+  return graph;
+}
+
 // ---- latency (audio/latency.js) ----
 
 int nodeLatency(const GraphNode& node, const NodeType& def, double sampleRate) {
@@ -114,7 +182,7 @@ struct Entry {
 
 CompiledGraph compileGraph(const Graph& source, const std::string& instrument, const NodeRegistry& nodeTypes,
                            ParamRegistry& registry, const CompileOptions& options) {
-  const Graph desc = expandRanges(source);
+  const Graph desc = expandRanges(expandBuilders(source));   // (a bild node's patch first: it may hold range nodes)
 
   std::unordered_map<std::string, Entry> byId;
   std::vector<std::string> ids;   // in the order of the description

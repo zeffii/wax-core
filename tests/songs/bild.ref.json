@@ -1,0 +1,27 @@
+{
+  "song": "bild.wax",
+  "version": "0.899.0",
+  "sampleRate": 44100,
+  "frames": 1699712,
+  "seconds": 38.542,
+  "peak": 0.724876,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "c98b70de98f5b1a621291f104cf06e83e68821e0b4dccc126703e92eab46647d",
+  "nodeTypes": [
+    "bild",
+    "bus-in",
+    "cardinal",
+    "chorus",
+    "delay",
+    "env",
+    "gain",
+    "hat2",
+    "osc",
+    "out",
+    "pan",
+    "plate",
+    "tempo",
+    "voices"
+  ]
+}

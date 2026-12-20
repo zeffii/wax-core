@@ -65,6 +65,7 @@ GraphNode readNode(const Json& n) {
   node.source = text(n, "source");
   node.parts = n.value("parts", Json());
   node.data = n.value("data", Json());
+  node.patch = n.value("patch", Json());
   node.keepView = n.value("keepView", false);
   if (n.contains("presetRow") && n["presetRow"].is_boolean()) node.presetRow = n["presetRow"].get<bool>() ? 1 : 0;
   if (n.contains("x") && n["x"].is_number() && n.contains("y") && n["y"].is_number()) { node.x = n["x"].get<double>(); node.y = n["y"].get<double>(); node.placed = true; }
@@ -321,6 +322,8 @@ void upgradeLfoPortUnits(Json& instruments) {
 }
 
 // (as upgradePresetRanges in the web's src/project/presets.js)
+GraphNode graphNodeFromJson(const Json& node) { return readNode(node); }
+
 int upgradePresetRanges(Json& data) {
   constexpr int kInstrumentRange = 0x1000;
   int moved = 0;
