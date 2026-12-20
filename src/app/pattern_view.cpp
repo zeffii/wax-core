@@ -62,7 +62,9 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
   const std::vector<std::vector<std::string>>& rows = *lanes.front().rows;   // (every lane has the song's rows)
   std::vector<int> firstColumn;   // where each lane's columns start (after the row number column)
   int columns = 0;
-  for (const PatternLane& lane : lanes) { firstColumn.push_back(columns + 1); columns += static_cast<int>(lane.labels->size()); }
+  // (a lane with no columns yet, a meta machine just added, still gets one empty column under its name, so the name shows and the
+  // columns of the lanes after it stay where their names are)
+  for (const PatternLane& lane : lanes) { firstColumn.push_back(columns + 1); columns += std::max(1, static_cast<int>(lane.labels->size())); }
   const bool several = lanes.size() > 1;
   const ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
                                 ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings;
@@ -100,6 +102,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
   const auto letters = [](const std::string& text) { int n = 0; for (const unsigned char ch : text) if ((ch & 0xC0) != 0x80) n++; return n; };
   ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, kTickColumnChars * charWidth);   // (room for five characters; the numbers are right-aligned)
   for (const PatternLane& lane : lanes) {
+    if (lane.labels->empty()) ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, static_cast<float>(letters(lane.id)) * charWidth);
     for (std::size_t c = 0; c < lane.labels->size(); c++) {
       int widest = letters((*lane.labels)[c]);
       for (const std::vector<std::string>& cells : *lane.rows) if (c < cells.size()) widest = std::max(widest, letters(cells[c]));
@@ -122,6 +125,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
       ImGui::TableSetColumnIndex(firstColumn[li]);
       const ImVec2 at = ImGui::GetCursorScreenPos();
       float right = at.x;   // the lane's last shown column ends where its name must stop
+      if (lanes[li].labels->empty()) right = ImGui::TableGetCellBgRect(table, firstColumn[li]).Max.x;
       for (int c = 0; c < static_cast<int>(lanes[li].labels->size()); c++)
         if (ImGui::TableGetColumnFlags(firstColumn[li] + c) & ImGuiTableColumnFlags_IsEnabled) right = std::max(right, ImGui::TableGetCellBgRect(table, firstColumn[li] + c).Max.x);
       if (cursor.scrollTo && static_cast<int>(li) == cursor.lane)   // sideways: the cursor's lane comes in at the left, just right of the row numbers (a column out of sight has no position until asked here, in the name row)
