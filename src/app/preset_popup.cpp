@@ -37,13 +37,14 @@ void close(PresetPopup& popup) {
 }  // namespace
 
 std::string openPresetPopup(PresetPopup& popup, const CellEditor& editor, const Document& doc, const Engine& engine) {
-  if (!cmdColumnAt(editor, engine)) return "Ctrl+P works in a Cmd column.";
+  const Column* column = cmdColumnAt(editor, engine);
+  if (!column) return "Ctrl+P works in a Cmd column.";
   const Lane* lane = nullptr;
   for (const Lane& l : doc.project().lanes) if (l.id == editor.lane()) lane = &l;
   if (!lane) return "No lane here.";
   popup.open = true;
   popup.lane = lane->id;
-  popup.instrument = lane->instrument;
+  popup.instrument = column->target.empty() ? lane->instrument : column->target;   // (a meta machine's Cmd proxy: the other machine's presets)
   popup.typed.clear();
   popup.at = 0;
   return "";

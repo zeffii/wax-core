@@ -53,6 +53,7 @@ std::vector<Choice> proxyChoices(const Instrument& def) {
     c.param = e.param;
     out.push_back({paramName(def, e), c});
   }
+  if (!def.commands.empty() || !def.raw.value("presets", Json::array()).empty()) out.push_back({"Commands and presets (Cmd)", spec("cmd", 0, 0)});
   return out;
 }
 
@@ -72,6 +73,7 @@ const char* tokenName(Token token) {
     case Token::Note: return "note";
     case Token::Hex1: return "1hex";
     case Token::Hex4: return "4hex";
+    case Token::Cmd: return "cmd";
     default: return "2hex";
   }
 }
@@ -154,7 +156,7 @@ MetaEditorResult drawMetaEditor(MetaEditorState& state, Document& doc, const Eng
   ImGui::SameLine();
   helpMark("Each of its pattern columns is a proxy of one thing of another instrument: its notes, a velocity, a trigger or a shown parameter. "
            "A new column is empty in every pattern; nothing already written moves. Headers are automatic: n1 n2 notes, v1 velocities, t1 triggers, "
-           "p1 p2 parameters, numbered in column order. A relative note is a 2hex cell: 80 plays the root note, 81 a semitone above, 7F one below, "
+           "p1 p2 parameters, c1 Cmd columns, numbered in column order. A Cmd column sends the other machine its commands and recalls its song presets (00 and the number; Ctrl+P lists them). A relative note is a 2hex cell: 80 plays the root note, 81 a semitone above, 7F one below, "
            "00 is a note off. A machine that only a meta machine plays needs no lane of its own.");
   ImGui::Dummy(ImVec2(0, 4 * scale));
 
@@ -296,7 +298,7 @@ MetaEditorResult drawMetaEditor(MetaEditorState& state, Document& doc, const Eng
           ImGui::EndCombo();
         }
       } else {
-        ImGui::TextUnformatted(spacer ? "Spacer" : s.role == "vel" ? "Velocity" : s.role == "trig" ? "Trigger" : "Value");
+        ImGui::TextUnformatted(spacer ? "Spacer" : s.role == "vel" ? "Velocity" : s.role == "trig" ? "Trigger" : s.role == "cmd" ? "Command" : "Value");
       }
       ImGui::TableNextColumn();   // the width: a parameter's can be chosen
       if (s.role == "param") {

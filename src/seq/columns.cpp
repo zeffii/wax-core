@@ -124,6 +124,7 @@ std::vector<int> visibleMetaSpecs(const Instrument& self, const Project& project
       if (spec.role == "note" || spec.role == "rnote") shows = true;
       else if (spec.role == "vel") shows = noted.count({spec.instrument, spec.nc}) > 0;
       else if (spec.role == "trig") shows = spec.tc >= 0 && spec.tc < static_cast<int>(target.triggers.size());
+      else if (spec.role == "cmd") shows = !target.commands.empty() || !target.raw.value("presets", Json::array()).empty();   // (as its own Cmd column)
       else if (spec.role == "param") shows = std::any_of(target.exposed.begin(), target.exposed.end(), [&](const Exposed& e) { return e.node == spec.node && e.param == spec.param; });
     }
     if (shows) visible.push_back(static_cast<int>(i));
@@ -207,6 +208,9 @@ std::vector<Column> metaColumns(const Instrument& self, const Project& project, 
       column.tc = trigs++;
       column.note = trigger.note;
       named(column, spec, 't', !trigger.longName.empty() ? trigger.longName : trigger.label);
+    } else if (spec.role == "cmd") {   // the machine's own Cmd column: its commands and song presets, sent to it
+      column = commandColumn(target, registry);
+      named(column, spec, 'c', "commands and presets");
     } else if (spec.role == "param") {
       const auto shown = std::find_if(target.exposed.begin(), target.exposed.end(), [&](const Exposed& e) { return e.node == spec.node && e.param == spec.param; });
       const int slot = registry.slotOf(spec.instrument + "." + spec.node + "." + spec.param);

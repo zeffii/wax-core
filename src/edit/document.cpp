@@ -789,16 +789,26 @@ void RecallPreset::revert(Project& project) {
     for (GraphNode& node : instrument.graph.nodes) if (node.id == b.node) node.data = b.data;
 }
 
+namespace {   // (defined further down, with the other edits that keep a meta machine's rows in step)
+std::map<std::string, std::vector<std::string>> metaColumnsShown(const Project& project);
+void keepMetaRowsInStep(Project& project, const std::map<std::string, std::vector<std::string>>& before, std::map<std::pair<std::string, std::string>, std::vector<std::string>>& saved);
+void restoreRows(Project& project, const std::map<std::pair<std::string, std::string>, std::vector<std::string>>& saved);
+}  // namespace
+
 void SetPresets::apply(Project& project) {
   Instrument& instrument = instrumentNamed(project, instrument_);
   if (!instrument.raw.is_object()) instrument.raw = Json::object();
+  const auto metaBefore = metaColumnsShown(project);
+  metaRowsBefore_.clear();
   old_ = instrument.raw.contains("presets") ? instrument.raw["presets"] : Json();
   if (presets_.is_array() && !presets_.empty()) instrument.raw["presets"] = presets_; else instrument.raw.erase("presets");
+  keepMetaRowsInStep(project, metaBefore, metaRowsBefore_);   // (the first preset of a machine without commands gives a meta machine's Cmd proxy of it its column)
 }
 
 void SetPresets::revert(Project& project) {
   Instrument& instrument = instrumentNamed(project, instrument_);
   if (old_.is_null()) instrument.raw.erase("presets"); else instrument.raw["presets"] = old_;
+  restoreRows(project, metaRowsBefore_);
 }
 
 // The cells of a row follow their column: a new Note + Vol pair goes in after the last one (blank), a pair taken away leaves with its cells. Rows are text,
@@ -969,6 +979,7 @@ using MetaShown = std::map<std::string, std::vector<std::string>>;   // meta mac
 std::string blankCellOf(const MetaColumn& spec, const Project& project) {
   if (spec.role == "note") return "...";
   if (spec.role == "trig") return ".";
+  if (spec.role == "cmd") return "......";
   if (spec.role != "param") return spec.role == "spacer" ? "|" : "..";
   int bits = spec.bits;
   if (const Instrument* target = project.findInstrument(spec.instrument))

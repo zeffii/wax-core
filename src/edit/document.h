@@ -270,6 +270,7 @@ private:
   std::string instrument_;
   Json presets_, old_;
   std::string label_;
+  std::map<std::pair<std::string, std::string>, std::vector<std::string>> metaRowsBefore_;
 };
 
 // How many notes a row of an instrument's lanes can hold (1 to 8: the "tracks"). The lanes that play it are rebuilt.

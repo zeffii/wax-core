@@ -1,0 +1,26 @@
+{
+  "song": "metacmd.wax",
+  "version": "0.899.0",
+  "sampleRate": 44100,
+  "frames": 1161600,
+  "seconds": 26.34,
+  "peak": 0.582741,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "878a9d08af03f1775a412c177c9f8e71a0455b34a786a4f8b90839b870a83185",
+  "nodeTypes": [
+    "bus-in",
+    "cardinal",
+    "chorus",
+    "delay",
+    "env",
+    "gain",
+    "hat2",
+    "osc",
+    "out",
+    "pan",
+    "plate",
+    "tempo",
+    "voices"
+  ]
+}

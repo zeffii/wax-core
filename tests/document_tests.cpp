@@ -1127,3 +1127,15 @@ WAX_TEST("document", testMetaColumns) {
   check(columns[2].longName == "kick \xc2\xb7 note", "and the long name says which machine");
   std::printf("ok: meta columns\n");
 }
+
+// A meta machine's Cmd proxy: the other machine's own Cmd column (its commands and song presets), headed c1, saved and read back.
+WAX_TEST("document", testMetaCmdColumn) {
+  const wax::Project project = wax::loadProject(std::string(WAX_TEST_SONGS) + "/metacmd.wax");
+  wax::Engine engine(project, 48000);
+  const std::vector<wax::Column> columns = wax::buildColumns(*project.findInstrument("keyspre"), project, engine.registry());
+  check(columns.size() == 1 && columns[0].kind == wax::ColumnKind::Cmd && columns[0].label == "c1" && columns[0].target == "keys", "a Cmd proxy column of keys");
+  check(columns[0].presets.size() == 7, "with the presets of keys");
+  const wax::Project back = wax::parseProject(wax::serializeProject(project));
+  check(back.findInstrument("keyspre")->metaColumns.front().role == "cmd", "saved and read back");
+  std::printf("ok: meta cmd column\n");
+}
