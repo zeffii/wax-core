@@ -4,6 +4,8 @@
 #include "app/node_trail.h"
 #include "app/sample_strip.h"
 #include "app/pattern_backdrop.h"
+#include "app/meta_editor.h"
+#include "app/machines.h"
 
 namespace wax::tool {
 
@@ -32,6 +34,27 @@ void drawInstrumentScreen(FrameContext& f) {
   if (session->instrument.empty()) session->instrument = !laneInstrument.empty() ? laneInstrument : session->playable.empty() ? std::string(kMaster) : session->playable.front();
   laneInstrument = session->instrument;
   const float sheetW = session->showKeys ? 270 * scale : 0;   // the shortcut sheet, when shown, beside the graph
+  if (const Instrument* shown = doc.project().findInstrument(laneInstrument); shown && shown->isMeta) {   // a meta machine has no graph to patch: its Selections editor stands there
+    ImGui::BeginChild("instmeta", ImVec2(0, 0), false);
+    const app::MetaEditorResult edited = app::drawMetaEditor(session->metaEditor, doc, player.engine(), laneInstrument, scale);
+    ImGui::EndChild();
+    if (!edited.bound.empty()) {   // a machine a meta machine plays for the first time has no use for an empty lane of its own (one that holds patterns stays)
+      std::vector<std::string> empty;
+      for (const Lane& l : doc.project().lanes) if (l.instrument == edited.bound && l.placements.empty()) empty.push_back(l.id);
+      for (const std::string& id : empty) doc.apply(std::make_unique<RemoveLane>(id, false));
+      if (!empty.empty()) session->metaEditor.note = "Added. The empty lane of " + edited.bound + " is gone from the arrangement: the meta machine plays it now.";
+    }
+    if (edited.addLane) {
+      std::vector<std::string> laneIds;
+      for (const Lane& l : doc.project().lanes) laneIds.push_back(l.id);
+      doc.apply(std::make_unique<AddLane>(laneInstrument, app::uniqueName(laneInstrument, laneIds)));
+    }
+    if (edited.changed || edited.addLane || !edited.bound.empty()) {
+      const std::vector<std::string> problems = syncLanes(doc, player.engine());
+      session->editStatus = problems.empty() ? std::string() : problems.front();
+    }
+    return;
+  }
   ImGui::BeginChild("instmain", ImVec2(session->showKeys ? ImGui::GetContentRegionAvail().x - sheetW - 8 * scale : 0, 0), false);
   if (session->panel.instrument != laneInstrument) { session->panel.instrument = laneInstrument; session->panel.node.clear(); }
   session->graphView.bottomInset = app::nodeStripHeight(doc, laneInstrument, ImGui::GetContentRegionAvail().y);

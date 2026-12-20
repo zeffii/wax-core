@@ -9,6 +9,7 @@
 #include <fstream>
 #include <random>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@
 #include "edit/document.h"
 #include "edit/presets.h"
 #include "seq/loop.h"
+#include "seq/columns.h"
 #include "seq/curve_edit.h"
 #include "edit/spline_ops.h"
 #include "edit/sync.h"
@@ -1086,4 +1088,42 @@ WAX_TEST("document", testWaveTrace) {
   check(loud(0) == 0 && loud(4) == 0, "nothing before the first note");
   check(loud(5) > 0 && loud(10) > 0, "the notes' samples are traced down the rows");
   std::printf("ok: wave trace\n");
+}
+
+// A meta machine's columns edited: the cells stay with their columns, a new one is empty, one whose kind changed is emptied; undo puts
+// the rows back; headers are saved and come back as the column headers.
+WAX_TEST("document", testMetaColumns) {
+  wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/concrete.wax"));
+  const auto gridRow = [&](std::size_t row) {
+    for (const wax::Lane& l : doc.project().lanes) if (l.instrument == "grid") return l.patterns.front().rows[row];
+    return std::string();
+  };
+  const auto cells = [](const std::string& row) { std::vector<std::string> out; std::istringstream w(row); for (std::string c; w >> c;) out.push_back(c); return out; };
+  const std::vector<wax::MetaColumn> before = doc.project().findInstrument("grid")->metaColumns;
+  const std::string row0 = gridRow(0), row1 = gridRow(1);
+  const std::size_t width = cells(row0).size();
+
+  std::vector<wax::MetaColumn> next = before;   // the kick's note and velocity swapped, a spacer in front
+  std::swap(next[0], next[1]);
+  wax::MetaColumn gap; gap.id = "c99"; gap.role = "spacer"; gap.header = "drums";
+  next.insert(next.begin(), gap);
+  doc.apply(std::make_unique<wax::SetMetaColumns>("grid", next, "test"));
+  const std::vector<std::string> moved = cells(gridRow(0));
+  check(moved.size() == width + 1 && moved[0] == "|" && moved[1] == "F0" && moved[2] == "C-2", "cells follow their columns; a new one is empty");
+  std::vector<wax::MetaColumn> relative = next;   // the kick's note made relative: its cells are emptied
+  relative[2].role = "rnote";
+  doc.apply(std::make_unique<wax::SetMetaColumns>("grid", relative, "test"));
+  check(cells(gridRow(0))[2] == ".." && cells(gridRow(0))[1] == "F0", "a column of another kind is emptied, the rest stays");
+  doc.undo(); doc.undo();
+  check(gridRow(0) == row0 && gridRow(1) == row1, "undo puts the rows back");
+  doc.redo();
+  const wax::Project back = wax::parseProject(wax::serializeProject(doc.project()));
+  const wax::Instrument* grid = back.findInstrument("grid");
+  check(grid->metaColumns.size() == before.size() + 1 && grid->metaColumns[0].header == "drums" && grid->metaColumns[0].role == "spacer", "saved and read back");
+  // the headers: n1 v1 p1..., a header of your own as it is
+  wax::Engine engine(back, 48000);
+  const std::vector<wax::Column> columns = wax::buildColumns(*grid, back, engine.registry());
+  check(columns[0].label == "drums" && columns[1].label == "v1" && columns[2].label == "n1" && columns[3].label == "p1", "meta headers as the web's");
+  check(columns[2].longName == "kick \xc2\xb7 note", "and the long name says which machine");
+  std::printf("ok: meta columns\n");
 }

@@ -105,6 +105,7 @@ struct MetaColumn {
   std::string param;
   int bits = 0;            // 0: as wide as the instrument shows it
   int root = 60;           // rnote: the MIDI number of the root note
+  std::string header;      // a short name of your own for the column (up to 8 letters); empty: n1, v1, t1, p1... in column order
 };
 
 struct Instrument {

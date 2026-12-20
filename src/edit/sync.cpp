@@ -10,7 +10,10 @@ namespace wax {
 std::vector<std::string> syncLanes(Document& document, Engine& engine) {
   engine.collectRetired();
   std::vector<std::string> problems;
+  bool metaChanged = false;
   for (const std::string& lane : document.takeChangedLanes()) {
+    for (const Lane& l : document.project().lanes)   // a meta machine's lane: which machines it plays may have changed too
+      if (l.id == lane) if (const Instrument* i = document.project().findInstrument(l.instrument); i && i->isMeta) metaChanged = true;
     try {
       if (!engine.sendLane(document.project(), lane)) document.markLaneChanged(lane);   // the queue is full: later
     } catch (const std::runtime_error& e) {
@@ -18,6 +21,7 @@ std::vector<std::string> syncLanes(Document& document, Engine& engine) {
       document.markLaneChanged(lane);
     }
   }
+  if (metaChanged) engine.sendMetaSources(document.project());
   return problems;
 }
 

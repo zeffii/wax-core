@@ -57,6 +57,7 @@ public:
   // id) puts the song's own back. False when the queue is full: try again.
   bool sendLane(const Project& project, const Lane& lane);
   void applySentLanes();                                              // audio thread, at the start of a block
+  void sendMetaSources(const Project& project);                       // window thread: which machines each meta machine plays, as the project now says
   void collectRetired();                                              // window thread, now and then
 
   // A node's data (its drawn envelopes) changed while the song plays: sent like a lane, taken at the start of the next block.

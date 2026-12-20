@@ -115,6 +115,26 @@ std::string serializeProject(const Project& project) {
       }
       if (shown != fileExposed) definition["exposed"] = std::move(shown);
     }
+    if (instrument.isMeta) {   // a meta machine's columns as edited: those the file has keep what it holds about them
+      const Json fileColumns = definition.contains("meta") && definition["meta"].is_object() ? definition["meta"].value("columns", Json::array()) : Json::array();
+      Json columns = Json::array();
+      for (const MetaColumn& c : instrument.metaColumns) {
+        Json entry = Json::object();
+        for (const Json& candidate : fileColumns) if (candidate.value("id", std::string()) == c.id) entry = candidate;
+        entry["id"] = c.id;
+        entry["role"] = c.role;
+        if (c.role == "spacer") entry.erase("instrument"); else entry["instrument"] = c.instrument;
+        if (c.role == "note" || c.role == "rnote" || c.role == "vel") entry["nc"] = c.nc; else entry.erase("nc");
+        if (c.role == "trig") entry["tc"] = c.tc; else entry.erase("tc");
+        if (c.role == "param") { entry["node"] = c.node; entry["param"] = c.param; } else { entry.erase("node"); entry.erase("param"); }
+        if (c.role == "param" && c.bits) entry["bits"] = c.bits; else entry.erase("bits");
+        if (c.role == "rnote" && (c.root != 60 || entry.contains("root"))) entry["root"] = c.root; else entry.erase("root");
+        if (!c.header.empty()) entry["header"] = c.header; else entry.erase("header");
+        columns.push_back(std::move(entry));
+      }
+      if (!definition.contains("meta") || !definition["meta"].is_object()) definition["meta"] = Json::object();
+      definition["meta"]["columns"] = std::move(columns);
+    }
     Json& graph = definition["graph"];
     if (graph.is_object()) {   // voices and sleep as edited
       if (instrument.graph.voices != 1 || graph.contains("voices")) graph["voices"] = instrument.graph.voices;

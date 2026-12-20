@@ -1,6 +1,7 @@
 #include "seq/columns.h"
 #include "seq/names.h"
 
+#include <map>
 #include <set>
 #include <algorithm>
 #include <cmath>
@@ -132,6 +133,22 @@ std::vector<int> visibleMetaSpecs(const Instrument& self, const Project& project
 
 namespace {
 
+// A relative note column's root as a note name: 60 is "C-4".
+std::string metaRootName(int root) {
+  static const char* const names[12] = {"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"};
+  const int semitones = std::clamp(root, 0, 127) - 12;
+  return semitones < 0 ? "C-0" : std::string(names[semitones % 12]) + std::to_string(semitones / 12);
+}
+
+// What a meta machine calls a parameter of another machine: its own long name, with its node's when the machine shows parameters of
+// several nodes.
+std::string metaParamName(const Instrument& target, const Exposed& shown) {
+  if (!shown.longName.empty()) return shown.longName;
+  std::set<std::string> nodes;
+  for (const Exposed& e : target.exposed) nodes.insert(e.node);
+  return longName(shown.param) + (nodes.size() > 1 ? " \xc2\xb7 " + shown.node : std::string());
+}
+
 // A meta machine plays other instruments: each of its columns is a proxy for one thing of another instrument
 // (its notes, a velocity, a trigger, or a shown parameter), so one lane can drive many machines.
 std::vector<Column> metaColumns(const Instrument& self, const Project& project, const ParamRegistry& registry) {
@@ -149,51 +166,57 @@ std::vector<Column> metaColumns(const Instrument& self, const Project& project, 
 
   std::vector<Column> columns;
   int notes = 0, trigs = 0;
+  std::map<char, int> counts;   // the automatic headers: n1 n2 (notes), v1 (velocities), t1 (triggers), p1 p2 (parameters), in column order
+  const auto named = [&](Column& column, const MetaColumn& spec, char letter, const std::string& what) {
+    const int n = ++counts[letter];
+    column.label = !spec.header.empty() ? spec.header : std::string(1, letter) + std::to_string(n);
+    column.givenHeader = true;
+    column.longName = spec.instrument + " \xc2\xb7 " + what;
+  };
   for (const int at : visible) {
     const MetaColumn& spec = self.metaColumns[static_cast<std::size_t>(at)];
-    if (spec.role == "spacer") {   // a gap between groups of columns
+    if (spec.role == "spacer") {   // a gap between groups of columns; its header, if any, names the group to its right
       Column gap;
       gap.kind = ColumnKind::Spacer;
       gap.token = Token::Spacer;
+      gap.label = spec.header;
+      gap.givenHeader = true;
+      gap.longName = spec.header.empty() ? "spacer" : "spacer \xc2\xb7 " + spec.header;
       columns.push_back(gap);
       continue;
     }
     const Instrument& target = *project.findInstrument(spec.instrument);
     Column column;
-    column.target = spec.instrument;
     if (spec.role == "note" || spec.role == "rnote") {
       column.kind = ColumnKind::Note;
       column.rel = spec.role == "rnote";
       column.token = column.rel ? Token::Hex2 : Token::Note;
       column.root = spec.root;
       column.nc = notes++;
+      named(column, spec, 'n', column.rel ? "note, 80 = " + metaRootName(spec.root) + ", 00 = off" : "note");
     } else if (spec.role == "vel") {
       const auto partner = noteAt.find({spec.instrument, spec.nc});
       column.kind = ColumnKind::Vel;
       column.token = Token::Hex2;
       column.nc = partner->second;
+      named(column, spec, 'v', "velocity");
     } else if (spec.role == "trig") {
+      const Trigger& trigger = target.triggers[static_cast<std::size_t>(spec.tc)];
       column.kind = ColumnKind::Trig;
       column.token = Token::Hex1;
       column.tc = trigs++;
-      column.note = target.triggers[static_cast<std::size_t>(spec.tc)].note;
+      column.note = trigger.note;
+      named(column, spec, 't', !trigger.longName.empty() ? trigger.longName : trigger.label);
     } else if (spec.role == "param") {
       const auto shown = std::find_if(target.exposed.begin(), target.exposed.end(), [&](const Exposed& e) { return e.node == spec.node && e.param == spec.param; });
       const int slot = registry.slotOf(spec.instrument + "." + spec.node + "." + spec.param);
       if (slot < 0) continue;
       column = paramColumn(slot, registry, spec.bits ? spec.bits : shown->bits, shown->log, spec.node, spec.param);
-      column.label = shown->label.empty() ? spec.param : shown->label;
-      column.longName = !shown->longName.empty() ? shown->longName : longName(spec.param);
-      column.target = spec.instrument;
+      named(column, spec, 'p', metaParamName(target, *shown));
     } else {
       continue;
     }
-    if (column.label.empty()) {   // a proxy: named as the column it stands for, with the machine in front in the long name
-      column.label = column.kind == ColumnKind::Note ? "Note" : column.kind == ColumnKind::Vel ? "Vel" : column.kind == ColumnKind::Trig ? "T" + std::to_string(column.tc + 1) : column.param;
-      column.longName = spec.instrument + " \xc2\xb7 " + column.label;
-    } else {
-      column.longName = spec.instrument + " \xc2\xb7 " + column.longName;
-    }
+    column.target = spec.instrument;
     columns.push_back(std::move(column));
   }
   return columns;

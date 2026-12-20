@@ -52,6 +52,7 @@ struct Column {
   int tc = 0;                   // Trig: which trigger column
   int note = 0;                 // Trig: the note number a hit sends
   std::string label, longName;  // the header text before it is squeezed to the cell ("Cut"), and the name for the status line
+  bool givenHeader = false;     // the label is the header as it is, never squeezed (a meta machine's columns: n1, p10, or a header of your own)
   std::string target;           // Note, Trig of a meta machine: the instrument it plays (empty: the lane's own)
   bool rel = false;             // Note: a two-digit cell relative to `root`
   int root = 60;

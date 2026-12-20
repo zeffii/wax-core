@@ -962,13 +962,9 @@ void changeCells(Project& project, const Instrument& instrument, std::map<std::p
 // A meta machine's lane has one cell in its rows for each column that shows, and a column of a shown parameter comes and goes with the
 // machine's own "exposed" list. So before the list changes the columns that show are noted, and after it the rows of the meta lanes
 // are rebuilt to match: the cells of columns that went are taken out, a blank put in where one came.
-using MetaShown = std::map<std::string, std::vector<int>>;   // meta machine -> the indices of its metaColumns that show
-
-MetaShown metaColumnsShown(const Project& project) {
-  MetaShown shown;
-  for (const Instrument& instrument : project.instruments) if (instrument.isMeta) shown[instrument.id] = visibleMetaSpecs(instrument, project);
-  return shown;
-}
+// A column is known by its id and the kind of cell it holds (a note as it is or relative, a parameter's width): a column whose kind
+// changed is emptied, never read as the wrong thing (as the web's column keys).
+using MetaShown = std::map<std::string, std::vector<std::string>>;   // meta machine -> the keys of the columns that show, in order
 
 std::string blankCellOf(const MetaColumn& spec, const Project& project) {
   if (spec.role == "note") return "...";
@@ -980,32 +976,56 @@ std::string blankCellOf(const MetaColumn& spec, const Project& project) {
   return bits == 4 ? "." : bits == 16 ? "...." : "..";
 }
 
+std::vector<std::string> metaKeysShown(const Instrument& meta, const Project& project) {
+  std::vector<std::string> keys;
+  for (const int at : visibleMetaSpecs(meta, project)) {
+    const MetaColumn& spec = meta.metaColumns[static_cast<std::size_t>(at)];
+    keys.push_back(spec.id + "|" + spec.role + "|" + blankCellOf(spec, project));
+  }
+  return keys;
+}
+
+MetaShown metaColumnsShown(const Project& project) {
+  MetaShown shown;
+  for (const Instrument& instrument : project.instruments) if (instrument.isMeta) shown[instrument.id] = metaKeysShown(instrument, project);
+  return shown;
+}
+
 void keepMetaRowsInStep(Project& project, const MetaShown& before, std::map<std::pair<std::string, std::string>, std::vector<std::string>>& saved) {
   for (const Instrument& meta : project.instruments) {
     const auto old = before.find(meta.id);
     if (!meta.isMeta || old == before.end()) continue;
-    const std::vector<int> now = visibleMetaSpecs(meta, project);
+    const std::vector<std::string> now = metaKeysShown(meta, project);
     if (now == old->second) continue;
     for (Lane& lane : project.lanes) {
       if (lane.instrument != meta.id) continue;
       for (Pattern& pattern : lane.patterns) {
-        saved[{lane.id, pattern.id}] = pattern.rows;
+        if (!saved.count({lane.id, pattern.id})) saved[{lane.id, pattern.id}] = pattern.rows;
         for (std::string& row : pattern.rows) {
           std::vector<std::string> cells;
           std::istringstream words(row);
           for (std::string cell; words >> cell;) cells.push_back(cell);
-          if (cells.size() != old->second.size()) continue;   // a row that does not fit its columns is left as it is
-          std::map<int, std::string> byColumn;
-          for (std::size_t i = 0; i < cells.size(); i++) byColumn[old->second[i]] = cells[i];
+          if (cells.size() > old->second.size()) continue;   // a row that does not fit its columns is left as it is
+          std::map<std::string, std::string> byKey;
+          for (std::size_t i = 0; i < cells.size(); i++) byKey[old->second[i]] = cells[i];
           row.clear();
           for (std::size_t i = 0; i < now.size(); i++) {
-            const auto kept = byColumn.find(now[i]);
-            row += (i ? " " : "") + (kept != byColumn.end() ? kept->second : blankCellOf(meta.metaColumns[static_cast<std::size_t>(now[i])], project));
+            const auto kept = byKey.find(now[i]);
+            const std::string blank = now[i].substr(now[i].rfind('|') + 1);
+            row += (i ? " " : "") + (kept != byKey.end() ? kept->second : blank.empty() ? std::string("|") : blank);
           }
         }
       }
     }
   }
+}
+
+void restoreRows(Project& project, const std::map<std::pair<std::string, std::string>, std::vector<std::string>>& saved) {
+  for (Lane& lane : project.lanes)
+    for (Pattern& pattern : lane.patterns) {
+      const auto found = saved.find({lane.id, pattern.id});
+      if (found != saved.end()) pattern.rows = found->second;
+    }
 }
 
 }  // namespace
@@ -1141,10 +1161,13 @@ void SetNodeSamples::revert(Project& project) {
 }
 
 void SetExposedBits::apply(Project& project) {
+  const MetaShown metaBefore = metaColumnsShown(project);
+  metaRowsBefore_.clear();
   for (Exposed& e : instrumentNamed(project, instrument_).exposed) {
     if (e.node != node_ || e.param != param_) continue;
     old_ = e.bits;
     e.bits = bits_;
+    keepMetaRowsInStep(project, metaBefore, metaRowsBefore_);   // (a meta machine's column of it, as wide as it is shown, is emptied)
     return;
   }
   throw std::out_of_range(param_ + " is not shown as a column");
@@ -1152,6 +1175,22 @@ void SetExposedBits::apply(Project& project) {
 
 void SetExposedBits::revert(Project& project) {
   for (Exposed& e : instrumentNamed(project, instrument_).exposed) if (e.node == node_ && e.param == param_) e.bits = old_;
+  restoreRows(project, metaRowsBefore_);
+}
+
+void SetMetaColumns::apply(Project& project) {
+  Instrument& meta = instrumentNamed(project, meta_);
+  if (!meta.isMeta) throw std::out_of_range(meta_ + " is not a meta machine");
+  const MetaShown before = metaColumnsShown(project);
+  rowsBefore_.clear();
+  old_ = meta.metaColumns;
+  meta.metaColumns = columns_;
+  keepMetaRowsInStep(project, before, rowsBefore_);
+}
+
+void SetMetaColumns::revert(Project& project) {
+  instrumentNamed(project, meta_).metaColumns = old_;
+  restoreRows(project, rowsBefore_);
 }
 
 void SetPort::apply(Project& project) {

@@ -122,6 +122,8 @@ Engine::Engine(const Project& project, double sampleRate, int threads, bool dela
 
 }
 
+void Engine::sendMetaSources(const Project& project) { runtime_.queueMetaSources(metaSourcesOf(project)); }
+
 void Engine::rememberLane(const PreparedLane& lane) {
   columns_[lane.id] = lane.columns;
   laneInstrument_[lane.id] = lane.instrument;
@@ -132,7 +134,7 @@ void Engine::rememberLane(const PreparedLane& lane) {
   for (const Column& column : lane.columns) blanks.push_back(column.kind == ColumnKind::Spacer ? std::string() : tokenBlank(column.token));
   std::set<std::string> taken;   // a header differs from the others in the lane
   for (const Column& column : lane.columns) {
-    if (column.kind == ColumnKind::Spacer) { names.push_back(""); continue; }
+    if (column.givenHeader || column.kind == ColumnKind::Spacer) { names.push_back(column.label); taken.insert(column.label); continue; }   // (as the web: a given header stays as it is)
     const int width = column.token == Token::Note ? 3 : column.token == Token::Hex4 ? 4 : column.token == Token::Cmd ? 6 : column.token == Token::Hex2 ? 2 : 1;
     const std::string label = column.label.empty() ? column.param : column.label;
     std::string header = shortName(label, width);
@@ -178,6 +180,7 @@ void Engine::applySentLanes() {
   runtime_.applyGraphs();
   runtime_.applySamples();   // (after the graphs: a rebuilt machine is given its samples)
   runtime_.applyData();
+  runtime_.applyMetaSources();
   std::shared_ptr<void> built;
   while (sent_.pop(built)) {
     std::shared_ptr<void> old = sequencer_.installLane(std::move(built));

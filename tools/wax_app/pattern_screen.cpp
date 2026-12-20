@@ -95,19 +95,19 @@ void drawPatternScreen(FrameContext& f) {
     const app::PatternViewResult result = app::drawPatternView(grids, song.ticksPerBeat, song.beatsPerBar, playing ? tick : -1, follow && playing && !session->edit, cursor);
     ImGui::PopFont();
     if (app::settings().patternOverview && !session->solo.on) {   // the song overview, small, over the grid's top right: click or drag moves the cursor there
-      const float scale = ImGui::GetStyle().FontScaleDpi, margin = 6 * scale;
+      const float overviewScale = ImGui::GetStyle().FontScaleDpi, margin = 6 * overviewScale;
       const float scrollbar = ImGui::GetStyle().ScrollbarSize;
-      const float w = app::songOverviewWidth(doc.project(), scale);
+      const float w = app::songOverviewWidth(doc.project(), overviewScale);
       const float gridH = result.gridBottom - result.gridTop;
-      const float h = std::min(220 * scale, gridH - 2 * margin - scrollbar);
-      if (w > 8 * scale && h > 40 * scale) {
+      const float h = std::min(220 * overviewScale, gridH - 2 * margin - scrollbar);
+      if (w > 8 * overviewScale && h > 40 * overviewScale) {
         const ImVec2 boxMin(result.gridRight - scrollbar - margin - w, result.gridTop + margin), boxMax(boxMin.x + w, boxMin.y + h);
         const ImVec2 back = ImGui::GetCursorScreenPos();
         ImGui::SetCursorScreenPos(boxMin);
         ImGui::BeginChild("patternoverview", ImVec2(w, h), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground);
         ImGui::InvisibleButton("##overview", ImVec2(w, h));
         if (ImGui::IsItemActive() && session->edit) {
-          const int at = app::songOverviewTickAt(boxMin, boxMax, doc.project(), ImGui::GetIO().MousePos.y, scale);
+          const int at = app::songOverviewTickAt(boxMin, boxMax, doc.project(), ImGui::GetIO().MousePos.y, overviewScale);
           if (at != editor.tick()) { editor.moveTo(at, editor.cell()); session->handoff.scrollToCursor(); }
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Song overview: click or drag to move the cursor there");
@@ -118,7 +118,7 @@ void drawPatternScreen(FrameContext& f) {
         marks.viewFrom = result.viewFrom; marks.viewTo = result.viewTo;
         ImDrawList* draw = ImGui::GetWindowDrawList();
         draw->AddRectFilled(boxMin, boxMax, app::withAlpha(app::kBg, 215));   // (the grid shows faintly through)
-        app::drawSongOverview(draw, boxMin, boxMax, doc.project(), marks, scale);
+        app::drawSongOverview(draw, boxMin, boxMax, doc.project(), marks, overviewScale);
         ImGui::EndChild();
         // back to where the layout was, through an empty item (ImGui refuses a bare SetCursorPos at the end of a window): one
         // item-spacing above it, so the empty item's own spacing lands the cursor exactly where it was

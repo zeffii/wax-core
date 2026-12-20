@@ -318,6 +318,24 @@ public:
 private:
   std::string instrument_, node_, param_;
   int bits_, old_ = 8;
+  std::map<std::pair<std::string, std::string>, std::vector<std::string>> metaRowsBefore_;   // a meta machine's rows, before its column of it was emptied
+};
+
+// A meta machine's columns replaced as a whole (adding, removing, moving one, its header, kind, width or root are all this). The rows
+// of its lanes follow: a cell stays with its column, a new column is empty, a column whose kind changed is emptied.
+class SetMetaColumns final : public Edit {
+public:
+  SetMetaColumns(std::string meta, std::vector<MetaColumn> columns, std::string label) : meta_(std::move(meta)), columns_(std::move(columns)), label_(std::move(label)) {}
+  void apply(Project& project) override;
+  void revert(Project& project) override;
+  std::string label() const override { return label_; }
+  bool allLanes() const override { return true; }
+
+private:
+  std::string meta_;
+  std::vector<MetaColumn> columns_, old_;
+  std::string label_;
+  std::map<std::pair<std::string, std::string>, std::vector<std::string>> rowsBefore_;
 };
 
 // A parameter given an input port (so a wire can drive it), or without one: taking it away cuts the wires into it.

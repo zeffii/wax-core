@@ -87,6 +87,9 @@ public:
 
   // Which machines each meta machine plays. Replaces what was set before.
   void setMetaSources(const std::map<std::string, std::vector<std::string>>& map);
+  // The same from the window thread while the audio runs (a meta machine's columns edited): taken at the start of a block.
+  void queueMetaSources(std::map<std::string, std::vector<std::string>> map);
+  void applyMetaSources();   // audio thread, at the start of a block
 
   void setDelayComp(bool on);   // before the audio runs
   void requestDelayComp(bool on) { wantDelayComp_.store(on, std::memory_order_relaxed); }   // while it runs (any thread): taken at the next block
@@ -194,6 +197,8 @@ private:
   std::map<std::string, std::shared_ptr<SpectrumProbe>> probes_;   // by "instrument/node"
   std::map<std::string, std::shared_ptr<PlayheadProbe>> playheads_;   // by "instrument/node"
   std::mutex takeMutex_;
+  std::mutex metaSourcesMutex_;
+  std::optional<std::map<std::string, std::vector<std::string>>> pendingMetaSources_;   // from the window, until the next block takes it
   std::vector<TakeEvent> takes_;                                  // what the tap nodes have sent, until the host drains it
   std::mutex mixMutex_;                                           // the added-together sound of a meta machine is made once per block, by whoever asks first
   std::vector<char> mixesIn_;                                     // per instrument of the order: whether its sound goes into the mix this block

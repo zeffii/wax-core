@@ -949,6 +949,19 @@ bool GraphRuntime::sendData(const std::string& instrument, const std::string& no
   return dataSent_.push(DataMessage{instrument, nodeId, std::move(data)});
 }
 
+void GraphRuntime::queueMetaSources(std::map<std::string, std::vector<std::string>> map) {
+  const std::lock_guard<std::mutex> lock(metaSourcesMutex_);
+  pendingMetaSources_ = std::move(map);
+}
+
+void GraphRuntime::applyMetaSources() {
+  std::unique_lock<std::mutex> lock(metaSourcesMutex_, std::try_to_lock);   // (never waits: tried again at the next block)
+  if (!lock.owns_lock() || !pendingMetaSources_) return;
+  const std::map<std::string, std::vector<std::string>> map = std::move(*pendingMetaSources_);
+  pendingMetaSources_.reset();
+  setMetaSources(map);
+}
+
 void GraphRuntime::applyData() {
   DataMessage message;
   while (dataSent_.pop(message)) {

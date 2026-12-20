@@ -132,6 +132,7 @@ Instrument readInstrument(const std::string& id, const Json& data) {
       column.param = text(m, "param");
       column.bits = m.value("bits", 0);
       column.root = m.value("root", 60);
+      column.header = text(m, "header");
       instrument.metaColumns.push_back(std::move(column));
     }
   }
