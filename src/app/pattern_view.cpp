@@ -51,7 +51,7 @@ static void drawRollPart(const NoteRoll& roll, int tick, float left, float right
     const float x0 = std::max(keyLeft, cellLeft), x1 = std::min(keyRight, cellRight);
     if (x1 <= x0) continue;
     dl->AddRectFilled(ImVec2(x0, starts ? top + 1 : top), ImVec2(x1, bottom), colour);
-    if (starts) dl->AddRectFilled(ImVec2(x0, top + 1), ImVec2(x1, top + 3), withAlpha(kText, 190));
+    if (starts) dl->AddRectFilled(ImVec2(x0, top + 1), ImVec2(x1, top + 3), withAlpha(kText, 40));   // the onset mark, faint
   }
 }
 

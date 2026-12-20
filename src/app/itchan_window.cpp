@@ -82,12 +82,17 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
     ImGui::BeginChild("itslots", ImVec2(210 * scale, 0), false);
     std::vector<std::string> newList = ids;
     bool listChanged = false;
+    // Add sample (and Remove) at the top, above the slots
+    if (!pool.empty() && textButton("Add sample")) { newList.push_back(pool.front()); w.slot = static_cast<int>(newList.size()) - 1; listChanged = true; }
+    if (ids.size() > 1) { ImGui::SameLine(0, 10 * scale); if (textButton("Remove")) { newList.erase(newList.begin() + w.slot); listChanged = true; } }
+    if (pool.empty()) ImGui::TextColored(dim, "load a sample in the Samples tab");
+    ImGui::Separator();
     for (std::size_t i = 0; i < ids.size(); i++) {
       char row[96];
       std::snprintf(row, sizeof row, "%02X  %s##slot%zu", static_cast<unsigned>(i), ids[i].c_str(), i);
       if (ImGui::Selectable(row, static_cast<int>(i) == w.slot)) { w.slot = static_cast<int>(i); w.dragKind = 0; }
     }
-    if (ids.empty()) ImGui::TextColored(dim, "no samples: Add sample");
+    if (ids.empty()) ImGui::TextColored(dim, "no samples yet");
     ImGui::Separator();
     if (!ids.empty()) {   // the chosen slot's sample, from the loaded ones
       ImGui::TextColored(dim, "slot %02X plays", static_cast<unsigned>(w.slot));
@@ -97,9 +102,6 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
         ImGui::EndCombo();
       }
     }
-    if (!pool.empty() && textButton("Add sample")) { newList.push_back(pool.front()); w.slot = static_cast<int>(newList.size()) - 1; listChanged = true; }
-    if (ids.size() > 1) { ImGui::SameLine(0, 10 * scale); if (textButton("Remove")) { newList.erase(newList.begin() + w.slot); listChanged = true; } }
-    if (pool.empty()) ImGui::TextColored(dim, "load a sample in the Samples tab");
     {   // a faint waveform down this lane's rows in the pattern editor (wave_trace.h); off unless switched on, per node
       bool wave = node->data.is_object() && node->data.contains("patternWave") && node->data["patternWave"].is_boolean() && node->data["patternWave"].get<bool>();
       ImGui::Spacing();
