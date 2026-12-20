@@ -120,7 +120,10 @@ void drawPatternScreen(FrameContext& f) {
         draw->AddRectFilled(boxMin, boxMax, app::withAlpha(app::kBg, 215));   // (the grid shows faintly through)
         app::drawSongOverview(draw, boxMin, boxMax, doc.project(), marks, scale);
         ImGui::EndChild();
-        ImGui::SetCursorScreenPos(back);
+        // back to where the layout was, through an empty item (ImGui refuses a bare SetCursorPos at the end of a window): one
+        // item-spacing above it, so the empty item's own spacing lands the cursor exactly where it was
+        ImGui::SetCursorScreenPos(ImVec2(back.x, back.y - ImGui::GetStyle().ItemSpacing.y));
+        ImGui::Dummy(ImVec2(0, 0));
       }
     }
     if (result.clickedTick >= 0) playFromRequest = result.clickedTick;
