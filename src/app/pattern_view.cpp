@@ -295,7 +295,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
           if (dots) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(withAlpha(kText, static_cast<int>((dimmed ? 105 : 255) * settings().patternDots))));
           ImGui::PushID(tick * 4096 + firstColumn[li] + c);   // (a cell is picked at the press, as the web does: rows that scroll under the mouse cannot lose the click)
           // a command: its number (the first two characters) in bold and the accent colour, its value in the plain text colour
-          const bool command = !dots && std::strlen(text) == 6 && lane.labels && static_cast<std::size_t>(c) < lane.labels->size() && (*lane.labels)[static_cast<std::size_t>(c)] == "Cmd";
+          const bool command = !dots && std::strlen(text) == 6 && lane.blanks && static_cast<std::size_t>(c) < lane.blanks->size() && (*lane.blanks)[static_cast<std::size_t>(c)] == "......";   // (a Cmd column, whatever its header: a meta machine's is c1, c2...)
           const ImVec2 textAt = ImGui::GetCursorScreenPos();   // where the Selectable draws its text (its rectangle reaches above, into the row spacing)
           const bool picked = command ? ImGui::Selectable("##cmd", false, ImGuiSelectableFlags_SelectOnClick, ImVec2(ImGui::CalcTextSize(text).x, 0))
                                       : ImGui::Selectable(text, false, ImGuiSelectableFlags_SelectOnClick);
