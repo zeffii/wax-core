@@ -55,6 +55,8 @@ struct PatternViewResult {
   int menuTick = -1, menuCell = -1, menuLane = -1;   // a cell was right-clicked (the context menu)
   int dragTick = -1, dragCell = -1, dragLane = -1;   // the mouse is held and dragged from a cell: the cell under it (a selection runs from the click to here)
   bool pressed = false;           // the mouse went down over the grid (before any release picks a cell: the rows may be moving under it)
+  int viewFrom = -1, viewTo = -1; // the ticks on show
+  float gridLeft = 0, gridTop = 0, gridRight = 0, gridBottom = 0;   // where the grid is on screen (the song overview sits over its top right)
 };
 
 // One lane (the solo view) or several side by side, the lane's name over its columns. `playTick`: the row to highlight (-1: none).

@@ -39,6 +39,7 @@ struct Settings {
   bool soloHatch = false;      // solo-edit shows the whole song with the rest hatched and locked (off: the pattern on its own, rows from 0)
   bool hideEmpty = false;      // the Pattern screen leaves out columns with nothing in them
   bool seqOverview = true;     // the Song screen's strip at the right edge showing the whole song scaled to fit
+  bool patternOverview = true; // the same, small, over the pattern editor's top right
   bool minimapOn = false;      // each cell of the Song screen shows a small picture of its pattern
   bool minimapLengths = true, minimapCaps = true, minimapParams = true;   // the picture's note lengths, note off / cut marks, parameter strip
   std::vector<std::string> pinnedMachines;   // the machines whose parameter windows are kept open (the web's floatPins); one that is not in the song is skipped

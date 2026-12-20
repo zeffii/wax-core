@@ -1,5 +1,6 @@
 // The Pattern screen.
 #include "wax_app/app_state.h"
+#include "app/song_overview.h"
 
 namespace wax::tool {
 
@@ -93,6 +94,35 @@ void drawPatternScreen(FrameContext& f) {
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * app::settings().patternText);   // Text size
     const app::PatternViewResult result = app::drawPatternView(grids, song.ticksPerBeat, song.beatsPerBar, playing ? tick : -1, follow && playing && !session->edit, cursor);
     ImGui::PopFont();
+    if (app::settings().patternOverview && !session->solo.on) {   // the song overview, small, over the grid's top right: click or drag moves the cursor there
+      const float scale = ImGui::GetStyle().FontScaleDpi, margin = 6 * scale;
+      const float scrollbar = ImGui::GetStyle().ScrollbarSize;
+      const float w = app::songOverviewWidth(doc.project(), scale);
+      const float gridH = result.gridBottom - result.gridTop;
+      const float h = std::min(220 * scale, gridH - 2 * margin - scrollbar);
+      if (w > 8 * scale && h > 40 * scale) {
+        const ImVec2 boxMin(result.gridRight - scrollbar - margin - w, result.gridTop + margin), boxMax(boxMin.x + w, boxMin.y + h);
+        const ImVec2 back = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos(boxMin);
+        ImGui::BeginChild("patternoverview", ImVec2(w, h), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground);
+        ImGui::InvisibleButton("##overview", ImVec2(w, h));
+        if (ImGui::IsItemActive() && session->edit) {
+          const int at = app::songOverviewTickAt(boxMin, boxMax, doc.project(), ImGui::GetIO().MousePos.y, scale);
+          if (at != editor.tick()) { editor.moveTo(at, editor.cell()); session->handoff.scrollToCursor(); }
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Song overview: click or drag to move the cursor there");
+        app::OverviewMarks marks;
+        marks.selectedLane = editor.lane();
+        marks.cursorTick = session->edit ? editor.tick() : -1;
+        marks.playTick = playing ? tick : -1;
+        marks.viewFrom = result.viewFrom; marks.viewTo = result.viewTo;
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilled(boxMin, boxMax, app::withAlpha(app::kBg, 215));   // (the grid shows faintly through)
+        app::drawSongOverview(draw, boxMin, boxMax, doc.project(), marks, scale);
+        ImGui::EndChild();
+        ImGui::SetCursorScreenPos(back);
+      }
+    }
     if (result.clickedTick >= 0) playFromRequest = result.clickedTick;
     if (result.pressed && follow && playing) { follow = false; session->editStatus = "Follow off while you edit: F9 follows again."; }   // (at the press, so the rows stop moving before the click lands)
     if (result.cell >= 0 && result.lane >= 0) {

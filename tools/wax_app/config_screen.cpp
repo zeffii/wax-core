@@ -276,6 +276,7 @@ void drawConfigScreen(FrameContext& f) {
 
   page.section("Arrangement", "The song overview and the small pictures of each pattern.");
   toggle("Song overview", "A strip at the right of the sequence editor showing the whole song scaled to fit: click or drag to scroll.", cfg.seqOverview);
+  toggle("Song overview in the pattern editor", "The same, small, over the pattern editor's top right: where the cursor and the rows on show are in the song. Click or drag to move the cursor there.", cfg.patternOverview);
   toggle("Pattern minimaps", "Each cell of the arrangement shows a small picture of its pattern.", cfg.minimapOn);
   ImGui::BeginDisabled(!cfg.minimapOn);
   toggle("Minimaps: note lengths", "A thin line from each note to the next note, note off or note cut.", cfg.minimapLengths);

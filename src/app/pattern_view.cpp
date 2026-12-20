@@ -177,6 +177,8 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
   std::vector<std::pair<float, float>> spansNow(lanes.size(), {1e9f, -1e9f});
   const float originX = ImGui::GetWindowPos().x - ImGui::GetScrollX();
   while (clipper.Step()) {
+    if (result.viewFrom < 0 || firstRow + clipper.DisplayStart < result.viewFrom) result.viewFrom = firstRow + clipper.DisplayStart;
+    result.viewTo = std::max(result.viewTo, firstRow + clipper.DisplayEnd);
     for (int tick = firstRow + clipper.DisplayStart; tick < firstRow + clipper.DisplayEnd; tick++) {
       const int shown = tick - firstRow;   // the number the row is shown with
       ImGui::TableNextRow();
@@ -344,6 +346,10 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
   ImGui::PopStyleColor(3);
   lastTableId = tableId;
   lastScroll = ImVec2(ImGui::GetScrollX(), ImGui::GetScrollY());   // (the table's own scroll, inside it)
+  result.gridLeft = ImGui::GetWindowPos().x;   // (the table's own window: its scrolling region)
+  result.gridTop = ImGui::GetWindowPos().y;
+  result.gridRight = result.gridLeft + ImGui::GetWindowWidth();
+  result.gridBottom = result.gridTop + ImGui::GetWindowHeight();
   ImGui::EndTable();
   if (loopTopY >= 0 || loopBottomY >= 0) {   // the loop's limits: a yellow line across the table at its start and at its end
     const ImVec2 from = ImGui::GetWindowPos();

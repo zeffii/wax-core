@@ -147,6 +147,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
       if (app::checkbox("Piano roll behind notes", &app::settings().noteRoll)) app::saveSettings();
       if (app::settings().noteRoll && app::checkbox("Octave lines in the roll", &app::settings().noteRollOctaves)) app::saveSettings();
       if (app::checkbox("Tint patterns by colour", &app::settings().tintPatterns)) app::saveSettings();
+      if (app::checkbox("Song overview", &app::settings().patternOverview)) app::saveSettings();
       if (app::checkbox("Note preview", &app::settings().notePreview)) app::saveSettings();
       ImGui::SetNextItemWidth(120 * ImGui::GetStyle().FontScaleDpi);
       if (ImGui::SliderFloat("Text size", &app::settings().patternText, 0.6f, 2.0f, "%.2fx")) app::saveSettings();

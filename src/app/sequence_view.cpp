@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "app/pattern_colour.h"
+#include "app/song_overview.h"
 #include "app/config.h"
 #include "app/theme.h"
 
@@ -349,33 +350,17 @@ void drawHead(ImDrawList* draw, const Geometry& g, const Project& project, const
 
 // The overview: the whole song in a thin strip, patterns in their colours; click or drag to scroll there.
 void drawOverview(ImDrawList* draw, const Geometry& g, const Strip& strip, const Project& project, const SequenceState& state) {
-  const LoopRange loop = loopOf(project.song);
   const int len = std::max(1, project.song.length);
   const float inner = 2 * g.scale, height = std::max(1.0f, strip.max.y - strip.min.y - 2 * inner);
-  const auto yOf = [&](int tick) { return strip.min.y + inner + static_cast<float>(std::clamp(tick, 0, len)) / static_cast<float>(len) * height; };
   const ImVec2 windowPos = ImGui::GetWindowPos();
   draw->PushClipRect(windowPos, ImVec2(windowPos.x + ImGui::GetWindowWidth(), windowPos.y + g.viewHeight), false);
-  draw->AddRectFilled(strip.min, strip.max, lineAlpha(40));
-  if (loop.start < loop.end && loop.on) {   // the loop: a solid edge down the strip and a bright line at each end (no tint over its span)
-    draw->AddRectFilled(ImVec2(strip.min.x, yOf(loop.start)), ImVec2(strip.min.x + 2 * g.scale, yOf(loop.end)), kWarm);
-    draw->AddRectFilled(ImVec2(strip.min.x, yOf(loop.start) - g.scale), ImVec2(strip.max.x, yOf(loop.start) + g.scale), kWarm);
-    draw->AddRectFilled(ImVec2(strip.min.x, yOf(loop.end) - g.scale), ImVec2(strip.max.x, yOf(loop.end) + g.scale), kWarm);
-  }
-  float x = strip.min.x + 4 * g.scale;
-  for (const Lane& lane : project.lanes) {
-    if (lane.placements.empty()) continue;
-    for (const Placement& placement : lane.placements) {
-      const Pattern* pattern = patternOf(lane, placement.pattern);
-      if (!pattern) continue;
-      const int end = placement.start + std::min(placement.length, static_cast<int>(pattern->rows.size()));
-      draw->AddRectFilled(ImVec2(x, yOf(placement.start)), ImVec2(x + 6 * g.scale, std::max(yOf(placement.start) + 1.5f, yOf(end) - 1)), patternColour(*pattern, lane.id == state.selectedLane ? 230 : 150));
-    }
-    x += 8 * g.scale;
-  }
-  const int firstTick = static_cast<int>(g.scrollY / g.rowHeight) * g.cell, lastTick = static_cast<int>((g.scrollY + strip.bodyHeight) / g.rowHeight) * g.cell;
-  draw->AddRectFilled(ImVec2(strip.min.x, yOf(firstTick)), ImVec2(strip.max.x, std::max(yOf(firstTick) + 3, yOf(lastTick))), IM_COL32(255, 255, 255, 36));   // the part on show
-  if (state.cursorTick >= 0) draw->AddRectFilled(ImVec2(strip.min.x, yOf(state.cursorTick)), ImVec2(strip.max.x, yOf(state.cursorTick) + 2), kAccent);
-  if (state.playTick >= 0) draw->AddLine(ImVec2(strip.min.x, yOf(state.playTick)), ImVec2(strip.max.x, yOf(state.playTick)), kText);
+  OverviewMarks marks;
+  marks.selectedLane = state.selectedLane;
+  marks.cursorTick = state.cursorTick;
+  marks.playTick = state.playTick;
+  marks.viewFrom = static_cast<int>(g.scrollY / g.rowHeight) * g.cell;
+  marks.viewTo = static_cast<int>((g.scrollY + strip.bodyHeight) / g.rowHeight) * g.cell;
+  drawSongOverview(draw, strip.min, strip.max, project, marks, g.scale);
   draw->PopClipRect();
   static bool dragging = false;
   if (strip.over && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) dragging = true;
