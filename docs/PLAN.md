@@ -517,4 +517,7 @@ Steps (each its own build, web first, then native, parity test per step):
 3. **The outer node**: its macros as knobs, exposable as pattern columns, modulatable, saved by song presets (20xx: the whole patch's
    values); Edit patch opens the popup.
 
-Open: whether a finished patch can be saved to the instrument library (see the library plan).
+4. **Patch files.** Save / export a patch as its own file (`.bild`, JSON: the patch, its macros, a name). Native keeps them in a folder
+   beside the settings (`%APPDATA%/wax/bild/`, the same place on other systems as the settings); the web app in the browser's storage,
+   plus Export (download) and Import (a file). The builder node gets a menu listing that folder's patches: picking one loads it into
+   the node (its values with it). Decided 2026-12-20.
