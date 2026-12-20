@@ -499,3 +499,22 @@ presets in the browser (those belong with the library).
   in the parameter view's strip, each row labelled "<node> presets" with the node's glyph and colour; pattern column headers stay short
   (Cmd, or Cmd1/Cmd2 with several Cmd columns); the status bar is where a `00` cell is named ("cardinal · 05 dark"). Proposed, not yet
   agreed: a per-instrument number of Cmd columns, so one row can recall a preset per node.
+
+## Builder node: a generator made of building blocks (planned, 2026-12-20; agree before code)
+
+A node (tile "bild") whose sound is a small patch of building-block nodes, edited in a popup (mockup: the "Wax generator builder"
+design canvas). Decided: the sound updates live while wiring (no Apply step); no feedback/recursive links (the patch is a DAG,
+runs at block size like the instrument graph; a wire that would close a loop is refused).
+
+Steps (each its own build, web first, then native, parity test per step):
+1. **Format and engine.** The node holds `patch: { nodes, connections, macros }`; ports note/gate/velocity in, out (mono or stereo).
+   Compile flattens the patch into the instrument graph per voice (prefixed ids, e.g. `bild/osc1`), so it reuses every existing
+   block and its DSP; macros become the node's own parameters, each driving one or more inner parameters (with range).
+   Recompiling on each wiring change rebuilds only that instrument (as graph edits do now).
+2. **The popup editor** (web, then native): the block palette (ports, sources, shapes, filters, level/wave, math; only building-block
+   types), the patch canvas with the instrument graph's wiring rules, the selected block's knobs, the macro list (right-click a knob:
+   make it a macro). Loops refused at the wire.
+3. **The outer node**: its macros as knobs, exposable as pattern columns, modulatable, saved by song presets (20xx: the whole patch's
+   values); Edit patch opens the popup.
+
+Open: whether a finished patch can be saved to the instrument library (see the library plan).
