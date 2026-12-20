@@ -2,6 +2,7 @@
 #include "app/config.h"
 
 #include <algorithm>
+#include <cstring>
 #include <cstdio>
 #include <sstream>
 
@@ -287,7 +288,19 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
           const bool dots = text[0] == '.' || (text[0] == ' ' && text[1] == ' ');
           if (dots) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(withAlpha(kText, static_cast<int>((dimmed ? 105 : 255) * settings().patternDots))));
           ImGui::PushID(tick * 4096 + firstColumn[li] + c);   // (a cell is picked at the press, as the web does: rows that scroll under the mouse cannot lose the click)
-          const bool picked = ImGui::Selectable(text, false, ImGuiSelectableFlags_SelectOnClick);
+          // a command: its number (the first two characters) in bold and the accent colour, its value in the plain text colour
+          const bool command = !dots && std::strlen(text) == 6 && lane.labels && static_cast<std::size_t>(c) < lane.labels->size() && (*lane.labels)[static_cast<std::size_t>(c)] == "Cmd";
+          const bool picked = command ? ImGui::Selectable("##cmd", false, ImGuiSelectableFlags_SelectOnClick, ImVec2(ImGui::CalcTextSize(text).x, 0))
+                                      : ImGui::Selectable(text, false, ImGuiSelectableFlags_SelectOnClick);
+          if (command) {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 at = ImGui::GetItemRectMin();
+            const ImU32 accent = dimmed ? withAlpha(kAccent, 120) : kAccent;
+            const float bold = std::max(1.0f, std::round(ImGui::GetStyle().FontScaleDpi));   // drawn twice, a pixel apart
+            dl->AddText(at, accent, text, text + 2);
+            dl->AddText(ImVec2(at.x + bold, at.y), accent, text, text + 2);
+            dl->AddText(ImVec2(at.x + ImGui::CalcTextSize(text, text + 2).x, at.y), ImGui::GetColorU32(ImGuiCol_Text), text + 2);
+          }
           if (dots) ImGui::PopStyleColor();
           if (picked) { result.cellTick = tick; result.cell = c; result.lane = static_cast<int>(li); }
           if (dragFromGrid && ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax())) { result.dragTick = tick; result.dragCell = c; result.dragLane = static_cast<int>(li); }   // (the held cell keeps the hover, so the rectangle is asked)
