@@ -297,9 +297,9 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const ImVec2 at = textAt;
             const ImU32 accent = dimmed ? withAlpha(kAccent, 120) : kAccent;
-            const float bold = std::max(1.0f, std::round(ImGui::GetStyle().FontScaleDpi));   // drawn twice, a pixel apart
+            const float bold = std::max(1.0f, std::round(ImGui::GetStyle().FontScaleDpi));   // drawn twice, a pixel apart (the second to the left, so a gap stays before the value)
             dl->AddText(at, accent, text, text + 2);
-            dl->AddText(ImVec2(at.x + bold, at.y), accent, text, text + 2);
+            dl->AddText(ImVec2(at.x - bold, at.y), accent, text, text + 2);
             dl->AddText(ImVec2(at.x + ImGui::CalcTextSize(text, text + 2).x, at.y), ImGui::GetColorU32(ImGuiCol_Text), text + 2);
           }
           if (dots) ImGui::PopStyleColor();
