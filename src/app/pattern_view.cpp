@@ -290,11 +290,12 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
           ImGui::PushID(tick * 4096 + firstColumn[li] + c);   // (a cell is picked at the press, as the web does: rows that scroll under the mouse cannot lose the click)
           // a command: its number (the first two characters) in bold and the accent colour, its value in the plain text colour
           const bool command = !dots && std::strlen(text) == 6 && lane.labels && static_cast<std::size_t>(c) < lane.labels->size() && (*lane.labels)[static_cast<std::size_t>(c)] == "Cmd";
+          const ImVec2 textAt = ImGui::GetCursorScreenPos();   // where the Selectable draws its text (its rectangle reaches above, into the row spacing)
           const bool picked = command ? ImGui::Selectable("##cmd", false, ImGuiSelectableFlags_SelectOnClick, ImVec2(ImGui::CalcTextSize(text).x, 0))
                                       : ImGui::Selectable(text, false, ImGuiSelectableFlags_SelectOnClick);
           if (command) {
             ImDrawList* dl = ImGui::GetWindowDrawList();
-            const ImVec2 at = ImGui::GetItemRectMin();
+            const ImVec2 at = textAt;
             const ImU32 accent = dimmed ? withAlpha(kAccent, 120) : kAccent;
             const float bold = std::max(1.0f, std::round(ImGui::GetStyle().FontScaleDpi));   // drawn twice, a pixel apart
             dl->AddText(at, accent, text, text + 2);
