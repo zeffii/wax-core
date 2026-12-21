@@ -174,6 +174,7 @@ add_library(waxcore
   src/nodes/mbsat.cpp
   src/nodes/pan.cpp
   src/nodes/headpan.cpp
+  src/nodes/binaural.cpp
   src/nodes/follower.cpp
   src/nodes/range.cpp
   src/nodes/envfx.cpp

@@ -44,6 +44,7 @@ void registerSplit(NodeRegistry& registry);
 void registerMbSat(NodeRegistry& registry);
 void registerPan(NodeRegistry& registry);
 void registerHeadPan(NodeRegistry& registry);
+void registerBinaural(NodeRegistry& registry);
 void registerFollower(NodeRegistry& registry);
 void registerRange(NodeRegistry& registry);
 void registerEnvFx(NodeRegistry& registry);

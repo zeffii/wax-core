@@ -1,0 +1,28 @@
+{
+  "song": "binaural.wax",
+  "version": "0.904.0",
+  "sampleRate": 44100,
+  "frames": 1699712,
+  "seconds": 38.542,
+  "peak": 0.393784,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "14f19d592631de9dac5839990922ef6b866e318c5f22b50b6933b8060edff054",
+  "nodeTypes": [
+    "bild",
+    "binaural",
+    "bus-in",
+    "cardinal",
+    "chorus",
+    "delay",
+    "env",
+    "gain",
+    "hat2",
+    "osc",
+    "out",
+    "pan",
+    "plate",
+    "tempo",
+    "voices"
+  ]
+}

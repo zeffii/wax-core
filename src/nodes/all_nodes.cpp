@@ -41,6 +41,7 @@ const NodeRegistry& builtinNodes() {
     registerMbSat(r);
     registerPan(r);
     registerHeadPan(r);
+  registerBinaural(r);
     registerFollower(r);
     registerRange(r);
     registerEnvFx(r);

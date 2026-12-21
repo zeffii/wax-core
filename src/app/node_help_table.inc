@@ -1725,6 +1725,7 @@ const ParamHint kParamHints[] = {
   {"headpan", "head", "Width of the head in cm. A wider head makes a longer time difference between the ears."},
   {"headpan", "shadow", "How much the head dulls and quiets the far ear, and the ear dulls what comes from behind. 0 leaves only the time difference."},
   {"headpan", "mix", "Dry/wet balance."},
+  {"binaural", "mix", "Balance between the dry (untouched) sound and the effect. 0 is dry, 1 is all effect."},
   {"haas", "time", "How late the delayed side is, in ms. Up to about 35 ms it is heard as width, not as an echo; longer it turns into a slapback."},
   {"haas", "gain", "Level of the delayed side."},
   {"haas", "side", "Which side is late: 0 left, 1 right. The sound seems to come from the other side."},
