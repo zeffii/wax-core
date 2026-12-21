@@ -1,5 +1,7 @@
 #include "engine/runtime.h"
 
+#include "engine/carve.h"
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -836,7 +838,12 @@ void GraphRuntime::process(float* left, float* right, int n) {
   blockNo_++;
   blockSize_ = n;
   bus_ = {left, right};   // what the master graph's bus-in node hears: everything added so far
-  if (masterSlots.carve >= 0 && params_[masterSlots.carve] >= 0.5f) sawUnported_ = true;   // the carve stage would go here
+  const bool carving = carveOn();
+  if (carving) {   // the carve stage: made the first time it is switched on, started afresh each time it is
+    if (!carve_) carve_ = std::make_unique<Carve>(sampleRate_, maxBlock_);
+    if (!carving_) carve_->reset();
+  }
+  carving_ = carving;
 
   const std::vector<std::string> order = runOrder();   // (a copy: a rebuild below resets the cached order)
   const Plan& plan = *plan_;
@@ -891,12 +898,37 @@ void GraphRuntime::process(float* left, float* right, int n) {
     if (const auto tap = taps_.find(order[i]); tap != taps_.end()) tap->second->capturePlanar(inst->left, inst->right, n);   // (only while watched)
   }
 
-  // The mix, added up in the order of the instruments.
+  // The mix, added up in the order of the instruments. With the carve stage on, the lanes go to it instead, and what it makes of them
+  // (one window late) is the bus the master hears; it is taken where the master stands in the order, as the web does.
+  const auto pullCarve = [&]() {
+    const double amount = masterSlots.cvamt >= 0 ? params_[masterSlots.cvamt] : 0.5, depth = masterSlots.cvdepth >= 0 ? params_[masterSlots.cvdepth] : 6.0;
+    const double focus = masterSlots.cvfocus >= 0 ? params_[masterSlots.cvfocus] : 0.6;
+    carve_->pull(left, right, n, amount, depth, focus);
+  };
+  bool pulled = !carving;
   for (std::size_t i = 0; i < order.size(); i++) {
-    if (order[i] == "master" || !mixesIn_[i]) continue;
+    if (order[i] == "master") { if (!pulled) { pullCarve(); pulled = true; } continue; }
+    if (!mixesIn_[i]) continue;
     Instrument& inst = *find(order[i]);
     const int gap = alignment() - inst.latency;   // a quicker instrument waits for the slowest
-    if (gap > 0) {
+    if (carving) {
+      const float* sl = inst.left;
+      const float* sr = inst.right;
+      if (gap > 0) {
+        if (!inst.lag || inst.lag->gap() != gap) inst.lag.emplace(gap);
+        if (carveTemp_.size() < static_cast<std::size_t>(2 * maxBlock_)) carveTemp_.assign(static_cast<std::size_t>(2 * maxBlock_), 0.0f);
+        float* tl = carveTemp_.data();
+        float* tr = carveTemp_.data() + maxBlock_;
+        std::fill(tl, tl + n, 0.0f);
+        std::fill(tr, tr + n, 0.0f);
+        inst.lag->addInto(tl, tr, inst.left, inst.right, n);
+        sl = tl;
+        sr = tr;
+      } else {
+        inst.lag.reset();
+      }
+      carve_->push(order[i], sl, sr, n, inst.lead >= 0 && params_[inst.lead] >= 0.5f);
+    } else if (gap > 0) {
       if (!inst.lag || inst.lag->gap() != gap) inst.lag.emplace(gap);
       inst.lag->addInto(left, right, inst.left, inst.right, n);
     } else {
@@ -904,6 +936,7 @@ void GraphRuntime::process(float* left, float* right, int n) {
       for (int k = 0; k < n; k++) { left[k] += inst.left[k]; right[k] += inst.right[k]; }
     }
   }
+  if (!pulled) pullCarve();   // no master to wait for
 
   // The master graph hears the whole mix, and its effects replace it.
   for (std::size_t i = 0; i < order.size(); i++) {

@@ -2,7 +2,7 @@
 // instruments into the mix. It knows nothing about patterns (the sequencer drives it) or about sound cards.
 // Port of webtracker src/audio/runtime.js.
 //
-// Not ported yet (each is named where it would go): the carve stage of the mixer, node messages other than samples (drawn curves, tables),
+// Not ported yet (each is named where it would go): node messages other than samples (drawn curves, tables),
 // and the things only the page uses (scopes, the Stream Manager's switches and meters).
 #pragma once
 
@@ -28,6 +28,9 @@
 #include "graph/compile.h"
 
 namespace wax {
+
+class Carve;
+constexpr int kCarveWindow = 4096;   // (kCarveN in engine/carve.h)
 
 inline constexpr int kMaxVoices = 16;
 
@@ -115,8 +118,9 @@ public:
   // How many samples everything is held back by, with delay compensation on: the delay of the slowest instrument.
   int alignment();
 
-  // Samples the whole mix is late by because of the carve stage. (The carve stage is not ported yet: always 0.)
-  int carveLatency() const { return 0; }
+  // Samples the whole mix is late by because of the carve stage (a window), 0 when it is off.
+  int carveLatency() const { return carveOn() ? kCarveWindow : 0; }
+  bool carveOn() const { return masterSlots.carve >= 0 && params_[masterSlots.carve] >= 0.5f; }
 
   // Fills left and right with n samples of the mix (n is at most maxBlock).
   void process(float* left, float* right, int n);
@@ -131,7 +135,6 @@ public:
   MasterSlots masterSlots;   // set by the sequencer when it is given the song
 
   // True once a song has switched on something this engine does not do yet (the render then differs from the web app's).
-  bool sawUnported() const { return sawUnported_; }
 
 private:
   struct RunNode;
@@ -189,6 +192,9 @@ private:
   std::set<std::string> killed_;       // faded out and reset: not run until a note-on
   std::set<std::string> dying_;        // their kill fade has just finished: reset at the start of the next block
   std::set<std::string> following_;    // instruments whose notes are being passed on right now (a loop of listeners stops where it closes)
+  std::unique_ptr<Carve> carve_;          // the mixer's carve stage, once it has been switched on
+  bool carving_ = false;
+  std::vector<float> carveTemp_;           // a late lane, lined up, on its way into the carve stage
   std::set<std::string> mutedListeners_;   // instruments whose lane is muted right now (a mute flip, its M, another lane's solo): they hear no new notes either
   std::map<std::string, std::vector<std::string>> metaTargets_;
   std::optional<std::vector<std::string>> order_;
@@ -214,7 +220,6 @@ private:
   std::map<std::string, std::unique_ptr<Mix>> mixes_;   // the added-together sound of a meta machine's machines, one for each way a sidechain asks for it
   std::int64_t blockNo_ = 0;
   int blockSize_ = 0;
-  bool sawUnported_ = false;
 };
 
 }  // namespace wax

@@ -42,7 +42,6 @@ RenderResult renderSong(const Project& project, const RenderOptions& options) {
     left.insert(left.end(), blockLeft, blockLeft + kBlock);
     right.insert(right.end(), blockRight, blockRight + kBlock);
   }
-  if (runtime.sawUnported()) result.warnings.push_back("the mixer's carve stage is not ported yet: the song switches it on");
 
   const std::size_t skip = std::min(static_cast<std::size_t>(lag), left.size());
   result.audio.sampleRate = static_cast<int>(options.sampleRate);

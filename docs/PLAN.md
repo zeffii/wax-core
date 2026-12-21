@@ -60,7 +60,7 @@ Each is named in a comment where it will go, and `wax-render` says so when a son
 - the Node Sequencer's `script` node (it runs JavaScript typed into the song; no demo uses it)
 - lane curves, the automation (`seq/automation.js`, `Sequencer.applyCurves`), with `bugsong.wax`
 - node messages: samples, drawn waves and curves, and the data a preset sends (`runtime.message`)
-- the mixer's carve stage (`audio/carve.js`)
+- ~~the mixer's carve stage~~: ported (`engine/carve.cpp`, render test `carve`)
 - the arp's note input and the sidechain's tap (the hooks are in `core/node.h` and the run order already honours sidechains)
 
 ## What counts as ported

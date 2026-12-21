@@ -60,6 +60,7 @@ add_library(waxcore
   src/seq/interp_curve.cpp
   src/codelane/live_js.cpp
   src/engine/runtime.cpp
+  src/engine/carve.cpp
   src/engine/task_pool.cpp
   src/engine/sleep.cpp
   src/engine/limiter.cpp
