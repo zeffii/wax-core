@@ -1,13 +1,13 @@
 {
   "song": "curves.wax",
-  "version": "0.774.0",
+  "version": "0.902.0",
   "sampleRate": 44100,
   "frames": 1699712,
   "seconds": 38.542,
-  "peak": 1.126102,
+  "peak": 0.965932,
   "tail": 6,
   "seed": 2654435769,
-  "sha256": "fa19d7eb24df4f0ff623d9a5cb263186e0d88836b34614a962ce9b6673d653aa",
+  "sha256": "1073571c2260d525f60c5d4bc0e488e886d3d675f2c2e0d9bc49aa7aba69d379",
   "nodeTypes": [
     "bus-in",
     "duette",

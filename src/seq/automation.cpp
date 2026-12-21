@@ -60,6 +60,17 @@ double valueAt(const Curve& curve, double t) {
   return segmentValue(p[i], p[i + 1], curve.kindAt(i), t);
 }
 
+// What the curve sets the parameter to at tick t: its value, and in a gap the value it had at the gap's start (a gap freezes the
+// parameter there, it does not hand it back to its rest value); NaN before the first anchor and after the last.
+double heldAt(const Curve& curve, double t) {
+  const double v = valueAt(curve, t);
+  const std::vector<Point>& p = curve.pts;
+  if (!std::isnan(v) || p.empty() || t < p[0].t || t >= p.back().t) return v;
+  std::size_t i = 0;
+  while (p[i + 1].t <= t) i++;
+  return p[i].v;
+}
+
 Curve readCurve(const Json& c) {
   Curve curve;
   curve.on = !(c.contains("on") && c["on"].is_boolean() && !c["on"].get<bool>());
@@ -121,7 +132,7 @@ std::vector<AutoCurve> buildAutomation(const Json& curves, const std::vector<Col
     a.slot = t->slot; a.min = t->min; a.max = t->max; a.log = t->log; a.taper = t->taper; a.amp = t->amp;
     if (c.contains("rest") && c["rest"].is_number() && std::isfinite(c["rest"].get<double>())) { a.hasRest = true; a.rest = c["rest"].get<double>(); }
     a.table.resize(size);
-    for (std::size_t i = 0; i < size; i++) a.table[i] = curve.on ? static_cast<float>(valueAt(curve, static_cast<double>(i) / kAutoRes)) : static_cast<float>(kNaN);
+    for (std::size_t i = 0; i < size; i++) a.table[i] = curve.on ? static_cast<float>(heldAt(curve, static_cast<double>(i) / kAutoRes)) : static_cast<float>(kNaN);
     out.push_back(std::move(a));
   }
   return out;

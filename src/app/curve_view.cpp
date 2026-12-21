@@ -148,7 +148,7 @@ void CurveView::draw(ImDrawList* draw, const Lane& lane, bool selected) {
   for (std::size_t i = 0; i + 1 < curve.pts.size(); i++) {
     const CurvePoint &a = curve.pts[i], &b = curve.pts[i + 1];
     if (b.t < ticks0 || a.t > ticks1) continue;
-    if (curve.kindAt(i) == 'g') {   // a gap: the curve is not there; a faint dotted chord shows where it would go
+    if (curve.kindAt(i) == 'g') {   // a gap: the parameter holds; a dotted chord shows where it would go
       dotted(ImVec2(xOf(box, a.v), yOf(a.t)), ImVec2(xOf(box, b.v), yOf(b.t)), withAlpha(kText, 150));
       continue;
     }
@@ -343,7 +343,7 @@ CurveEditRequest CurveView::menu(const Targets& targets) {
     return id;
   };
   const auto kindItems = [&](int segment) {
-    static const struct { char kind; const char* name; } kinds[] = {{'c', "Curve"}, {'l', "Straight line"}, {'g', "Gap (the curve is not there)"}};
+    static const struct { char kind; const char* name; } kinds[] = {{'c', "Curve"}, {'l', "Straight line"}, {'g', "Gap (holds the value)"}};
     for (const auto& k : kinds)
       if (ImGui::MenuItem(k.name, nullptr, curve.kindAt(static_cast<std::size_t>(segment)) == k.kind)) {
         curve.kinds[static_cast<std::size_t>(segment)] = k.kind;
@@ -468,7 +468,7 @@ CurveView::KeyResult CurveView::keys(const Targets& targets) {
     out.edit = replaced(selected_.lane, ci, curve, "Curve segment");
   };
   const auto kindSay = [](char k, bool after) {
-    const std::string what = k == 'c' ? "a bezier." : k == 'l' ? "a straight line." : "a gap: the curve is not there.";
+    const std::string what = k == 'c' ? "a bezier." : k == 'l' ? "a straight line." : "a gap: the parameter holds where the curve left it.";
     return std::string(after ? "The segment after this anchor is " : "That part of the curve is ") + what;
   };
   std::string targetLabel = curve.target();
@@ -507,7 +507,7 @@ CurveView::KeyResult CurveView::keys(const Targets& targets) {
     out.used = true;
     if (toggleGap(curve, i)) {
       out.edit = replaced(selected_.lane, ci, curve, "Curve gap");
-      out.say = curve.kindAt(static_cast<std::size_t>(i)) == 'g' ? "A gap after this anchor: the curve is not there." : "Joined to the next anchor.";
+      out.say = curve.kindAt(static_cast<std::size_t>(i)) == 'g' ? "A gap after this anchor: the parameter holds there." : "Joined to the next anchor.";
     } else out.say = "Nothing after this anchor to break.";
   } else if (pressed(ImGuiKey_RightBracket)) { out.used = true; if (i < last) pick(curve, i + 1); }
   else if (pressed(ImGuiKey_LeftBracket)) { out.used = true; if (i > 0) pick(curve, i - 1); }
