@@ -522,6 +522,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   if (!session->panel.dxNode.empty()) { app::showDx(session->dx, laneInstrument, session->panel.dxNode); session->panel.dxNode.clear(); }
   if (app::drawDxWindow(session->dx, doc, player.engine())) { syncData(doc, player.engine()); syncParams(doc, player.engine()); }
   if (session->mixer.hide) { session->showMixer = false; session->mixer.hide = false; }   // (the grip was pulled right down)
+  session->mixer.covered = session->bildPopup.open;
   if (mixerShown && app::drawMixer(session->mixer, doc, player.engine(), selectedLane)) {
     syncParams(doc, player.engine());
     const std::vector<std::string> problems = syncLanes(doc, player.engine());

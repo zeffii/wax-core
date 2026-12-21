@@ -80,7 +80,12 @@ void drawInstrumentScreen(FrameContext& f) {
   };
   app::drawGraphView(session->graphView, doc, laneInstrument, session->panel.node, 0);
   session->graphView.backdrop = nullptr;
-  if (session->graphView.tileDoubleClicked) session->panel.open = true;   // a double-click on a node shows its parameters (a single click only selects it)
+  if (session->graphView.tileDoubleClicked) {   // a double-click on a node shows its parameters (a single click only selects it); on a bild node, its patch
+    const Instrument* shown = doc.project().findInstrument(laneInstrument);
+    const auto hit = shown ? std::find_if(shown->graph.nodes.begin(), shown->graph.nodes.end(), [&](const GraphNode& n) { return n.id == session->panel.node; }) : std::vector<GraphNode>::const_iterator();
+    if (shown && hit != shown->graph.nodes.end() && hit->type == "bild") app::openBildPopup(session->bildPopup, laneInstrument, hit->id);
+    else session->panel.open = true;
+  }
   if (!session->graphView.openDrawings.empty()) session->panel.drawNode = std::exchange(session->graphView.openDrawings, std::string());
   const ImVec2 graphMin = ImGui::GetWindowPos();
   ImVec2 graphMax(graphMin.x + ImGui::GetWindowWidth(), graphMin.y + ImGui::GetWindowHeight());
@@ -100,6 +105,8 @@ void drawInstrumentScreen(FrameContext& f) {
     session->editStatus = !graphProblems.empty() ? graphProblems.front() : !laneProblems.empty() ? laneProblems.front() : std::string();
   }
   if (!session->panel.presets.status.empty()) session->editStatus = std::exchange(session->panel.presets.status, std::string());   // the song preset row's last word
+  if (!session->panel.bildNode.empty()) app::openBildPopup(session->bildPopup, laneInstrument, std::exchange(session->panel.bildNode, std::string()));   // "edit patch"
+  if (app::drawBildPopup(session->bildPopup, doc, player.engine())) syncParams(doc, player.engine());
 }
 
 }  // namespace wax::tool

@@ -109,6 +109,13 @@ RowKeys panelKeys(int& cursor, int rows) {
 }
 
 // One row of a panel at the cursor: the parameter's name (or `label`), then its bar. `wired`: a wire drives it. Returns true when the value changed.
+// A parameter's address in the engine. A bild patch's block ("lead/gen", "osc1") is "lead.gen/osc1.freq" there.
+std::string engineAddress(const std::string& graphId, const std::string& node, const std::string& param) {
+  const std::size_t slash = graphId.find('/');
+  if (slash == std::string::npos) return graphId + "." + node + "." + param;
+  return graphId.substr(0, slash) + "." + graphId.substr(slash + 1) + "/" + node + "." + param;
+}
+
 bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const Instrument* instrument, const std::string& instrumentId,
              const GraphNode* picked, const ParamSpec& spec, const std::string& label, bool dim, float total, float nameW, const RowKeys* keys = nullptr, bool marked = false,
              const PortTarget* unitsFrom = nullptr) {
@@ -130,7 +137,7 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     return parseValue(unitsFrom->type, as, typedText, out);
   };
   {
-    const std::string address = instrumentId + "." + picked->id + "." + spec.name;
+    const std::string address = engineAddress(instrumentId, picked->id, spec.name);
     const double value = engine.registry().slotOf(address) >= 0 ? engine.registry().get(address) : picked->param(spec.name, spec.def);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     // a wide panel also has the row's buttons at its right: e (a pattern column or not), p (a port or not) and the column's width (1h, 2h, 4h)
@@ -316,6 +323,7 @@ bool hasEditorWindow(const std::string& nodeType) {
 }
 
 void drawEditorButtons(ParamPanelState& state, const GraphNode& picked) {
+  if (picked.type == "bild" && textButton("edit patch")) state.bildNode = picked.id;
   if (!drawingsOf(picked.type).empty() && textButton("draw envelopes")) state.drawNode = picked.id;
   if (picked.type == "dvii" && textButton("edit voice")) state.dxNode = picked.id;
   if (hasGate(picked.type) && textButton("edit steps")) state.gateNode = picked.id;
@@ -375,7 +383,7 @@ void drawPortStrip(const Engine& engine, const std::string& instrumentId, const 
   const float scale = ImGui::GetStyle().FontScaleDpi;
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const auto paramNow = [&](const std::string& nodeId, const std::string& name, double fallback) {
-    const std::string address = instrumentId + "." + nodeId + "." + name;
+    const std::string address = engineAddress(instrumentId, nodeId, name);
     return engine.registry().slotOf(address) >= 0 ? engine.registry().get(address) : fallback;
   };
   ImGui::Dummy(ImVec2(1, 4 * scale));
@@ -417,7 +425,13 @@ void drawPortStrip(const Engine& engine, const std::string& instrumentId, const 
 
 bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine, const std::string& instrumentId, ImVec2 areaMin, ImVec2 areaMax) {
   const float scale = ImGui::GetStyle().FontScaleDpi;
-  const Instrument* instrument = findInstrument(doc.project(), instrumentId);
+  // a bild patch ("lead/gen") is shown like an instrument's graph, its blocks having no exposed columns, commands or song presets of their own
+  const bool inPatch = instrumentId.find('/') != std::string::npos;
+  Instrument patchOwner;
+  const Instrument* owner = findInstrument(doc.project(), instrumentId.substr(0, instrumentId.find('/')));
+  const Graph* graph = graphNamed(doc.project(), instrumentId);
+  if (inPatch && owner && graph) { patchOwner.id = owner->id; patchOwner.graph = *graph; }
+  const Instrument* instrument = !graph ? nullptr : inPatch ? &patchOwner : owner;
   if (state.instrument != instrumentId) { state.instrument = instrumentId; state.node.clear(); state.dragging = false; }
   const NodeRegistry& types = builtinNodes();
   if (!state.open) return false;
@@ -442,7 +456,7 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   }
   float height = wantedHeight(state.paramContent, picked ? static_cast<int>(type->params.size()) : 1, areaMax.y - areaMin.y, scale);
   ImGui::SetNextWindowSizeConstraints(ImVec2(kMinWidth * scale, 0), ImVec2(kMaxWidth * 3 * scale, FLT_MAX), pinHeight, &height);
-  const std::string title = picked ? picked->id + "  " + picked->type + "###params" : "no parameters###params";
+  const std::string title = (picked ? picked->id + "  " + picked->type : std::string("no parameters")) + "###" + state.windowId;
   ImGui::PushStyleColor(ImGuiCol_TitleBg, colour(kAccent));
   ImGui::PushStyleColor(ImGuiCol_TitleBgActive, colour(kAccent));
   ImGui::PushStyleColor(ImGuiCol_Text, colour(kHiFg));
@@ -462,9 +476,9 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   }
   ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);   // a small face: more rows fit
 
-  drawEditorButtons(state, *picked);
+  if (!inPatch) drawEditorButtons(state, *picked);   // (the drawing windows edit an instrument's own nodes)
   // the node's song presets (on by default for the big generators; the tick at the bottom shows or hides the row)
-  if (presetRowShown(*picked) && drawSongPresetRow(state.presets, doc, engine, *instrument, *picked, ImGui::GetContentRegionAvail().x)) changed = true;
+  if (!inPatch && presetRowShown(*picked) && drawSongPresetRow(state.presets, doc, engine, *instrument, *picked, ImGui::GetContentRegionAvail().x)) changed = true;
   std::vector<std::string> sampleEdit;   // the new list of samples, when one was changed (applied after the rows are drawn)
   if (nodePlaysSamples(picked->type)) sampleEdit = drawSampleList(doc.project(), *instrument, *picked);
   std::optional<std::string> sourceEdit;
@@ -531,7 +545,7 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
   }
   if (picked->type == "range" || target) drawPortStrip(engine, instrumentId, *picked, target, total);
   std::optional<int> presetRowEdit;   // the song preset row switched on or off (applied after the rows are drawn)
-  {
+  if (!inPatch) {   // (a block of a bild patch has no song presets of its own: the bild node's are the instrument's)
     bool rowOn = presetRowShown(*picked);
     ImGui::Spacing();
     if (checkbox("song presets", &rowOn)) presetRowEdit = rowOn == presetRowDefault(picked->type) ? -1 : (rowOn ? 1 : 0);

@@ -103,26 +103,25 @@ Graph expandBuilders(const Graph& source) {
     const std::string id = n.id;
     GraphNode macros = n;
     macros.type = "bildmacros";
-    macros.patch = Json();
+    macros.patch.reset();
     graph.nodes.push_back(macros);
-    const Json patch = n.patch.is_object() ? n.patch : Json::object();
+    static const BildPatch none;
+    const BildPatch& patch = n.patch ? *n.patch : none;
     std::vector<GraphNode> blocks;
     std::set<std::string> outs;   // the patch's bildout nodes: what is wired into one is the bild node's out (not a node of the graph)
-    for (const Json& b : patch.value("nodes", Json::array())) {
-      GraphNode block = graphNodeFromJson(b);
+    for (const GraphNode& block : patch.graph.nodes) {
       if (block.type == "bildout") { outs.insert(block.id); continue; }
       if (forbidden.count(block.type)) throw problem("a bild patch cannot hold a \"" + block.type + "\" node (in \"" + id + "\")");
-      blocks.push_back(std::move(block));
+      blocks.push_back(block);
     }
     std::vector<std::string>& sources = outOf[id];
-    for (const Json& c : patch.value("connections", Json::array())) {
-      const Endpoint from = splitEndpoint(c.at(0).get<std::string>());
-      const std::string to = c.at(1).get<std::string>();
-      const Endpoint toEnd = to == "out" ? Endpoint{} : splitEndpoint(to);
-      if (to == "out" || outs.count(toEnd.node)) { sources.push_back(id + "/" + from.node + "." + from.port); continue; }
+    for (const Connection& c : patch.graph.connections) {
+      const Endpoint from = splitEndpoint(c.from);
+      const Endpoint toEnd = c.to == "out" ? Endpoint{} : splitEndpoint(c.to);
+      if (c.to == "out" || outs.count(toEnd.node)) { sources.push_back(id + "/" + from.node + "." + from.port); continue; }
       graph.connections.push_back({id + "/" + from.node + "." + from.port, id + "/" + toEnd.node + "." + toEnd.port});
     }
-    const Json macroList = patch.value("macros", Json::array());
+    const Json& macroList = patch.macros;
     for (std::size_t k = 0; k < macroList.size() && k < 8; k++) {
       const Json targets = macroList[k].value("targets", Json::array());
       for (std::size_t i = 0; i < targets.size(); i++) {

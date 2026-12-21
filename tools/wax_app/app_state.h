@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "app/meta_editor.h"
+#include "app/bild_popup.h"
 #include "app/draw_stats.h"
 #include "app/lane_rows.h"
 #include "app/minimap.h"
@@ -169,6 +170,7 @@ struct Session {
   app::SampleView sampleView;   // the Sample screen: the sample chosen, its selection, the view of its waveform
   app::SampleBrowserState sampleBrowser;   // the Samples tab: the folder shown and the file picked
   app::CurveView curveView;   // the lane curves drawn over the Song screen: the one each lane shows, what is dragged
+  app::BildPopupState bildPopup;                                           // the bild node's patch editor (a window over the Instrument screen)
   app::MetaEditorState metaEditor;                                         // the Instrument screen's editor of a meta machine's columns
   std::vector<std::string> playable;                                       // the machines a keyboard can play
   app::LaneRows rows;                      // every lane's rows as the tables show them, kept up to date with the document

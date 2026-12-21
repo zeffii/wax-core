@@ -30,6 +30,8 @@ struct ParamPanelState {
   std::string shapeNode;    // set when the user asked to draw this node's wave or curve
   std::string tableNode;    // set when the user asked for the wavetable window of this node
   std::string itNode;       // set when the user asked for the sample screen of this IT channel
+  std::string windowId = "params";   // the panel window's id (the bild popup has a panel of its own)
+  std::string bildNode;     // set when the user asked to edit this bild node's patch (the caller opens its popup and clears it)
   std::string chordNode;    // set when the user asked for the chord names of this node
   std::string gateNode;     // set when the user asked for the step levels of this node (gate, arpeggiator)
   std::string dxNode;       // set when the user asked for the DX loader of this node

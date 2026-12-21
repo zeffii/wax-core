@@ -58,6 +58,48 @@ Json laneJson(const Lane& lane, bool codeLane) {
   return out;
 }
 
+// The nodes of a graph as edited: those the file has keep what it holds about them (and their place in the list), new ones are written
+// out, deleted ones leave. A bild node's patch is written the same way, inside it.
+Json writeNodes(const std::vector<GraphNode>& graphNodes, const Json& fileNodes) {
+  Json nodes = Json::array();
+  for (const GraphNode& edited : graphNodes) {
+    Json node = Json::object();
+    bool inFile = false;
+    for (const Json& candidate : fileNodes) if (candidate.value("id", std::string()) == edited.id) { node = candidate; inFile = true; }
+    if (!inFile) { node["id"] = edited.id; node["type"] = edited.type; }
+    if (node.value("type", std::string()) != edited.type) node["type"] = edited.type;   // (replaced by another type)
+    if (edited.params.is_object() && (!edited.params.empty() || node.contains("params"))) node["params"] = edited.params;
+    if (!edited.ports.empty()) node["ports"] = edited.ports; else node.erase("ports");
+    if (!inFile) {
+      if (!edited.alias.empty()) node["alias"] = edited.alias;
+      if (edited.stereo) node["stereo"] = true;
+    }
+    if (!edited.source.empty()) node["source"] = edited.source; else node.erase("source");
+    if (!edited.parts.is_null()) node["parts"] = edited.parts; else node.erase("parts");
+    if (edited.keepView) node["keepView"] = true; else node.erase("keepView");
+    if (edited.presetRow >= 0) node["presetRow"] = edited.presetRow == 1; else node.erase("presetRow");
+    if (edited.placed) { node["x"] = edited.x; node["y"] = edited.y; }
+    if (edited.data.is_object() && !(node.contains("data") && node["data"] == edited.data)) node["data"] = edited.data;
+    if (edited.patch) node["patch"] = writeBildPatch(*edited.patch); else node.erase("patch");
+    nodes.push_back(std::move(node));
+  }
+  return nodes;
+}
+
+}  // namespace
+
+Json writeBildPatch(const BildPatch& patch) {
+  Json out = Json::object();
+  out["nodes"] = writeNodes(patch.graph.nodes, patch.fileNodes);
+  Json wires = Json::array();
+  for (const Connection& c : patch.graph.connections) wires.push_back(Json::array({c.from, c.to}));
+  out["connections"] = std::move(wires);
+  out["macros"] = patch.macros.is_array() ? patch.macros : Json::array();
+  return out;
+}
+
+namespace {
+
 }  // namespace
 
 std::string serializeProject(const Project& project) {
@@ -145,27 +187,7 @@ std::string serializeProject(const Project& project) {
     // the nodes as edited: those the file has keep what it holds about them (and their place in the list), new ones are written out,
     // deleted ones leave
     const Json fileNodes = graph.contains("nodes") ? graph["nodes"] : Json::array();
-    Json nodes = Json::array();
-    for (const GraphNode& edited : instrument.graph.nodes) {
-      Json node = Json::object();
-      bool inFile = false;
-      for (const Json& candidate : fileNodes) if (candidate.value("id", std::string()) == edited.id) { node = candidate; inFile = true; }
-      if (!inFile) { node["id"] = edited.id; node["type"] = edited.type; }
-      if (edited.params.is_object() && (!edited.params.empty() || node.contains("params"))) node["params"] = edited.params;
-      if (!edited.ports.empty()) node["ports"] = edited.ports; else node.erase("ports");
-      if (!inFile) {
-        if (!edited.alias.empty()) node["alias"] = edited.alias;
-        if (edited.stereo) node["stereo"] = true;
-      }
-      if (!edited.source.empty()) node["source"] = edited.source; else node.erase("source");
-      if (!edited.parts.is_null()) node["parts"] = edited.parts; else node.erase("parts");
-      if (edited.keepView) node["keepView"] = true; else node.erase("keepView");
-      if (edited.presetRow >= 0) node["presetRow"] = edited.presetRow == 1; else node.erase("presetRow");
-      if (edited.placed) { node["x"] = edited.x; node["y"] = edited.y; }
-      if (edited.data.is_object() && !(node.contains("data") && node["data"] == edited.data)) node["data"] = edited.data;
-      if (edited.patch.is_object()) node["patch"] = edited.patch; else node.erase("patch");
-      nodes.push_back(std::move(node));
-    }
+    Json nodes = writeNodes(instrument.graph.nodes, fileNodes);
     graph["nodes"] = std::move(nodes);
     // the wiring as edited (left as the file has it when nothing changed)
     Json wires = Json::array();

@@ -428,15 +428,50 @@ bool AddPattern::absorb(const Edit& next) {
 
 namespace {
 
-GraphNode& findGraphNode(Project& project, const std::string& instrumentId, const std::string& nodeId) {
+// A graph is named by its instrument ("lead"), or a bild node's patch by "instrument/bild" ("lead/gen"). A node of a patch can also be
+// reached as instrument "lead", node "gen/osc1": the name the engine gives it once the patch is unpacked (engine addresses are
+// "lead.gen/osc1.freq"), so a parameter set on the graph and in the engine is the same address.
+Graph& graphOf(Project& project, const std::string& graphId) {
+  const std::size_t slash = graphId.find('/');
+  const std::string instrumentId = graphId.substr(0, slash);
   for (Instrument& instrument : project.instruments) {
     if (instrument.id != instrumentId) continue;
-    for (GraphNode& node : instrument.graph.nodes) if (node.id == nodeId) return node;
+    if (slash == std::string::npos) return instrument.graph;
+    const std::string bild = graphId.substr(slash + 1);
+    for (GraphNode& node : instrument.graph.nodes) {
+      if (node.id != bild || node.type != "bild") continue;
+      if (!node.patch) node.patch.set(BildPatch{});
+      return node.patch->graph;
+    }
+    throw std::out_of_range("no bild node " + bild + " in " + instrumentId);
   }
-  throw std::out_of_range("no node " + nodeId + " in " + instrumentId);
+  throw std::out_of_range("no instrument " + instrumentId);
+}
+
+GraphNode& findGraphNode(Project& project, const std::string& graphId, const std::string& nodeId) {
+  const std::size_t slash = nodeId.find('/');
+  if (slash != std::string::npos && graphId.find('/') == std::string::npos) return findGraphNode(project, graphId + "/" + nodeId.substr(0, slash), nodeId.substr(slash + 1));
+  for (GraphNode& node : graphOf(project, graphId).nodes) if (node.id == nodeId) return node;
+  throw std::out_of_range("no node " + nodeId + " in " + graphId);
+}
+
+// The instrument a graph belongs to, when the graph is the instrument's own (a patch has no exposed columns, commands or samples).
+Instrument* ownInstrument(Project& project, const std::string& graphId) {
+  if (graphId.find('/') != std::string::npos) return nullptr;
+  for (Instrument& instrument : project.instruments) if (instrument.id == graphId) return &instrument;
+  return nullptr;
 }
 
 }  // namespace
+
+// A node of a bild patch named the graph view's way ("lead/gen", "osc1") becomes the engine's ("lead", "gen/osc1"), so the edit's
+// address is the parameter's address in the engine.
+void enginePath(std::string& graphId, std::string& node) {
+  const std::size_t slash = graphId.find('/');
+  if (slash == std::string::npos) return;
+  node = graphId.substr(slash + 1) + "/" + node;
+  graphId.resize(slash);
+}
 
 namespace {
 
@@ -474,12 +509,6 @@ bool SetDrawing::absorb(const Edit& next) {
   return true;
 }
 
-namespace {
-Graph& graphOf(Project& project, const std::string& instrumentId) {
-  for (Instrument& instrument : project.instruments) if (instrument.id == instrumentId) return instrument.graph;
-  throw std::out_of_range("no instrument " + instrumentId);
-}
-}  // namespace
 
 namespace {
 std::string nodePart(const std::string& address) { return address.substr(0, address.find('.')); }
@@ -581,8 +610,10 @@ std::vector<std::string> inputsOf(const GraphNode& node, const NodeType& type) {
 }  // namespace
 
 void ReplaceNode::apply(Project& project) {
-  Instrument& instrument = instrumentNamed(project, instrument_);
-  Graph& g = instrument.graph;
+  Instrument scratch;   // (a patch's: it has no exposed columns, commands or samples to follow the node)
+  Instrument* own = ownInstrument(project, instrument_);
+  Instrument& instrument = own ? *own : scratch;
+  Graph& g = graphOf(project, instrument_);
   const auto found = std::find_if(g.nodes.begin(), g.nodes.end(), [&](const GraphNode& n) { return n.id == node_; });
   if (found == g.nodes.end()) throw std::out_of_range("no node " + node_);
   const NodeType* from = builtinNodes().find(found->type);
@@ -649,8 +680,8 @@ void ReplaceNode::apply(Project& project) {
 
 void ReplaceNode::revert(Project& project) {
   if (newId_ == node_ && graph_.nodes.empty()) return;   // (the same type: nothing was changed)
-  Instrument& instrument = instrumentNamed(project, instrument_);
-  instrument.graph = graph_; instrument.exposed = exposed_; instrument.commands = commands_; instrument.raw = raw_;
+  graphOf(project, instrument_) = graph_;
+  if (Instrument* own = ownInstrument(project, instrument_)) { own->exposed = exposed_; own->commands = commands_; own->raw = raw_; }
 }
 
 void SetInstrumentSetup::apply(Project& project) {
@@ -1189,6 +1220,15 @@ void SetExposedBits::revert(Project& project) {
   restoreRows(project, metaRowsBefore_);
 }
 
+void SetBildMacros::apply(Project& project) {
+  GraphNode& node = findGraphNode(project, instrument_, bild_);
+  if (!node.patch) node.patch.set(BildPatch{});
+  old_ = node.patch->macros;
+  node.patch->macros = macros_;
+}
+
+void SetBildMacros::revert(Project& project) { findGraphNode(project, instrument_, bild_).patch->macros = old_; }
+
 void SetMetaColumns::apply(Project& project) {
   Instrument& meta = instrumentNamed(project, meta_);
   if (!meta.isMeta) throw std::out_of_range(meta_ + " is not a meta machine");
@@ -1205,17 +1245,17 @@ void SetMetaColumns::revert(Project& project) {
 }
 
 void SetPort::apply(Project& project) {
-  Instrument& instrument = instrumentNamed(project, instrument_);
-  for (GraphNode& node : instrument.graph.nodes) {
+  Graph& g = graphOf(project, instrument_);
+  for (GraphNode& node : g.nodes) {
     if (node.id != node_) continue;
     portsBefore_ = node.ports;
-    connectionsBefore_ = instrument.graph.connections;
+    connectionsBefore_ = g.connections;
     const auto at = std::find(node.ports.begin(), node.ports.end(), param_);
     if (on_ && at == node.ports.end()) node.ports.push_back(param_);
     if (!on_ && at != node.ports.end()) {
       node.ports.erase(at);
       const std::string target = node_ + ".@" + param_;
-      auto& wires = instrument.graph.connections;
+      auto& wires = g.connections;
       wires.erase(std::remove_if(wires.begin(), wires.end(), [&](const Connection& c) { return c.to == target; }), wires.end());
     }
     return;
@@ -1224,14 +1264,14 @@ void SetPort::apply(Project& project) {
 }
 
 void SetPort::revert(Project& project) {
-  Instrument& instrument = instrumentNamed(project, instrument_);
-  for (GraphNode& node : instrument.graph.nodes) if (node.id == node_) node.ports = portsBefore_;
-  instrument.graph.connections = connectionsBefore_;
+  Graph& g = graphOf(project, instrument_);
+  for (GraphNode& node : g.nodes) if (node.id == node_) node.ports = portsBefore_;
+  g.connections = connectionsBefore_;
 }
 
 void SetKeepView::apply(Project& project) {
   before_.clear();
-  for (GraphNode& node : instrumentNamed(project, instrument_).graph.nodes) {
+  for (GraphNode& node : graphOf(project, instrument_).nodes) {
     if (std::find(nodes_.begin(), nodes_.end(), node.id) == nodes_.end()) continue;
     before_.emplace_back(node.id, node.keepView);
     node.keepView = on_;
@@ -1239,17 +1279,17 @@ void SetKeepView::apply(Project& project) {
 }
 
 void SetKeepView::revert(Project& project) {
-  for (GraphNode& node : instrumentNamed(project, instrument_).graph.nodes)
+  for (GraphNode& node : graphOf(project, instrument_).nodes)
     for (const auto& [id, was] : before_) if (id == node.id) node.keepView = was;
 }
 
 void SetPresetRow::apply(Project& project) {
-  for (GraphNode& node : instrumentNamed(project, instrument_).graph.nodes)
+  for (GraphNode& node : graphOf(project, instrument_).nodes)
     if (node.id == node_) { before_ = node.presetRow; node.presetRow = value_; }
 }
 
 void SetPresetRow::revert(Project& project) {
-  for (GraphNode& node : instrumentNamed(project, instrument_).graph.nodes) if (node.id == node_) node.presetRow = before_;
+  for (GraphNode& node : graphOf(project, instrument_).nodes) if (node.id == node_) node.presetRow = before_;
 }
 
 void MoveInstrument::apply(Project& project) {
@@ -1332,7 +1372,7 @@ void AddNode::apply(Project& project) {
   node.type = type_;
   node.params = Json::object();
   node.x = x_; node.y = y_; node.placed = true;
-  if (type_ == "bild") node.patch = freshBildPatch();
+  if (type_ == "bild") node.patch.set(readBildPatch(freshBildPatch()));
   graphOf(project, instrument_).nodes.push_back(std::move(node));
 }
 
@@ -1432,8 +1472,10 @@ bool MoveNodes::absorb(const Edit& next) {
 }
 
 void DuplicateNodes::apply(Project& project) {
-  Instrument& instrument = instrumentNamed(project, instrument_);
-  Graph& g = instrument.graph;
+  Instrument scratch;   // (a patch's: no samples)
+  Instrument* own = ownInstrument(project, instrument_);
+  Instrument& instrument = own ? *own : scratch;
+  Graph& g = graphOf(project, instrument_);
   before_ = g.connections; rawBefore_ = instrument.raw;
   std::map<std::string, std::string> renamed;
   for (const auto& [from, to] : copies_) {
@@ -1457,13 +1499,13 @@ void DuplicateNodes::apply(Project& project) {
 }
 
 void DuplicateNodes::revert(Project& project) {
-  Instrument& instrument = instrumentNamed(project, instrument_);
+  Graph& g = graphOf(project, instrument_);
   for (const auto& copy : copies_) {
-    const auto at = std::find_if(instrument.graph.nodes.begin(), instrument.graph.nodes.end(), [&](const GraphNode& n) { return n.id == copy.second; });
-    if (at != instrument.graph.nodes.end()) instrument.graph.nodes.erase(at);
+    const auto at = std::find_if(g.nodes.begin(), g.nodes.end(), [&](const GraphNode& n) { return n.id == copy.second; });
+    if (at != g.nodes.end()) g.nodes.erase(at);
   }
-  instrument.graph.connections = before_;
-  instrument.raw = rawBefore_;
+  g.connections = before_;
+  if (Instrument* own = ownInstrument(project, instrument_)) own->raw = rawBefore_;
 }
 
 void JoinAround::apply(Project& project) {
@@ -1529,7 +1571,9 @@ void SetSilenced::apply(Project& project) {
 void SetSilenced::revert(Project& project) { findLane(project, lane_).silenced = before_; }
 
 SetParam::SetParam(std::string instrument, std::string node, std::string param, double value)
-    : instrument_(std::move(instrument)), node_(std::move(node)), param_(std::move(param)), value_(value) {}
+    : instrument_(std::move(instrument)), node_(std::move(node)), param_(std::move(param)), value_(value) {
+  enginePath(instrument_, node_);
+}
 
 void SetParam::apply(Project& project) {
   GraphNode& node = findGraphNode(project, instrument_, node_);
@@ -1710,7 +1754,7 @@ void Document::touched(const Edit& edit) {
   for (const std::string& address : edit.paramAddresses()) changedParams_.insert(address);
   for (const std::string& node : edit.dataNodes()) changedData_.insert(node);
   if (edit.songLoop()) loopChanged_ = true;
-  if (!edit.graphInstrument().empty()) changedGraphs_.insert(edit.graphInstrument());
+  if (!edit.graphInstrument().empty()) changedGraphs_.insert(edit.graphInstrument().substr(0, edit.graphInstrument().find('/')));   // (a patch: its instrument is rebuilt)
   if (!edit.sampleId().empty()) changedSamples_.insert(edit.sampleId());
 }
 

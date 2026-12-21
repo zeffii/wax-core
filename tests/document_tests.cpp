@@ -1147,6 +1147,44 @@ WAX_TEST("document", testBildFreshPatch) {
   doc.apply(std::make_unique<wax::AddNode>(inst, "bild", "bild9", 10, 10));
   const wax::Instrument* i = doc.project().findInstrument(inst);
   const auto n = std::find_if(i->graph.nodes.begin(), i->graph.nodes.end(), [](const wax::GraphNode& g) { return g.id == "bild9"; });
-  check(n != i->graph.nodes.end() && n->patch.is_object() && n->patch["nodes"].size() == 4 && n->patch["nodes"][3]["type"] == "bildout", "a fresh patch with its out node");
+  check(n != i->graph.nodes.end() && n->patch && n->patch->graph.nodes.size() == 4 && n->patch->graph.nodes[3].type == "bildout", "a fresh patch with its out node");
   std::printf("ok: bild fresh patch\n");
+}
+
+// A bild patch, read into a graph and saved again, comes out as the file had it.
+WAX_TEST("document", testBildPatchRoundTrip) {
+  const std::string path = std::string(WAX_TEST_SONGS) + "/bild2.wax";
+  std::ifstream in(path);
+  const wax::Json file = wax::Json::parse(in);
+  const wax::Json saved = wax::Json::parse(wax::serializeProject(wax::loadProject(path)));
+  for (const auto& [id, def] : file["instruments"].items())
+    for (std::size_t i = 0; i < def["graph"]["nodes"].size(); i++)
+      if (def["graph"]["nodes"][i].contains("patch")) {
+        wax::Json want = def["graph"]["nodes"][i]["patch"];
+        if (!want.contains("macros")) want["macros"] = wax::Json::array();
+        check(saved["instruments"][id]["graph"]["nodes"][i]["patch"] == want, "the patch saves as it was read");
+      }
+  std::printf("ok: bild patch round trip\n");
+}
+
+// Graph edits reach a bild patch named "instrument/bild"; a patch block's parameter is reached by its engine name; undo puts it back.
+WAX_TEST("document", testBildPatchEdits) {
+  wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/bild2.wax"));
+  const auto patch = [&]() -> const wax::Graph& {
+    for (const wax::GraphNode& n : doc.project().findInstrument("bass")->graph.nodes) if (n.id == "gen") return n.patch->graph;
+    throw std::runtime_error("no gen");
+  };
+  const std::size_t nodes = patch().nodes.size(), wires = patch().connections.size();
+  doc.apply(std::make_unique<wax::AddNode>("bass/gen", "lfo", "lfo2", 10, 300));
+  doc.apply(std::make_unique<wax::Connect>("bass/gen", "lfo2.out", "filt.mod"));
+  check(patch().nodes.size() == nodes + 1 && patch().connections.size() == wires + 1, "a block added and wired in the patch");
+  const std::set<std::string> rebuilt = doc.takeChangedGraphs();
+  check(rebuilt.count("bass") == 1 && rebuilt.size() == 1, "the instrument is the one rebuilt");
+  doc.apply(std::make_unique<wax::SetParam>("bass", "gen/lfo2", "rate", 3.0));
+  check(patch().nodes.back().params.value("rate", 0.0) == 3.0, "a block's parameter by its engine name");
+  wax::Engine engine(doc.project(), 48000);
+  check(engine.registry().slotOf("bass.gen/lfo2.rate") >= 0, "the engine has the new block");
+  doc.undo(); doc.undo(); doc.undo();
+  check(patch().nodes.size() == nodes && patch().connections.size() == wires, "undo takes it out again");
+  std::printf("ok: bild patch edits\n");
 }

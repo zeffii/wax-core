@@ -1,4 +1,6 @@
 #include "app/graph_view.h"
+
+#include "app/circuit_symbols.h"
 #include "app/node_tooltip.h"
 #include "app/node_envelope.h"
 #include "app/node_strip.h"
@@ -70,6 +72,12 @@ struct Tile {
   std::string glyph;
   bool note = false;          // an annotation: text on the canvas, no ports
 };
+
+// A node type that can be added here: anything but the out and tempo nodes, and in a bild patch only the building blocks.
+bool placeable(const GraphViewState& state, const std::string& type) {
+  if (type == "out" || type == "tempo") return false;
+  return !state.allowType || state.allowType(type);
+}
 
 ImVec2 centreOf(const Tile& t) { return ImVec2((t.min.x + t.max.x) / 2, (t.min.y + t.max.y) / 2); }
 
@@ -246,10 +254,9 @@ bool drawNote(GraphViewState& state, Document& doc, const std::string& instrumen
 bool drawGraphView(GraphViewState& state, Document& doc, const std::string& instrumentId, std::string& picked, float height) {
   state.tileClicked = false;
   state.tileDoubleClicked = false;
-  const Instrument* instrument = nullptr;
-  for (const Instrument& i : doc.project().instruments) if (i.id == instrumentId) instrument = &i;
-  if (!instrument) return false;
-  const Graph& graph = instrument->graph;
+  const Graph* shownGraph = graphNamed(doc.project(), instrumentId);   // an instrument's graph, or a bild patch's ("lead/gen")
+  if (!shownGraph) return false;
+  const Graph& graph = *shownGraph;
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const NodeRegistry& types = builtinNodes();
   bool moved = false;
@@ -260,7 +267,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
   const ToolbarBox toolbarBox = graphToolbarBox(ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetWindowPos().y + ImGui::GetWindowHeight()), scale);
   // beside the toolbar, when there is a backdrop: a small slider for its brightness (a line and a dot)
   const ToolbarBox backdropBox = state.backdrop ? ToolbarBox{ImVec2(toolbarBox.max.x + 12 * scale, toolbarBox.min.y), ImVec2(toolbarBox.max.x + 82 * scale, toolbarBox.max.y)} : ToolbarBox{};
-  const bool windowHovered = ImGui::IsWindowHovered() && !toolbarBox.contains(ImGui::GetIO().MousePos) && !backdropBox.contains(ImGui::GetIO().MousePos) && !state.backdropDragging && !state.trail.over(ImGui::GetIO().MousePos) && !overTrail(ImGui::GetIO().MousePos, ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetWindowPos().y + ImGui::GetWindowHeight()), scale);
+  const bool windowHovered = ImGui::IsWindowHovered() && (state.circuit || (!toolbarBox.contains(ImGui::GetIO().MousePos) && !backdropBox.contains(ImGui::GetIO().MousePos) && !state.backdropDragging && !state.trail.over(ImGui::GetIO().MousePos) && !overTrail(ImGui::GetIO().MousePos, ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(), ImGui::GetWindowPos().y + ImGui::GetWindowHeight()), scale)));
   if (windowHovered && ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0)) {   // the middle button pans the whole graph, as in the web app (the view moves, not the tiles)
     state.pan.x += io.MouseDelta.x;
     state.pan.y += io.MouseDelta.y;
@@ -312,11 +319,16 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
     }
     const NodeLookInfo look = lookOf(n.type);
     t.shape = look.shape; t.glyph = look.glyph;
-    t.compact = look.sizeW <= 0 && look.shape != TileShape::Dot;
+    t.compact = look.sizeW <= 0 && look.shape != TileShape::Dot && !state.circuit;
     t.inputs = type->inputs;
     for (const std::string& p : n.ports) t.inputs.push_back("@" + p);
     t.faceInputs = static_cast<float>(t.compact ? type->inputs.size() : t.inputs.size());
     float w = look.sizeW, h = look.sizeH;
+    if (state.circuit) {   // a symbol's cell: square-ish, tall enough for its ports
+      t.shape = TileShape::Box;
+      w = kCircuitW;
+      h = circuitHeight(static_cast<int>(std::max<std::size_t>({t.inputs.size(), type->outputs.size(), 1})));
+    }
     if (t.compact) {
       t.layout = compactLayout(t.shape, std::vector<std::string>(t.inputs.begin(), t.inputs.begin() + static_cast<long>(t.faceInputs)), type->outputs);
       w = t.layout.w; h = t.layout.h;
@@ -595,7 +607,29 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
       if (ImGui::IsItemHovered() && hover.node.empty()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       continue;
     }
-    if (t.shape == TileShape::Circle || t.shape == TileShape::Dot) {
+    const bool overTile = windowHovered && io.MousePos.x >= t.min.x && io.MousePos.x <= t.max.x && io.MousePos.y >= t.min.y - 2 * scale && io.MousePos.y <= t.max.y;
+    if (state.circuit) {   // the circuit look: the symbol, small port dots, the name when hovered, chosen or asked for, port names while hovered
+      drawCircuitSymbol(dl, n.type, t.min, t.max, chosen ? kAccent : ink, (chosen ? 2.0f : 1.4f) * std::max(1.0f, scale), scale);
+      if (overTile || chosen || state.names || hover.node == n.id) {
+        const float nameW = textWidth(nameSize, n.id.c_str());
+        dl->AddText(font, nameSize, ImVec2(mid.x - nameW / 2, t.min.y - 4 * scale - nameSize), chosen ? kAccent : ink, n.id.c_str());
+      }
+      for (int side = 0; side < 2; side++) {
+        const std::vector<std::string>& names = side ? t.type->outputs : t.inputs;
+        for (int i = 0; i < static_cast<int>(names.size()); i++) {
+          const std::string& name = names[static_cast<std::size_t>(i)];
+          const ImVec2 p = portPos(t, side == 1, i, scale);
+          const bool hot = hover.node == n.id && hover.port == name && hover.output == (side == 1);
+          dl->AddCircleFilled(p, (hot ? 3.6f : 2.6f) * std::max(1.0f, scale), kindColour(kindOf(t, name)), 12);
+          if (hot && dragging) dl->AddCircle(p, 6.5f * std::max(1.0f, scale), kAccent, 20, 1.5f);
+          if ((overTile || hover.node == n.id) && names.size() > 1) {
+            const std::string label = name[0] == '@' ? name.substr(1) : name;
+            const float lw = textWidth(labelSize * 0.9f, label.c_str());
+            dl->AddText(font, labelSize * 0.9f, ImVec2(side ? p.x + 5 * scale : p.x - 5 * scale - lw, p.y - labelSize * 0.45f), textAlpha(180), label.c_str());
+          }
+        }
+      }
+    } else if (t.shape == TileShape::Circle || t.shape == TileShape::Dot) {
       if (t.shape == TileShape::Dot) {
         dl->AddCircleFilled(mid, w / 2, kindColour(kindOf(t, t.type->outputs.empty() ? "" : t.type->outputs.front())), 20);
         dl->AddCircle(mid, w / 2, ink, 20, 1.0f);
@@ -617,7 +651,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
       if (chosen) dl->AddRect(t.min, t.max, kAccent, rounding, 0, lineWidth);
     }
     // the name sits above the shape (a route dot shows it only when chosen)
-    if (t.shape != TileShape::Dot || chosen) {
+    if (!state.circuit && (t.shape != TileShape::Dot || chosen)) {
       const float nameW = textWidth(nameSize, n.id.c_str());
       dl->AddText(font, nameSize, ImVec2(mid.x - nameW / 2, t.min.y - 4 * scale - nameSize), ink, n.id.c_str());
     }
@@ -628,7 +662,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
     if (t.compact) drawGlyph(dl, t.glyph, t.shape, ImVec2(t.min.x + t.layout.glyphX * scale, mid.y), scale, ink);
 
     // the ports
-    for (int side = 0; side < 2 && t.shape != TileShape::Dot; side++) {
+    for (int side = 0; side < 2 && t.shape != TileShape::Dot && !state.circuit; side++) {
       const std::vector<std::string>& names = side ? t.type->outputs : t.inputs;
       for (int i = 0; i < static_cast<int>(names.size()); i++) {
         const std::string& name = names[static_cast<std::size_t>(i)];
@@ -779,11 +813,11 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
   };
   // The quick-node trail down the right edge: a tile dragged out lights the wire it is over, and let go there the node goes into that wire; let
   // go on empty graph it is placed there. A click on a tile places the node at the middle of the view.
-  {
+  if (!state.circuit) {   // (the bild popup has its palette instead)
     const ImVec2 areaMin = ImGui::GetWindowPos(), areaMax(areaMin.x + ImGui::GetWindowWidth(), areaMin.y + ImGui::GetWindowHeight());
     std::string dragType;
     std::set<std::string> trailAvailable;
-    for (const std::string& name : types.typeNames()) if (name != "out" && name != "tempo") trailAvailable.insert(name);
+    for (const std::string& name : types.typeNames()) if (placeable(state, name)) trailAvailable.insert(name);
     drawGraphToolbar(dl, areaMin, areaMax, scale, ImGui::IsWindowHovered() && !state.trail.over(io.MousePos));
     if (state.backdrop)   // the backdrop's brightness: drag along the line (0 at the left hides it)
       drawToolbarSlider(dl, toolbarBox, scale, settings().patternBackdrop, state.backdropDragging, "The backdrop behind the graph (pattern rows; the output's spectrum for the master): %d%%", ImGui::IsWindowHovered());
@@ -1011,7 +1045,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
   }
   {
     std::set<std::string> available;
-    for (const std::string& name : types.typeNames()) if (name != "out" && name != "tempo") available.insert(name);
+    for (const std::string& name : types.typeNames()) if (placeable(state, name)) available.insert(name);
     const std::string name = drawInsertMenu(state.menu, "addnode", available);
     if (!name.empty()) {
       std::string id = name;
@@ -1032,7 +1066,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
     std::set<std::string> available;
     for (const std::string& name : types.typeNames()) {
       const NodeType* t = types.find(name);
-      if (!t || name == "out" || name == "tempo" || t->inputs.empty() || t->outputs.empty()) continue;
+      if (!t || !placeable(state, name) || t->inputs.empty() || t->outputs.empty()) continue;
       const GraphNode blank{};
       const PortKind in = portKind(*t, blank, t->inputs.front()), out = portKind(*t, blank, t->outputs.front());
       if ((in == PortKind::Audio || in == PortKind::Stereo) && (out == PortKind::Audio || out == PortKind::Stereo)) available.insert(name);
@@ -1057,7 +1091,7 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
   }
   if (!state.replacing.empty()) {   // the replace menu: the type the node becomes
     std::set<std::string> available;
-    for (const std::string& name : types.typeNames()) if (name != "out" && name != "tempo") available.insert(name);
+    for (const std::string& name : types.typeNames()) if (placeable(state, name)) available.insert(name);
     const std::string name = drawInsertMenu(state.replaceMenu, "replacenode", available);
     if (!name.empty()) {
       std::string sample;   // a node that plays samples starts on the first one of the song

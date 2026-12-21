@@ -65,7 +65,7 @@ GraphNode readNode(const Json& n) {
   node.source = text(n, "source");
   node.parts = n.value("parts", Json());
   node.data = n.value("data", Json());
-  node.patch = n.value("patch", Json());
+  if (n.contains("patch") && n["patch"].is_object()) node.patch.set(readBildPatch(n["patch"]));
   node.keepView = n.value("keepView", false);
   if (n.contains("presetRow") && n["presetRow"].is_boolean()) node.presetRow = n["presetRow"].get<bool>() ? 1 : 0;
   if (n.contains("x") && n["x"].is_number() && n.contains("y") && n["y"].is_number()) { node.x = n["x"].get<double>(); node.y = n["y"].get<double>(); node.placed = true; }
@@ -324,6 +324,33 @@ void upgradeLfoPortUnits(Json& instruments) {
 
 // (as upgradePresetRanges in the web's src/project/presets.js)
 GraphNode graphNodeFromJson(const Json& node) { return readNode(node); }
+
+const Graph* graphNamed(const Project& project, const std::string& graphId) {
+  const std::size_t slash = graphId.find('/');
+  const Instrument* instrument = project.findInstrument(graphId.substr(0, slash));
+  if (!instrument) return nullptr;
+  if (slash == std::string::npos) return &instrument->graph;
+  for (const GraphNode& node : instrument->graph.nodes)
+    if (node.id == graphId.substr(slash + 1) && node.type == "bild") return node.patch ? &node.patch->graph : nullptr;
+  return nullptr;
+}
+
+BildPatch readBildPatch(const Json& patch) {
+  BildPatch out;
+  out.graph = readGraph(patch);
+  out.macros = patch.value("macros", Json::array());
+  out.fileNodes = patch.value("nodes", Json::array());
+  return out;
+}
+
+PatchBox::PatchBox(const PatchBox& other) : patch_(other.patch_ ? std::make_unique<BildPatch>(*other.patch_) : nullptr) {}
+PatchBox& PatchBox::operator=(const PatchBox& other) {
+  if (this != &other) patch_ = other.patch_ ? std::make_unique<BildPatch>(*other.patch_) : nullptr;
+  return *this;
+}
+PatchBox::~PatchBox() = default;
+void PatchBox::set(BildPatch value) { patch_ = std::make_unique<BildPatch>(std::move(value)); }
+void PatchBox::reset() { patch_.reset(); }
 
 int upgradePresetRanges(Json& data) {
   constexpr int kInstrumentRange = 0x1000;

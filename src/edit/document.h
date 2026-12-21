@@ -63,6 +63,9 @@ private:
 
 // A node parameter set to a value (the value the instrument starts with, as saved in the song). While a knob is dragged
 // each step folds into the one before, so a drag is a single undo.
+// "lead/gen" + "osc1" (a bild patch's graph and block) -> "lead" + "gen/osc1" (the engine's names); anything else is left alone.
+void enginePath(std::string& graphId, std::string& node);
+
 class SetParam final : public Edit {
 public:
   SetParam(std::string instrument, std::string node, std::string param, double value);
@@ -128,6 +131,22 @@ private:
 
 // The instrument a sidechain or listen node hears (its `source`); empty for none. A new source starts with all of what it plays (`parts`
 // cleared). The graph is rebuilt, so the runtime finds the new listener.
+// A bild node's macros replaced as a whole ([{ label, targets: [{ node, param, lo, hi }] }]): the instrument is rebuilt, the range
+// nodes each target becomes following.
+class SetBildMacros final : public Edit {
+public:
+  SetBildMacros(std::string instrument, std::string bild, Json macros, std::string label) : instrument_(std::move(instrument)), bild_(std::move(bild)), macros_(std::move(macros)), label_(std::move(label)) {}
+  void apply(Project& project) override;
+  void revert(Project& project) override;
+  std::string label() const override { return label_; }
+  std::string graphInstrument() const override { return instrument_; }
+
+private:
+  std::string instrument_, bild_;
+  Json macros_, old_;
+  std::string label_;
+};
+
 class SetNodeSource final : public Edit {
 public:
   SetNodeSource(std::string instrument, std::string node, std::string source) : instrument_(std::move(instrument)), node_(std::move(node)), source_(std::move(source)) {}
@@ -671,7 +690,7 @@ private:
 class SetNodeData final : public Edit {
 public:
   SetNodeData(std::string instrument, std::string node, std::string key, Json value, std::string what = "")
-      : instrument_(std::move(instrument)), node_(std::move(node)), key_(std::move(key)), value_(std::move(value)), what_(what.empty() ? key_ : std::move(what)) {}
+      : instrument_(std::move(instrument)), node_(std::move(node)), key_(std::move(key)), value_(std::move(value)), what_(what.empty() ? key_ : std::move(what)) { enginePath(instrument_, node_); }
   void apply(Project& project) override;
   void revert(Project& project) override;
   std::string label() const override { return "Edit " + what_; }

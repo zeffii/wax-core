@@ -71,6 +71,11 @@ struct GraphViewState {
   NodeTrailState trail;      // the quick-node trail at the right edge
   std::string editCode;      // set by a genexpr / genline node's right-click "edit code"; the caller opens the code window and clears it
   std::string deleteNode;    // set by the right-click menu; the caller never needs to clear it
+  // The bild popup's look (graph/circuit_symbols): blocks drawn as circuit symbols, their names only when hovered or chosen (or always, with
+  // `names`), no toolbar or quick-node trail (the popup has its palette), and only the node types `allowType` takes in its menus.
+  bool circuit = false;
+  bool names = false;
+  std::function<bool(const std::string&)> allowType;
 };
 
 // `picked` is the node chosen (in/out). As in the web app: drag from an output port to an input port (or the other way from a free input);

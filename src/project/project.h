@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,28 @@ struct Song {
   Json raw;                // everything the song holds, for the parts not read into fields yet (loop, nodeseq, ...)
 };
 
+struct BildPatch;
+
+// A bild node's patch, held by value (a copy of the node copies the patch; see BildPatch below).
+class PatchBox {
+public:
+  PatchBox() = default;
+  PatchBox(const PatchBox& other);
+  PatchBox& operator=(const PatchBox& other);
+  PatchBox(PatchBox&&) noexcept = default;
+  PatchBox& operator=(PatchBox&&) noexcept = default;
+  ~PatchBox();
+  explicit operator bool() const { return static_cast<bool>(patch_); }
+  BildPatch* get() const { return patch_.get(); }
+  BildPatch* operator->() const { return patch_.get(); }
+  BildPatch& operator*() const { return *patch_; }
+  void set(BildPatch value);
+  void reset();
+
+private:
+  std::unique_ptr<BildPatch> patch_;
+};
+
 struct GraphNode {
   std::string id;
   std::string type;
@@ -49,7 +72,7 @@ struct GraphNode {
   int presetRow = -1;                // its parameter view shows the song preset row: -1 as the node type has it (presetRowDefault), 0 off, 1 on
   bool placed = false;               // the file gave a position (else the view lays the node out)
   Json data;                         // what a node carries besides parameters (a drawn wave, a chord list, ...), or null
-  Json patch;                        // a bild node's own patch of building blocks (graph/compile.cpp: expandBuilders), or null
+  PatchBox patch;                    // a bild node's own patch of building blocks (graph/compile.cpp: expandBuilders), or empty
 
   // The value the graph sets for a parameter, or `fallback` when it sets none.
   double param(const std::string& name, double fallback) const;
@@ -66,6 +89,15 @@ struct Graph {
   int voices = 1;          // copies of the graph that play notes at once
   int tune = 0;            // semitones every note is moved by on its way in (the machine's master tune), -48..48
   bool neverSleeps = false;
+};
+
+// A bild node's patch: a graph of building blocks (its bildout node is the bild node's out), and its macros (the bild node's knobs m1..m8,
+// each driving block parameters over a range: [{ label, targets: [{ node, param, lo, hi }] }], as written). `fileNodes` is the patch's
+// nodes as the file had them, so what the editor does not know about them is saved again.
+struct BildPatch {
+  Graph graph;
+  Json macros = Json::array();
+  Json fileNodes = Json::array();
 };
 
 // A parameter shown as a pattern column.
@@ -176,6 +208,10 @@ Lane blankLane(const std::string& laneId, const std::string& instrumentId);
 void upgradeLfoPortUnits(Json& instruments);
 // A graph node as the file writes it (a bild patch's blocks are read with it too).
 GraphNode graphNodeFromJson(const Json& node);
+BildPatch readBildPatch(const Json& patch);
+// An instrument's graph by its id, or a bild node's patch by "instrument/bild"; nullptr when there is none.
+const Graph* graphNamed(const Project& project, const std::string& graphId);   // a patch as the file writes it
+Json writeBildPatch(const BildPatch& patch);   // ...and back
 // Songs saved before web 893 numbered presets from 0; those become 10xx (instrument presets) and the 00 cells recalling them follow.
 // `data` is the whole file (or { instruments: { one: def } } for an instrument file). Returns how many presets were renumbered.
 int upgradePresetRanges(Json& data);
