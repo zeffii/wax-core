@@ -55,6 +55,14 @@ void registerBild(NodeRegistry& registry) {
   macros.params = macroParams();
   macros.create = [](const NodeContext&) { return std::make_unique<Macros>(); };
   registry.add(std::move(macros));
+
+  NodeType out;   // the patch's out, inside a bild patch only (the compiler takes it out)
+  out.type = "bildout";
+  out.inputs = {"in"};
+  out.outputs = {};
+  out.master = true;
+  out.create = [](const NodeContext&) { return std::make_unique<Silent>(); };
+  registry.add(std::move(out));
 }
 
 }  // namespace wax

@@ -107,8 +107,10 @@ Graph expandBuilders(const Graph& source) {
     graph.nodes.push_back(macros);
     const Json patch = n.patch.is_object() ? n.patch : Json::object();
     std::vector<GraphNode> blocks;
+    std::set<std::string> outs;   // the patch's bildout nodes: what is wired into one is the bild node's out (not a node of the graph)
     for (const Json& b : patch.value("nodes", Json::array())) {
       GraphNode block = graphNodeFromJson(b);
+      if (block.type == "bildout") { outs.insert(block.id); continue; }
       if (forbidden.count(block.type)) throw problem("a bild patch cannot hold a \"" + block.type + "\" node (in \"" + id + "\")");
       blocks.push_back(std::move(block));
     }
@@ -116,8 +118,8 @@ Graph expandBuilders(const Graph& source) {
     for (const Json& c : patch.value("connections", Json::array())) {
       const Endpoint from = splitEndpoint(c.at(0).get<std::string>());
       const std::string to = c.at(1).get<std::string>();
-      if (to == "out") { sources.push_back(id + "/" + from.node + "." + from.port); continue; }
-      const Endpoint toEnd = splitEndpoint(to);
+      const Endpoint toEnd = to == "out" ? Endpoint{} : splitEndpoint(to);
+      if (to == "out" || outs.count(toEnd.node)) { sources.push_back(id + "/" + from.node + "." + from.port); continue; }
       graph.connections.push_back({id + "/" + from.node + "." + from.port, id + "/" + toEnd.node + "." + toEnd.port});
     }
     const Json macroList = patch.value("macros", Json::array());

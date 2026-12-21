@@ -1139,3 +1139,14 @@ WAX_TEST("document", testMetaCmdColumn) {
   check(back.findInstrument("keyspre")->metaColumns.front().role == "cmd", "saved and read back");
   std::printf("ok: meta cmd column\n");
 }
+
+// A new bild node starts with the web's fresh patch: an oscillator, an envelope, a level and the patch's out.
+WAX_TEST("document", testBildFreshPatch) {
+  wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/bild.wax"));
+  const std::string inst = doc.project().lanes.back().instrument;
+  doc.apply(std::make_unique<wax::AddNode>(inst, "bild", "bild9", 10, 10));
+  const wax::Instrument* i = doc.project().findInstrument(inst);
+  const auto n = std::find_if(i->graph.nodes.begin(), i->graph.nodes.end(), [](const wax::GraphNode& g) { return g.id == "bild9"; });
+  check(n != i->graph.nodes.end() && n->patch.is_object() && n->patch["nodes"].size() == 4 && n->patch["nodes"][3]["type"] == "bildout", "a fresh patch with its out node");
+  std::printf("ok: bild fresh patch\n");
+}

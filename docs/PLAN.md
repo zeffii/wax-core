@@ -511,7 +511,7 @@ Steps (each its own build, web first, then native, parity test per step):
    Compile flattens the patch into the instrument graph per voice (prefixed ids, e.g. `bild/osc1`), so it reuses every existing
    block and its DSP; macros become the node's own parameters, each driving one or more inner parameters (with range).
    Recompiling on each wiring change rebuilds only that instrument (as graph edits do now).
-2. **The popup editor** (web, then native): the block palette (ports, sources, shapes, filters, level/wave, math; only building-block
+2. **The popup editor** (web 904 done; native: the engine reads the popup's form (bildout node) and a new node gets the fresh patch, the popup itself still to port): the block palette (ports, sources, shapes, filters, level/wave, math; only building-block
    types), the patch canvas with the instrument graph's wiring rules, the selected block's knobs, the macro list (right-click a knob:
    make it a macro). Loops refused at the wire.
 3. **The outer node**: its macros as knobs, exposable as pattern columns, modulatable, saved by song presets (20xx: the whole patch's

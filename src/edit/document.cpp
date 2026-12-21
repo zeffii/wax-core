@@ -1314,12 +1314,25 @@ void SetLoop::revert(Project& project) {
   if (before_.is_null()) project.song.raw.erase("loop"); else project.song.raw["loop"] = before_;
 }
 
+// What a new bild node starts with (as freshPatch in the web's graph/bild.js): an oscillator through a level an envelope opens, into
+// the patch's out.
+static Json freshBildPatch() {
+  return Json::parse(R"({"nodes": [
+    {"id": "osc1", "type": "osc", "x": 20, "y": 40},
+    {"id": "env1", "type": "env", "x": 20, "y": 130},
+    {"id": "gain1", "type": "gain", "ports": ["gain"], "params": {"gain": 0}, "x": 190, "y": 60},
+    {"id": "out", "type": "bildout", "x": 350, "y": 60}],
+    "connections": [["osc1.out", "gain1.in"], ["env1.out", "gain1.@gain"], ["gain1.out", "out.in"]],
+    "macros": []})");
+}
+
 void AddNode::apply(Project& project) {
   GraphNode node;
   node.id = id_;
   node.type = type_;
   node.params = Json::object();
   node.x = x_; node.y = y_; node.placed = true;
+  if (type_ == "bild") node.patch = freshBildPatch();
   graphOf(project, instrument_).nodes.push_back(std::move(node));
 }
 
