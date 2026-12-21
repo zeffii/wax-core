@@ -278,6 +278,40 @@ void drawCell(ImDrawList* draw, const Geometry& g, const Lane& lane, int row, fl
   draw->PopClipRect();
 }
 
+// A lane's mutes and note-off markers, as the web draws them: the rows a mute flip silences are faded and hatched; the row of a flip
+// says <mute> (red) or <play> (green), the row of a note-off marker <off>, at the cell's right.
+void drawMuteMarks(ImDrawList* draw, const Geometry& g, const Lane& lane, float left, float width) {
+  if (lane.mutes.empty() && lane.offs.empty()) return;
+  std::vector<int> flips = lane.mutes;
+  std::sort(flips.begin(), flips.end());
+  const auto mutedAt = [&](int tick) { return (std::upper_bound(flips.begin(), flips.end(), tick) - flips.begin()) % 2 == 1; };
+  const auto within = [&](const std::vector<int>& ticks, int t0) { return std::any_of(ticks.begin(), ticks.end(), [&](int t) { return t >= t0 && t < t0 + g.cell; }); };
+  const float right = left + width - 2 * g.scale;
+  const ImU32 sheet = ImGui::GetColorU32(ImGuiCol_ChildBg);
+  for (int r = g.first; r <= g.last; ++r) {
+    const int t0 = r * g.cell;
+    const float y = g.rowTop(r);
+    const bool muted = mutedAt(t0);
+    if (muted) {   // faded, with thin diagonal lines
+      const ImVec2 from(left + 2 * g.scale, y), to(right, y + g.rowHeight);
+      draw->AddRectFilled(from, to, withAlpha(sheet, 140));
+      draw->PushClipRect(from, to, true);
+      const float step = 5 * g.scale;
+      for (float x = from.x - g.rowHeight; x < to.x; x += step) draw->AddLine(ImVec2(x, to.y), ImVec2(x + g.rowHeight, from.y), withAlpha(kText, 40), g.scale);
+      draw->PopClipRect();
+    }
+    std::string label;
+    if (within(lane.offs, t0)) label += "<off>";
+    if (within(lane.mutes, t0)) label += muted ? "<mute>" : "<play>";
+    if (label.empty()) continue;
+    const ImVec2 size = ImGui::CalcTextSize(label.c_str());
+    const ImVec2 at(right - size.x - 3 * g.scale, y + g.scale);
+    const ImU32 back = !within(lane.mutes, t0) ? accentAlpha(110) : muted ? IM_COL32(217, 65, 65, 115) : IM_COL32(46, 184, 115, 102);
+    draw->AddRectFilled(ImVec2(at.x - g.scale, y), ImVec2(at.x + size.x + g.scale, y + g.rowHeight), back);
+    draw->AddText(at, kText, label.c_str());
+  }
+}
+
 // The lane's marks over its cells: the selected block's tint, the clicked pattern's rectangle, the cursor cell.
 void drawLaneMarks(ImDrawList* draw, const Geometry& g, const Lane& lane, int laneIndex, float left, float width, bool selected, const SequenceState& state) {
   const SequenceBlock& block = state.block;
@@ -313,6 +347,7 @@ void drawLanes(ImDrawList* draw, const Geometry& g, const Project& project, Curv
     for (int r = g.first; r <= g.last; ++r) drawCell(draw, g, lane, r, left, width, dimAlpha(50), dimAlpha(140), pictures, pictureOptions);   // (every lane alike: the picked lane is shown by its head, the picked pattern by its rectangle)
     if (withPictures) draw->ChannelsSetCurrent(kTop);
     curves.draw(draw, lane, selected);
+    drawMuteMarks(draw, g, lane, left, width);
     drawLaneMarks(draw, g, lane, laneIndex, left, width, selected, state);
     left += width;
   }
