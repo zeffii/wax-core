@@ -87,6 +87,9 @@ public:
 
   // Which machines each meta machine plays. Replaces what was set before.
   void setMetaSources(const std::map<std::string, std::vector<std::string>>& map);
+  // Audio thread (the sequencer): an instrument whose lane is muted plays no notes it hears from another (listen) either; cleared when stopped.
+  void setListenerMuted(const std::string& instrument, bool muted) { if (muted) mutedListeners_.insert(instrument); else mutedListeners_.erase(instrument); }
+  void clearListenerMutes() { mutedListeners_.clear(); }
   // The same from the window thread while the audio runs (a meta machine's columns edited): taken at the start of a block.
   void queueMetaSources(std::map<std::string, std::vector<std::string>> map);
   void applyMetaSources();   // audio thread, at the start of a block
@@ -186,6 +189,7 @@ private:
   std::set<std::string> killed_;       // faded out and reset: not run until a note-on
   std::set<std::string> dying_;        // their kill fade has just finished: reset at the start of the next block
   std::set<std::string> following_;    // instruments whose notes are being passed on right now (a loop of listeners stops where it closes)
+  std::set<std::string> mutedListeners_;   // instruments whose lane is muted right now (a mute flip, its M, another lane's solo): they hear no new notes either
   std::map<std::string, std::vector<std::string>> metaTargets_;
   std::optional<std::vector<std::string>> order_;
   struct Plan;

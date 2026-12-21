@@ -301,7 +301,9 @@ void Sequencer::releaseAll() {
   for (auto& lane : lanes_) {
     allOff(*lane);
     std::fill(lane->prev.begin(), lane->prev.end(), -1);
+    lane->muted = false;   // (looked at again at the next tick played)
   }
+  runtime_.clearListenerMutes();   // stopped: the keyboard and MIDI reach every listener
 }
 
 // implied: the release comes from a new note in the same column, not from a note off in the pattern.
@@ -399,6 +401,7 @@ void Sequencer::playRow(LaneState& lane) {
   if (muted != lane.muted) {
     lane.muted = muted;
     if (muted) { allOff(lane); std::fill(lane.prev.begin(), lane.prev.end(), -1); }
+    if (lane.targets.empty()) runtime_.setListenerMuted(lane.instrument, muted);   // the instrument stops playing the notes it hears from another (listen) too
   }
   if (muted) return;
 

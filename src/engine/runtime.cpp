@@ -432,7 +432,7 @@ void GraphRuntime::passOn(const std::string& instrument, const NoteEvent& event)
     const auto moved = [&](int note) { return std::min(127, std::max(0, note + shift)); };
     NoteEvent out = event;
     if (event.type == NoteType::On) {
-      if (!on) continue;
+      if (!on || mutedListeners_.count(f.id)) continue;   // (a muted lane's instrument does not play what it hears)
       out.note = moved(event.note);
       out.vel = std::min(1.0, event.vel * scale);
       out.from = event.from >= 0 ? moved(event.from) : event.from;
