@@ -279,7 +279,8 @@ void drawCell(ImDrawList* draw, const Geometry& g, const Lane& lane, int row, fl
 }
 
 // A lane's mutes and note-off markers, as the web draws them: the rows a mute flip silences are faded and hatched; the row of a flip
-// says <mute> (red) or <play> (green), the row of a note-off marker <off>, at the cell's right.
+// has an icon at the cell's right: a red crossed speaker (muted from here) or a green play triangle (plays again), and a note-off
+// marker two bars.
 void drawMuteMarks(ImDrawList* draw, const Geometry& g, const Lane& lane, float left, float width) {
   if (lane.mutes.empty() && lane.offs.empty()) return;
   std::vector<int> flips = lane.mutes;
@@ -300,15 +301,29 @@ void drawMuteMarks(ImDrawList* draw, const Geometry& g, const Lane& lane, float 
       for (float x = from.x - g.rowHeight; x < to.x; x += step) draw->AddLine(ImVec2(x, to.y), ImVec2(x + g.rowHeight, from.y), withAlpha(kText, 40), g.scale);
       draw->PopClipRect();
     }
-    std::string label;
-    if (within(lane.offs, t0)) label += "<off>";
-    if (within(lane.mutes, t0)) label += muted ? "<mute>" : "<play>";
-    if (label.empty()) continue;
-    const ImVec2 size = ImGui::CalcTextSize(label.c_str());
-    const ImVec2 at(right - size.x - 3 * g.scale, y + g.scale);
-    const ImU32 back = !within(lane.mutes, t0) ? accentAlpha(110) : muted ? IM_COL32(217, 65, 65, 115) : IM_COL32(46, 184, 115, 102);
-    draw->AddRectFilled(ImVec2(at.x - g.scale, y), ImVec2(at.x + size.x + g.scale, y + g.rowHeight), back);
-    draw->AddText(at, kText, label.c_str());
+    // the icons, right-aligned: a crossed speaker where the lane goes quiet, a play triangle where it comes back, two bars for a note off
+    const bool flip = within(lane.mutes, t0), off = within(lane.offs, t0);
+    if (!flip && !off) continue;
+    const float h = ImGui::GetTextLineHeight() * 0.62f, iconW = h * 1.15f, cy = y + g.rowHeight * 0.5f;
+    float x = right - 4 * g.scale - iconW;
+    if (flip) {
+      if (muted) {
+        const ImU32 red = IM_COL32(222, 72, 72, 255);
+        const float l = x, u = cy - h * 0.5f;
+        draw->AddRectFilled(ImVec2(l, cy - h * 0.18f), ImVec2(l + h * 0.22f, cy + h * 0.18f), red);
+        draw->AddTriangleFilled(ImVec2(l + h * 0.2f, cy - h * 0.18f), ImVec2(l + h * 0.55f, u), ImVec2(l + h * 0.55f, u + h), red);
+        draw->AddTriangleFilled(ImVec2(l + h * 0.2f, cy - h * 0.18f), ImVec2(l + h * 0.55f, u + h), ImVec2(l + h * 0.2f, cy + h * 0.18f), red);
+        draw->AddLine(ImVec2(l + h * 0.72f, cy - h * 0.25f), ImVec2(l + h * 1.08f, cy + h * 0.25f), red, 1.3f * g.scale);
+        draw->AddLine(ImVec2(l + h * 1.08f, cy - h * 0.25f), ImVec2(l + h * 0.72f, cy + h * 0.25f), red, 1.3f * g.scale);
+      } else {
+        draw->AddTriangleFilled(ImVec2(x + h * 0.25f, cy - h * 0.5f), ImVec2(x + h * 1.05f, cy), ImVec2(x + h * 0.25f, cy + h * 0.5f), IM_COL32(50, 180, 110, 255));
+      }
+      x -= iconW + 3 * g.scale;
+    }
+    if (off) {
+      draw->AddLine(ImVec2(x + h * 0.15f, cy - h * 0.2f), ImVec2(x + h * 1.05f, cy - h * 0.2f), kAccent, 1.5f * g.scale);
+      draw->AddLine(ImVec2(x + h * 0.15f, cy + h * 0.2f), ImVec2(x + h * 1.05f, cy + h * 0.2f), kAccent, 1.5f * g.scale);
+    }
   }
 }
 
