@@ -111,9 +111,9 @@ void CurveView::draw(ImDrawList* draw, const Lane& lane, bool selected) {
   const float thin = 1.4f * scale_;
   const int ticks0 = std::max(0, firstTick_), ticks1 = std::min(static_cast<int>(project_->song.length), lastTick_);
   const auto pointAt = [&](std::size_t i, double tick) { return ImVec2(xOf(box, curveSegmentValue(curve.pts[i].t, curve.pts[i].v, curve.pts[i + 1].t, curve.pts[i + 1].v, curve.kindAt(i), tick)), yOf(tick)); };
-  const auto dotted = [&](ImVec2 p, ImVec2 q, ImU32 colour) {
-    const int dots = std::max(2, static_cast<int>(distance(p, q) / (5 * scale_)));
-    for (int d = 0; d < dots; d += 2) draw->AddLine(ImVec2(p.x + (q.x - p.x) * d / dots, p.y + (q.y - p.y) * d / dots), ImVec2(p.x + (q.x - p.x) * (d + 1) / dots, p.y + (q.y - p.y) * (d + 1) / dots), colour, 1.2f * scale_);
+  const auto dotted = [&](ImVec2 p, ImVec2 q, ImU32 colour) {   // round dots, one every 5 pixels (the web's 1 4 dash with round caps)
+    const int dots = std::max(1, static_cast<int>(distance(p, q) / (5 * scale_)));
+    for (int d = 0; d <= dots; d++) draw->AddCircleFilled(ImVec2(p.x + (q.x - p.x) * d / dots, p.y + (q.y - p.y) * d / dots), 1.1f * scale_, colour, 8);
   };
   // the samples of segment i inside the view, at four a row
   const auto samples = [&](std::size_t i) {
@@ -149,7 +149,7 @@ void CurveView::draw(ImDrawList* draw, const Lane& lane, bool selected) {
     const CurvePoint &a = curve.pts[i], &b = curve.pts[i + 1];
     if (b.t < ticks0 || a.t > ticks1) continue;
     if (curve.kindAt(i) == 'g') {   // a gap: the curve is not there; a faint dotted chord shows where it would go
-      dotted(ImVec2(xOf(box, a.v), yOf(a.t)), ImVec2(xOf(box, b.v), yOf(b.t)), withAlpha(kText, 90));
+      dotted(ImVec2(xOf(box, a.v), yOf(a.t)), ImVec2(xOf(box, b.v), yOf(b.t)), withAlpha(kText, 150));
       continue;
     }
     const bool picked = selected_.kind == Hit::Segment && selected_.lane == li && selected_.index == static_cast<int>(i);
