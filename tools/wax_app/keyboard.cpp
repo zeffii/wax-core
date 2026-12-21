@@ -342,7 +342,8 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         std::string instrumentId;
         for (const Lane& l : doc.project().lanes) if (l.id == editor.lane()) instrumentId = l.instrument;
         const bool wrote = editor.writeLive([&](const Column& column) -> std::optional<double> {
-          const std::string address = instrumentId + "." + column.node + "." + column.param;
+          const std::string owner = column.target.empty() ? instrumentId : column.target;   // a meta machine's column reads the machine it drives
+          const std::string address = owner + "." + column.node + "." + column.param;
           if (player.engine().registry().slotOf(address) < 0) return std::nullopt;
           return player.engine().registry().get(address);
         }, true);
@@ -425,7 +426,8 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         for (const Lane& l : doc.project().lanes) if (l.id == editor.lane()) instrumentId = l.instrument;
         const bool whole = false;   // (Ctrl+Space, above: the whole row)
         const bool wrote = editor.writeLive([&](const Column& column) -> std::optional<double> {
-          const std::string address = instrumentId + "." + column.node + "." + column.param;
+          const std::string owner = column.target.empty() ? instrumentId : column.target;   // a meta machine's column reads the machine it drives
+          const std::string address = owner + "." + column.node + "." + column.param;
           if (player.engine().registry().slotOf(address) < 0) return std::nullopt;
           return player.engine().registry().get(address);
         }, whole);
