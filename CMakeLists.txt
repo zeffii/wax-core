@@ -124,6 +124,9 @@ add_library(waxcore
   src/nodes/piano2.cpp
   src/nodes/pianosim.cpp
   src/nodes/orrery.cpp
+  src/nodes/piano3.cpp
+  src/nodes/piano3_board.cpp
+  src/nodes/piano3_knock.cpp
   src/nodes/wave_table_data.cpp
   src/nodes/tape.cpp
   src/nodes/circuit.cpp
@@ -264,7 +267,7 @@ target_link_libraries(wax-compare PRIVATE waxcore)
 # Tests: one plain program, run by `ctest`.
 enable_testing()
 add_executable(wax-tests tests/main.cpp tests/support.cpp
-  tests/core_tests.cpp tests/document_tests.cpp tests/curves_tests.cpp tests/graph_tests.cpp tests/samples_tests.cpp tests/import_tests.cpp tests/nodes_tests.cpp tests/orrery_tests.cpp tests/render_tests.cpp)
+  tests/core_tests.cpp tests/document_tests.cpp tests/curves_tests.cpp tests/graph_tests.cpp tests/samples_tests.cpp tests/import_tests.cpp tests/nodes_tests.cpp tests/orrery_tests.cpp tests/piano3_tests.cpp tests/render_tests.cpp)
 target_include_directories(wax-tests PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(wax-tests PRIVATE waxcore)
 target_compile_definitions(wax-tests PRIVATE WAX_TEST_SONGS="${CMAKE_SOURCE_DIR}/tests/songs")

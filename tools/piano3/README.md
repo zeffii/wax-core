@@ -1,0 +1,9 @@
+# How Piano 3's numbers were made
+The workshop, not part of the build: the scripts as they were used, in the order they grew. They need Python with numpy, scipy and matplotlib, ffmpeg, a C++ compiler, and the
+Salamander Grand Piano recordings by Alexander Holm (CC-BY 3.0, github.com/sfzinstruments/salamandergrandpiano) as `recordings/` in this folder. Run them from here.
+
+1. `board.py`, `board_modes.py`: simulate the soundboard (some minutes). `voicing.py`, `damped.py 25`: its overall tone and damping.
+2. `strings.cpp` (build it as `strings`): the strings and hammer. `nfit.py KEY`: tunes one key to the recordings (`nfitKEY.json`).
+3. `shape.py`: colour, bloom and stereo between the strike and the tail (`shape.json`). `sixth.py`: the knock (`knock.json`).
+4. `export.py`: writes `src/nodes/piano3_tables.inc`. `node.cpp` plays the node outside Wax; `level.py` evens out the keys (`keylevel.json`), then export again. `nodechk.py` compares the node with
+   the prototype and the recordings.

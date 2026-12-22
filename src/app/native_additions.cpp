@@ -73,6 +73,27 @@ const std::vector<ParamNote> kParamNotes = {
   {"orrery", "vowel#", "For the vowel filter: 0 a, 1 e, 2 i, 3 o, 4 u, and the values between blend."},
   {"orrery", "modtime", "How long the drawing of the matrix's envelope takes."},
   {"orrery", "mod#", "The amount of this route of the matrix (edit matrix): how far, and which way, it moves its parameter. 100% is the parameter's whole range."},
+  {"piano3", "level", "The overall level."},
+  {"piano3", "vel", "How much each note's velocity sets the hammer's speed. 0: every note at full speed."},
+  {"piano3", "hard", "The hammers' felt: soft is mellow, hard is bright. In the middle it is as measured."},
+  {"piano3", "decay", "How long the strings ring, times the real piano. Heard from the next note on."},
+  {"piano3", "bright", "How long the high partials last against the low ones."},
+  {"piano3", "detune", "How far apart the strings of a key are tuned, times the real piano. High up: honky-tonk."},
+  {"piano3", "tune", "Semitones, from the next note on."},
+  {"piano3", "release", "Milliseconds for the dampers to still a string. The top keys have none."},
+  {"piano3", "pedal", "The sustain pedal. From a quarter to three quarters the dampers only brush the strings (half pedalling)."},
+  {"piano3", "soft", "The soft pedal: the hammers miss one string of each key."},
+  {"piano3", "clip", "How much the bass strings' peaks are rounded off when they are hit hard. Fades out towards A3."},
+  {"piano3", "sparkle", "Brightness put back into the bass after the clip, strongest just after the strike."},
+  {"piano3", "bloom", "How far the strings hold back behind the knock: higher sets the two further apart."},
+  {"piano3", "air", "The quiet ringing round the strings, from the case, the frame and the undamped strings. Not the knock's room."},
+  {"piano3", "width", "How wide the strings sound. 0 is mono."},
+  {"piano3", "knock", "The level of the hammer action, in dB against the real piano's. All the way down is off."},
+  {"piano3", "knocklen", "How long the dry knock is, times the real one."},
+  {"piano3", "knockroom", "How loud the knock's own room is. Only the knock goes through it: the strings, their dampers and the pedal have no part in it."},
+  {"piano3", "knocktime", "Seconds for the knock's room to die away."},
+  {"piano3", "knocktone", "The knock's room, from dark to bright."},
+  {"piano3", "knockdelay", "Milliseconds before the knock's room answers."},
   {"soundboard", "mix", "The body against the bare bridge signal."},
   {"soundboard", "length", "Milliseconds of body response: longer is a bigger, more resonant case."},
   {"soundboard", "tone", "Dark to bright wood."},
@@ -82,6 +103,8 @@ const std::vector<ParamNote> kParamNotes = {
 struct ParamUnit { const char* type; const char* param; const char* unit; };
 
 const std::vector<ParamUnit> kParamUnits = {
+  {"piano3", "vel", "%"}, {"piano3", "hard", "%"}, {"piano3", "bright", "%"}, {"piano3", "tune", "st"}, {"piano3", "release", "ms"}, {"piano3", "pedal", "%"}, {"piano3", "bloom", "%"},
+  {"piano3", "width", "%"}, {"piano3", "knock", "dB"}, {"piano3", "knocktime", "s"}, {"piano3", "knocktone", "%"}, {"piano3", "knockdelay", "ms"},
   {"orrery", "tune", "st"}, {"orrery", "fine", "ct"}, {"orrery", "glide", "ms"}, {"orrery", "tilt", "dB/oct"}, {"orrery", "odd", "%"}, {"orrery", "stretch", "%"},
   {"orrery", "speed", "Hz"}, {"orrery", "stiff", "%"}, {"orrery", "ring", "s"}, {"orrery", "strikesoft", "%"}, {"orrery", "width", "%"}, {"orrery", "focus", "Hz"},
   {"orrery", "atime", "ms"}, {"orrery", "vel", "%"}, {"orrery", "rate#", "Hz"}, {"orrery", "soft#", "%"},
@@ -92,6 +115,7 @@ const std::vector<ParamUnit> kParamUnits = {
 struct ParamChoices { const char* type; const char* param; std::vector<std::string> names; };
 
 const std::vector<ParamChoices> kParamChoices = {
+  {"piano3", "soft", {"up", "down"}}, {"piano3", "quality", {"standard", "eco"}},
   {"orrery", "reset#", {"free", "note", "song"}},
   {"orrery", "filter#", {"off", "low", "high", "band", "notch", "comb", "vowel"}},
 };
@@ -121,6 +145,8 @@ const std::vector<NativeMachine> kNativeMachines = {
    R"({"graph":{"nodes":[{"id":"piano","type":"pianosim","x":60,"y":80},{"id":"poly","type":"voices","x":260,"y":80},{"id":"out","type":"out","x":440,"y":80,"params":{"gain":0.5}}],"connections":[["piano.out","poly.in"],["poly.out","out.in"]],"voices":16},"noteColumns":6,"exposed":[{"node":"piano","param":"pedal","label":"Ped"},{"node":"piano","param":"hard","label":"Hrd"},{"node":"piano","param":"decay","label":"Dec"},{"node":"piano","param":"long","label":"Lng"}],"commands":[{"id":1,"node":"piano","param":"pedal"},{"id":2,"node":"piano","param":"hard"},{"id":3,"node":"piano","param":"decay"},{"id":4,"node":"piano","param":"long"},{"id":5,"node":"piano","param":"board"},{"id":6,"node":"piano","param":"bright"},{"id":7,"node":"piano","param":"gain"}]})"},
   {"synths/physical", "pianosimboard", "PianoSim, shared soundboard",
    R"({"graph":{"nodes":[{"id":"strings","type":"pianostring","x":60,"y":80},{"id":"poly","type":"voices","x":260,"y":80},{"id":"board","type":"soundboard","x":440,"y":80},{"id":"out","type":"out","x":620,"y":80,"params":{"gain":0.5}}],"connections":[["strings.out","poly.in"],["poly.out","board.in"],["board.out","out.in"]],"voices":16},"noteColumns":6,"exposed":[{"node":"strings","param":"pedal","label":"Ped"},{"node":"strings","param":"hard","label":"Hrd"},{"node":"strings","param":"decay","label":"Dec"},{"node":"board","param":"mix","label":"Brd"}],"commands":[{"id":1,"node":"strings","param":"pedal"},{"id":2,"node":"strings","param":"hard"},{"id":3,"node":"strings","param":"decay"},{"id":4,"node":"strings","param":"long"},{"id":5,"node":"board","param":"mix"},{"id":6,"node":"strings","param":"bright"},{"id":7,"node":"strings","param":"gain"}]})"},
+  {"synths/physical", "piano3", "Piano 3 (whole grand, knock with its own room)",
+   R"({"graph":{"nodes":[{"id":"piano","type":"piano3","x":60,"y":80},{"id":"out","type":"out","x":260,"y":80,"params":{"gain":0.5}}],"connections":[["piano.out","out.in"]]},"noteColumns":6,"exposed":[{"node":"piano","param":"pedal","label":"Ped"},{"node":"piano","param":"knock","label":"Knk"},{"node":"piano","param":"knockroom","label":"Rm"}],"commands":[{"id":1,"node":"piano","param":"pedal"},{"id":2,"node":"piano","param":"soft"},{"id":3,"node":"piano","param":"hard"},{"id":4,"node":"piano","param":"knock"},{"id":5,"node":"piano","param":"knocklen","scale":"log"},{"id":6,"node":"piano","param":"knockroom"},{"id":7,"node":"piano","param":"knocktime","scale":"log"},{"id":8,"node":"piano","param":"knocktone"},{"id":9,"node":"piano","param":"knockdelay"},{"id":10,"node":"piano","param":"bloom"},{"id":11,"node":"piano","param":"air"},{"id":12,"node":"piano","param":"clip"},{"id":13,"node":"piano","param":"sparkle"},{"id":14,"node":"piano","param":"release","scale":"log"},{"id":15,"node":"piano","param":"decay","scale":"log"},{"id":16,"node":"piano","param":"tune"}]})"},
   {"synths/physical", "orrery", "Orrery (swaying ring, orbiting LFOs)",
    R"({"graph":{"nodes":[{"id":"synth","type":"orrery","x":60,"y":80,"params":{"filter1":1}},{"id":"poly","type":"voices","x":260,"y":80},{"id":"out","type":"out","x":440,"y":80,"params":{"gain":0.5}}],"connections":[["synth.out","poly.in"],["poly.out","out.in"]],"voices":8},"noteColumns":1,"exposed":[{"node":"synth","param":"rate1","label":"Rt1"},{"node":"synth","param":"phase1","label":"Ph1"},{"node":"synth","param":"amt1","label":"Am1"},{"node":"synth","param":"tilt","label":"Tlt"},{"node":"synth","param":"cut1","label":"Cut","scale":"log"}],"commands":[{"id":1,"node":"synth","param":"phaseall"},{"id":2,"node":"synth","param":"phase1"},{"id":3,"node":"synth","param":"phase2"},{"id":4,"node":"synth","param":"phase3"},{"id":5,"node":"synth","param":"phase4"},{"id":6,"node":"synth","param":"rate1"},{"id":7,"node":"synth","param":"rate2"},{"id":8,"node":"synth","param":"speed","scale":"log"},{"id":9,"node":"synth","param":"ring","scale":"log"},{"id":10,"node":"synth","param":"stretch"},{"id":11,"node":"synth","param":"width"},{"id":12,"node":"synth","param":"atime","scale":"log"},{"id":13,"node":"synth","param":"cut1","scale":"log"},{"id":14,"node":"synth","param":"res1"},{"id":15,"node":"synth","param":"slope1"},{"id":16,"node":"synth","param":"split1"},{"id":17,"node":"synth","param":"cut2","scale":"log"},{"id":18,"node":"synth","param":"res2"},{"id":19,"node":"synth","param":"vowel1"},{"id":20,"node":"synth","param":"modtime","scale":"log"},{"id":21,"node":"synth","param":"mod1"},{"id":22,"node":"synth","param":"mod2"},{"id":23,"node":"synth","param":"mod3"},{"id":24,"node":"synth","param":"mod4"}]})"},
 };
@@ -128,6 +154,7 @@ const std::vector<NativeMachine> kNativeMachines = {
 const std::vector<NativeMenuNode> kNativeMenuNodes = {
   {"pianosim", "Sources", "Synths", "rounded", "piano2"},       // the keys with a string swinging over them
   {"pianostring", "Sources", "Synths", "rounded", "string"},     // the string on its own
+  {"piano3", "Sources", "Synths", "rounded", "piano2"},
   {"orrery", "Sources", "Synths", "rounded", "padsynth"},        // a ring that sways
   {"soundboard", "Effects", "Space", "box", "plate"},            // a board that rings
 };

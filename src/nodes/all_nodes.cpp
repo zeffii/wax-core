@@ -106,6 +106,7 @@ const NodeRegistry& builtinNodes() {
     registerPiano2(r);
     registerPianoSim(r);
   registerOrrery(r);
+  registerPiano3(r);
     registerTape(r);
     registerCircuit(r);
     registerString(r);

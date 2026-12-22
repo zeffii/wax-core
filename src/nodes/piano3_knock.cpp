@@ -1,0 +1,178 @@
+#include "nodes/piano3_knock.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <mutex>
+
+#include "nodes/fft.h"
+#include "nodes/piano3_strings.h"
+
+namespace wax::piano3 {
+namespace {
+
+constexpr double kBandEdges[kKnockBands][2] = {{60, 250}, {250, 700}, {700, 1800}, {1800, 4500}, {4500, 12000}};
+constexpr double kAnchors[3] = {39, 57, 75};                         // the keys the knock was measured round
+constexpr double kHarder[kKnockBands] = {0, 0, 2, 6, 9};             // dB a hard blow's bands gain on a middling one's, beyond the note itself
+constexpr int kNoiseLength = 1 << 16;
+
+std::shared_ptr<const KnockNoise> makeNoise(double sampleRate) {
+  auto made = std::make_shared<KnockNoise>();
+  const FftPlan& plan = fftPlan(kNoiseLength);
+  std::uint32_t x = 88172645u;
+  const auto spectrum = [&](std::vector<double>& re, std::vector<double>& im) {
+    re.assign(kNoiseLength, 0.0);
+    im.assign(kNoiseLength, 0.0);
+    for (double& r : re) for (int i = 0; i < 4; i++) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; r += x / 4294967296.0 - 0.5; }
+    plan.run(re.data(), im.data());
+  };
+  for (std::size_t b = 0; b < kKnockBands; b++) {
+    std::vector<double> midRe, midIm, sideRe, sideIm;
+    spectrum(midRe, midIm);
+    spectrum(sideRe, sideIm);
+    const double low = kBandEdges[b][0], high = std::min(kBandEdges[b][1], 0.45 * sampleRate);
+    for (std::size_t k = 0; k < midRe.size(); k++) {
+      const double hz = static_cast<double>(std::min(k, midRe.size() - k)) * sampleRate / kNoiseLength;
+      const double off = hz > 0 ? (hz * hz - low * high) / (hz * (high - low)) : 1e9, pass = 1 / std::sqrt(1 + std::pow(off * off, 5));
+      for (std::vector<double>* v : {&midRe, &midIm, &sideRe, &sideIm}) (*v)[k] *= pass;
+    }
+    plan.run(midRe.data(), midIm.data(), true);
+    plan.run(sideRe.data(), sideIm.data(), true);
+    for (int ear = 0; ear < 2; ear++) {
+      std::vector<float>& out = made->ear[ear][b];
+      out.resize(kNoiseLength);
+      double power = 0;
+      for (std::size_t i = 0; i < out.size(); i++) { const double v = midRe[i] + (ear == 0 ? 0.45 : -0.45) * sideRe[i]; out[i] = static_cast<float>(v); power += v * v; }
+      const float level = static_cast<float>(1 / std::sqrt(power / kNoiseLength));
+      for (float& v : out) v *= level;
+    }
+  }
+  return made;
+}
+
+double alongAnchors(const float* table, int key, std::size_t band) {   // table: [anchor * bands + band]
+  const auto at = [&](std::size_t a) { return static_cast<double>(table[a * kKnockBands + band]); };
+  if (key <= kAnchors[1]) { const double a = std::clamp((key - kAnchors[0]) / (kAnchors[1] - kAnchors[0]), 0.0, 1.0); return at(0) * (1 - a) + at(1) * a; }
+  const double a = std::clamp((key - kAnchors[1]) / (kAnchors[2] - kAnchors[1]), 0.0, 1.0);
+  return at(1) * (1 - a) + at(2) * a;
+}
+
+// How loud a note of this key and velocity is (dB, over its first third of a second): the knock is measured against it.
+double noteLoudness(int key, double velocity) {
+  static constexpr double kAt[4] = {0.2, 0.5, 0.8, 1};
+  const auto at = [&](int i) { return static_cast<double>(kLoudness[(key - kLowestKey) * 4 + i]); };
+  int i = 0;
+  while (i < 2 && velocity > kAt[i + 1]) i++;
+  return at(i) + (velocity - kAt[i]) / (kAt[i + 1] - kAt[i]) * (at(i + 1) - at(i));
+}
+
+}  // namespace
+
+std::shared_ptr<const KnockNoise> knockNoise(double sampleRate) {
+  static std::mutex guard;
+  static std::map<double, std::shared_ptr<const KnockNoise>> known;
+  const std::lock_guard<std::mutex> lock(guard);
+  std::shared_ptr<const KnockNoise>& found = known[sampleRate];
+  if (!found) found = makeNoise(sampleRate);
+  return found;
+}
+
+Knocks::Knocks(double sampleRate) : sampleRate_(sampleRate), noise_(knockNoise(sampleRate)) {}
+
+void Knocks::strike(int key, double velocity, const KnockSettings& settings) {
+  if (settings.level <= 0) return;
+  Knock& k = knocks_[nextKnock_];
+  nextKnock_ = (nextKnock_ + 1) % kMost;
+  dice_ ^= dice_ << 13;
+  dice_ ^= dice_ >> 17;
+  dice_ ^= dice_ << 5;
+  k.on = true;
+  k.at = dice_ % kNoiseLength;   // no two knocks alike
+  k.rise = 0;
+  const double note = noteLoudness(key, velocity);
+  for (std::size_t b = 0; b < kKnockBands; b++) {
+    const double level = note + alongAnchors(kKnockLevel, key, b) + kHarder[b] * (velocity - 0.52) / 0.45;
+    k.level[b] = static_cast<float>(settings.level * std::pow(10.0, level / 20) * std::sqrt(0.5));
+    k.fade[b] = static_cast<float>(std::exp(-1 / (alongAnchors(kKnockLength, key, b) * settings.length * sampleRate_)));
+  }
+}
+
+void Knocks::add(float* left, float* right, int n) {
+  const float rise = static_cast<float>(1 - std::exp(-1 / (0.0009 * sampleRate_)));
+  for (Knock& k : knocks_) {
+    if (!k.on) continue;
+    for (int i = 0; i < n; i++) {
+      k.rise += rise * (1 - k.rise);
+      float l = 0, r = 0;
+      for (std::size_t b = 0; b < kKnockBands; b++) {
+        l += noise_->ear[0][b][k.at] * k.level[b];
+        r += noise_->ear[1][b][k.at] * k.level[b];
+        k.level[b] *= k.fade[b];
+      }
+      left[i] += l * k.rise;
+      right[i] += r * k.rise;
+      k.at = (k.at + 1) % kNoiseLength;
+    }
+    k.on = *std::max_element(k.level.begin(), k.level.end()) > 1e-6f;
+  }
+}
+
+bool Knocks::sounding() const { return std::any_of(knocks_.begin(), knocks_.end(), [](const Knock& k) { return k.on; }); }
+
+void Knocks::clear() { for (Knock& k : knocks_) k.on = false; }
+
+KnockRoom::KnockRoom(double sampleRate) : sampleRate_(sampleRate) {
+  static constexpr double kMs[kLines] = {5.3, 7.1, 8.9, 11.3, 13.7, 16.1, 19.3, 22.7};   // (no two in a simple ratio)
+  for (std::size_t i = 0; i < kLines; i++) line_[i].assign(static_cast<std::size_t>(kMs[i] * 0.001 * sampleRate), 0.0f);
+  for (auto& b : before_) b.assign(static_cast<std::size_t>(0.2 * sampleRate) + 1, 0.0f);
+}
+
+void KnockRoom::set(const RoomSettings& settings) {
+  if (set_ && settings == settings_) return;
+  set_ = true;
+  settings_ = settings;
+  double kept = 0;
+  for (std::size_t i = 0; i < kLines; i++) {
+    gain_[i] = static_cast<float>(std::exp(-6.9 * static_cast<double>(line_[i].size()) / sampleRate_ / std::max(0.02, settings.seconds)));
+    kept += gain_[i] * gain_[i] / kLines;
+  }
+  soften_ = static_cast<float>(1 - std::exp(-kTwoPi * 700 * std::exp2(settings.tone * 4.3) / sampleRate_));
+  mix_ = static_cast<float>(settings.mix * std::sqrt((1 - kept) * 8));   // a longer room is not a louder one
+  wait_ = std::min(before_[0].size() - 1, static_cast<std::size_t>(settings.delay * 0.001 * sampleRate_));
+}
+
+bool KnockRoom::add(const float* inLeft, const float* inRight, float* left, float* right, int n) {
+  float loudest = 0;
+  for (int i = 0; i < n; i++) {
+    before_[0][beforeAt_] = inLeft[i];
+    before_[1][beforeAt_] = inRight[i];
+    const std::size_t from = (beforeAt_ + before_[0].size() - wait_) % before_[0].size();
+    beforeAt_ = (beforeAt_ + 1) % before_[0].size();
+    const float l = before_[0][from], r = before_[1][from];
+    std::array<float, kLines> v;
+    for (std::size_t k = 0; k < kLines; k++) {
+      dark_[k] += soften_ * (line_[k][at_[k]] - dark_[k]);
+      v[k] = dark_[k] * gain_[k];
+    }
+    const float outL = v[0] - v[2] + v[4] - v[6], outR = v[1] - v[3] + v[5] - v[7];
+    for (std::size_t half = 1; half < kLines; half *= 2)   // every line feeds every other, evenly
+      for (std::size_t a = 0; a < kLines; a += 2 * half)
+        for (std::size_t b = a; b < a + half; b++) { const float x = v[b], y = v[b + half]; v[b] = x + y; v[b + half] = x - y; }
+    for (std::size_t k = 0; k < kLines; k++) {
+      line_[k][at_[k]] = v[k] * 0.35355339f + ((k & 1) ? r : l) * 0.5f;
+      if (++at_[k] == line_[k].size()) at_[k] = 0;
+    }
+    left[i] += outL * mix_;
+    right[i] += outR * mix_;
+    loudest = std::max({loudest, std::abs(outL), std::abs(outR), std::abs(l), std::abs(r)});
+  }
+  return loudest > 1e-6f;
+}
+
+void KnockRoom::clear() {
+  for (auto& line : line_) std::fill(line.begin(), line.end(), 0.0f);
+  for (auto& b : before_) std::fill(b.begin(), b.end(), 0.0f);
+  dark_.fill(0);
+}
+
+}  // namespace wax::piano3
