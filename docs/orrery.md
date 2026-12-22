@@ -1,11 +1,11 @@
-# Orrery (machine spec; step 1 built)
+# Orrery (machine spec; steps 1 and 2 built)
 
 A synth whose waveform is a physical object: a closed ring that sways slowly, as if in water. The note reads round the ring at audio rate, so
 the shape of the ring is the tone and the movement of the ring is the life in it. The LFOs are bodies that travel round the ring and press on it.
 Native first, the web follows.
 
-**Built (step 1):** ring, strike, four orbiters with all their resets, space, and a volume drawing in the shared envelope editor. Code: `src/nodes/orrery.cpp` (the node) and
-`src/nodes/orrery_ring.h` (its parts: orbiter, ring, partials). Tests: `wax-tests orrery`. Machine: Synths > Physical > Orrery. Filters, matrix, pickups, the picture and the
+**Built (steps 1 and 2):** ring, strike, four orbiters with all their resets, the two filters, space, and a volume drawing in the shared envelope editor. Code: `src/nodes/orrery.cpp` (the node) and
+`src/nodes/orrery_ring.h` (its parts: orbiter, ring, partials), `src/nodes/orrery_filter.h` (the filters). Tests: `wax-tests orrery`. Machine: Synths > Physical > Orrery. The drawn filter, matrix, pickups, the picture and the
 separate building blocks are still to come.
 
 ## The idea
@@ -25,7 +25,7 @@ a little faster or slower than the ring. And when an orbiter's speed nears the s
 swept by *LFO rate* instead of cutoff.
 
 ## Signal path
-strike + 4 orbiters -> ring (up to 128 modes) -> filter 1 -> filter 2 (not yet) -> place each partial -> amp envelope -> stereo out.
+strike + 4 orbiters -> ring (up to 128 modes) -> filter 1 -> filter 2 -> place each partial -> amp envelope -> stereo out.
 
 ## Parameters
 | Section | Parameter | Range | Note |
@@ -41,9 +41,9 @@ strike + 4 orbiters -> ring (up to 128 modes) -> filter 1 -> filter 2 (not yet) 
 | orbiter 1 to 4 | rate | -30 to 30 Hz, or ticks | negative goes round the other way |
 | orbiter 1 to 4 | amount, softness | | how hard and how broadly it presses; amount 0 leaves a plain LFO for the matrix |
 | orbiter 1 to 4 | start, phase, reset | | see below |
-| filter 1, 2 | type | off, low, high, band, notch, comb | plus vowel and a drawn curve (Bezier editor) |
-| filter 1, 2 | cut, slope, res, track | 20 Hz to 20 kHz, 3 to 96 dB/oct | slope is continuous and can be modulated |
-| filter 1, 2 | split | -3 to 3 oct | left and right cutoffs pulled apart |
+| filter 1, 2 | type | off, low, high, band, notch, comb, vowel | a drawn curve (Bezier editor) is still to come |
+| filter 1, 2 | cut, slope, res, track | 20 Hz to 20 kHz, 3 to 96 dB/oct | slope is continuous and can be modulated; comb and vowel do not use it. The two resonances together lift a partial by 18 dB at most |
+| filter 1, 2 | split | -3 to 3 oct | left and right cutoffs pulled apart; above 0 the right ear is brighter. Mono is then no longer exactly the plain partials |
 | space | width, focus | 0 to 1, 20 to 1000 Hz | below focus the sound stays centred |
 | output | amp and mod envelopes | Bezier | the shared editor; two drawings |
 | output | velocity, level, quality | | quality: standard, eco (fewer partials, slower control) |
@@ -82,12 +82,19 @@ Sections side by side in one row, as every panel: ring, orbiters, filters, matri
 line, a coloured dot per orbiter that can be dragged (its phase), a tick for the strike position. Anything switched off is greyed.
 
 ## Cost
-Step 1, per voice, on a cloud machine at 48 kHz: 3.5% of a core at A1, 1.2% at A3, 0.8% at A5 (low notes have the most partials).
-The throwaway prototype with two filters took 13% at A1. Nearly all of that was filter arithmetic, so step 2 works the filters out less often and glides between.
+Per voice, on a cloud machine at 48 kHz, as a share of one core:
+
+| note | no filters | two filters, both split, cutoff moving all the time |
+|---|---|---|
+| A1 | 3.1% | 4.0% |
+| A3 | 1.2% | 2.0% |
+| A5 | 0.8% | 0.9% |
+
+The gains are worked out every 64 samples at most, only when something moved, and glide in between.
 
 ## Order of work
 1. Done: the ring, strike, orbiters with resets, space, volume drawing.
-2. The two filters, with the cheaper arithmetic.
+2. Done: the two filters, with the cheaper arithmetic, and the vowel.
 3. The matrix and pickups.
 4. The second (modulation) envelope and the drawn filter.
 5. The panel, sketched first.

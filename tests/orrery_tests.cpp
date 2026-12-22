@@ -216,6 +216,61 @@ WAX_TEST("orrery", testNothingFoldsBack) {   // a flat ring on a high note: what
   check(between < tone * 1e-4, "nothing between the harmonics (80 dB down or better)");
 }
 
+namespace {
+
+// How much a filter changes one partial of a held A2 (110 Hz), in dB, for the left or right ear.
+double filterDb(const std::map<std::string, double>& filter, int partial, bool right = false, int note = 45) {
+  const std::map<std::string, double> still = {{"tilt", 0}, {"amt1", 0}, {"amt2", 0}, {"strike", 0}, {"width", 0}, {"atime", 100}};
+  Player plain(still), filtered(with(still, filter));
+  const double hz = 440 * std::exp2((note - 69) / 12.0) * partial;
+  const auto level = [&](const Sound& x) {
+    double re = 0, im = 0;
+    const std::size_t n = static_cast<std::size_t>(kRate / 2), from = x.size() - n;
+    for (std::size_t i = 0; i < n; i++) {
+      const double w = 0.5 - 0.5 * std::cos(wax::kTwoPi * static_cast<double>(i) / static_cast<double>(n)), at = wax::kTwoPi * hz * static_cast<double>(i) / kRate;
+      re += w * x[from + i] * std::cos(at);
+      im += w * x[from + i] * std::sin(at);
+    }
+    return std::sqrt(re * re + im * im);
+  };
+  for (Player* p : {&plain, &filtered}) { p->on(note); p->run(0.8); }
+  return 20 * std::log10(level(right ? filtered.right : filtered.left) / level(plain.left));
+}
+
+bool near(double value, double wanted, double within) { return std::abs(value - wanted) <= within; }
+
+}  // namespace
+
+WAX_TEST("orrery", testFilterShapes) {
+  check(near(filterDb({{"filter1", 1}, {"cut1", 440}, {"slope1", 24}}, 16), -48, 0.5), "low: 24 dB per octave is 48 dB down two octaves up");
+  check(near(filterDb({{"filter1", 1}, {"cut1", 440}, {"slope1", 24}}, 4), -3, 0.2), "and 3 dB down at the cutoff");
+  check(near(filterDb({{"filter1", 1}, {"cut1", 440}, {"slope1", 9}}, 16), -18, 1), "any slope between works too");
+  check(near(filterDb({{"filter1", 2}, {"cut1", 880}, {"slope1", 12}}, 2), -24, 0.5), "high: the same the other way");
+  check(near(filterDb({{"filter1", 1}, {"cut1", 440}, {"slope1", 24}, {"res1", 1}}, 4), 15, 0.3), "resonance: 18 dB on top of the 3 down");
+  check(near(filterDb({{"filter1", 3}, {"cut1", 880}}, 8), 0, 0.2) && filterDb({{"filter1", 3}, {"cut1", 880}}, 1) < -60, "band: only what is about the cutoff");
+  check(filterDb({{"filter1", 4}, {"cut1", 880}}, 8) < -60 && near(filterDb({{"filter1", 4}, {"cut1", 880}}, 1), 0, 0.1), "notch: all but the cutoff");
+  check(near(filterDb({{"filter1", 5}, {"cut1", 220}, {"res1", 1}}, 6), 0, 0.2) && filterDb({{"filter1", 5}, {"cut1", 220}, {"res1", 1}}, 5) < -60, "comb: teeth at the multiples of the cutoff");
+  const std::map<std::string, double> vowelI = {{"filter1", 6}, {"cut1", 1000}, {"vowel1", 2}, {"res1", 0.5}};
+  check(filterDb(vowelI, 19) > filterDb(vowelI, 9) + 10, "vowel: an i is strong at 2.1 kHz and weak at 1 kHz");
+  check(near(filterDb({{"filter1", 1}, {"cut1", 440}, {"slope1", 12}, {"filter2", 1}, {"cut2", 440}, {"slope2", 12}}, 16), -48, 1), "the second filter comes on top of the first");
+  check(near(filterDb({{"filter1", 1}, {"cut1", 440}, {"track1", 1}}, 4, false, 57) , filterDb({{"filter1", 1}, {"cut1", 440}, {"track1", 1}}, 4), 0.1), "track: the same colour an octave up");
+}
+
+WAX_TEST("orrery", testFilterSplit) {
+  const std::map<std::string, double> split = {{"filter1", 1}, {"cut1", 440}, {"slope1", 24}, {"split1", 2}};
+  check(near(filterDb(split, 16, false), -72, 0.5) && near(filterDb(split, 16, true), -24, 0.5), "split: two octaves between the ears");
+}
+
+WAX_TEST("orrery", testFilterMoves) {
+  const auto settings = with(kMoving, {{"filter1", 1}, {"cut1", 6000}});
+  Player p(settings);
+  p.on(45); p.run(1);
+  const double before = roughest(p.left, 0.5, 1);
+  p.write("cut1", 300); p.run(0.5);
+  check(roughest(p.left, 0.999, 1.01) < 1.2 * before, "a cutoff that jumps in a held note makes no click");
+  check(roughest(p.left, 1.1, 1.5) < 0.2 * before, "and is heard");
+}
+
 WAX_TEST("orrery", testStaysBounded) {   // any setting at all, changed in mid note
   std::uint32_t seed = 7;
   const auto dice = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0; };
@@ -247,5 +302,6 @@ WAX_TEST("orrery", testMachine) {
   if (known) for (const char* list : {"exposed", "commands"}) for (const wax::Json& entry : machine[list]) known &= type.paramIndex(entry["param"].get<std::string>()) >= 0;
   check(known, "the machine's columns and commands are parameters of the node");
   check(wax::app::displayValue("orrery", {"reset2", 0, 2, 0, true}, 2) == "song", "the resets have names");
+  check(wax::app::displayValue("orrery", {"filter1", 0, 6, 0, true}, 6) == "vowel", "and the filters");
   check(wax::app::unitOf("orrery", "rate3") == "Hz" && wax::app::unitOf("orrery", "ring") == "s", "and the parameters units");
 }

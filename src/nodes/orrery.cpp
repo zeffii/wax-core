@@ -10,6 +10,7 @@
 #include "nodes/all_nodes.h"
 #include "nodes/bezierenv.h"
 #include "nodes/drawings.h"
+#include "nodes/orrery_filter.h"
 #include "nodes/orrery_ring.h"
 #include "nodes/shared_dsp.h"
 
@@ -23,10 +24,12 @@ constexpr int kOrbiters = 4;
 enum Param {
   kTune = 0, kFine, kGlide, kTilt, kOdd, kStretch, kSpeed, kStiff, kRingTime, kStrike, kStrikePos, kStrikeSoft,
   kFirstOrbiter,   // kOrbiterParams for each of the four
-  kPhaseAll = kFirstOrbiter + kOrbiters * 6, kRestart, kWidth, kFocus, kATime, kVel, kLevel
+  kPhaseAll = kFirstOrbiter + kOrbiters * 6, kRestart, kWidth, kFocus, kATime, kVel, kLevel,
+  kFirstFilter   // kFilterParams for each of the two
 };
 enum OrbiterParam { kRate = 0, kAmount, kSoft, kStart, kPhase, kReset, kOrbiterParams };
 static_assert(kOrbiterParams == 6);
+enum FilterParam { kKind = 0, kCut, kSlope, kRes, kTrack, kSplit, kVowel, kFilterParams };
 
 class Orrery final : public Node {
 public:
@@ -110,6 +113,7 @@ private:
     ring_.step(pushes, kPartials);
 
     tunePartials(hz);
+    filters_.step({filterSettings(0), filterSettings(1)}, octave_, (glideNote_ - 60) / 12, count, fromSilence);
     const double loudness = envelope * byVelocity * get(kLevel);
     silent_ = amp_.idle() && loudness == 0 && silentNext_;   // (one more step after the envelope ends, to glide down to nothing)
     silentNext_ = loudness == 0;
@@ -117,6 +121,11 @@ private:
   }
 
   double orbiterParam(int orbiter, int param) const { return get(kFirstOrbiter + orbiter * kOrbiterParams + param); }
+
+  FilterSettings filterSettings(int filter) const {
+    const auto value = [&](int param) { return get(kFirstFilter + filter * kFilterParams + param); };
+    return {static_cast<FilterKind>(static_cast<int>(value(kKind) + 0.5)), value(kCut), value(kSlope), value(kRes), value(kTrack), value(kSplit), value(kVowel)};
+  }
 
   // Moves the orbiters on by one step, after any reset that is due.
   void moveOrbiters(int at, bool struck, bool fromSilence) {
@@ -164,13 +173,14 @@ private:
     for (int k = 0; k < kPartials; k++) {
       const double m = k + 1;
       frequency_[k] = hz * m * std::sqrt((1 + stiffness * m * m) / (1 + stiffness));
+      octave_[k] = std::log2(frequency_[k]);
       room_[k] = bank_.roomFor(frequency_[k]);
       bank_.setFrequency(k, frequency_[k]);
     }
   }
 
   // Turns the ring's shape into levels for either ear. A partial stands to the left or right as its wave stands on the ring; what one ear
-  // loses the other gains, so left plus right is always the plain partial.
+  // loses the other gains, so left plus right is always the plain partial (unless a filter is split between the ears).
   const Levels& placePartials(double loudness, int count) {
     const Harmonics& shape = ring_.shape;
     double power = 1e-6;
@@ -181,7 +191,7 @@ private:
     for (int k = 0; k < count; k++) {
       const double re = shape.re[k], im = shape.im[k], f2 = frequency_[k] * frequency_[k];
       const double side = width * f2 / (f2 + focus) * im / std::sqrt(re * re + im * im + 1e-18);
-      const double left = level * room_[k] * (1 - side), right = level * room_[k] * (1 + side);
+      const double left = level * room_[k] * filters_.left[k] * (1 - side), right = level * room_[k] * filters_.right[k] * (1 + side);
       levels_.left.re[k] = left * re;
       levels_.left.im[k] = left * im;
       levels_.right.re[k] = right * re;
@@ -199,8 +209,9 @@ private:
   std::array<Orbiter, kOrbiters> orbiter_;
   std::array<Push, kOrbiters> push_;
   std::array<std::uint32_t, kOrbiters> seenPhase_{}, seenAll_{};   // the pattern writes already heeded
+  PartialFilters filters_;
   Levels levels_;
-  std::array<double, kPartials> frequency_{}, room_{};
+  std::array<double, kPartials> frequency_{}, octave_{}, room_{};
   double tunedHz_ = 0, tunedStretch_ = 0;
 
   const float* params_ = nullptr;   // this block's
@@ -231,6 +242,15 @@ std::vector<ParamSpec> orreryParams() {
   }
   params.insert(params.end(), {{"phaseall", 0, 1, 0}, {"restart", 0, 1, 0, true}, {"width", 0, 1, 0.8}, {"focus", 20, 1000, 160},
                                {"atime", 5, 20000, 1500}, {"vel", 0, 1, 0.5}, {"level", 0, 1, 0.5}});
+  for (const std::string number : {"1", "2"}) {
+    params.push_back({"filter" + number, 0, 6, 0, true});   // FilterKind
+    params.push_back({"cut" + number, 20, 20000, number == "1" ? 20000.0 : 1000.0});
+    params.push_back({"slope" + number, 3, 96, 24});
+    params.push_back({"res" + number, 0, 1, 0});
+    params.push_back({"track" + number, 0, 1, 0});
+    params.push_back({"split" + number, -3, 3, 0});
+    params.push_back({"vowel" + number, 0, 4, 0});
+  }
   return params;
 }
 

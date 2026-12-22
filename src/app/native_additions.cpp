@@ -64,6 +64,13 @@ const std::vector<ParamNote> kParamNotes = {
   {"orrery", "start#", "Where a note puts the orbiter (reset: note), or where it stands at the song's first tick (reset: song)."},
   {"orrery", "phase#", "A pattern write puts the orbiter here at that tick, also when the value is the same as before. Not used with reset: song."},
   {"orrery", "reset#", "free: runs on through the notes. note: every note puts it at start. song: its place follows from the song position, so a bar sounds the same from wherever Play starts."},
+  {"orrery", "filter#", "Off, low, high, band, notch, comb (teeth at every multiple of the cutoff) or vowel. Each partial gets its own gain, so nothing rings or breaks up. Filter 2 comes after filter 1."},
+  {"orrery", "cut#", "The cutoff. For comb it is the pitch of the teeth; for vowel it slides the formants, and 1 kHz is the natural place."},
+  {"orrery", "slope#", "How steeply it cuts, in dB per octave: 3 is a gentle tilt, 96 a wall. Not used by comb and vowel."},
+  {"orrery", "res#", "Low, high, band: a hump at the cutoff, up to 18 dB. Comb: how deep the gaps are (0 does nothing). Vowel: how narrow the formants are."},
+  {"orrery", "track#", "How far the cutoff follows the note. 100%: the same colour all over the keyboard. Middle C stays where it is."},
+  {"orrery", "split#", "Octaves between the ears: above 0 the right side is cut higher and the left lower. Opens the sound up wide; with it, mono is no longer exactly the plain sound."},
+  {"orrery", "vowel#", "For the vowel filter: 0 a, 1 e, 2 i, 3 o, 4 u, and the values between blend."},
   {"soundboard", "mix", "The body against the bare bridge signal."},
   {"soundboard", "length", "Milliseconds of body response: longer is a bigger, more resonant case."},
   {"soundboard", "tone", "Dark to bright wood."},
@@ -76,6 +83,7 @@ const std::vector<ParamUnit> kParamUnits = {
   {"orrery", "tune", "st"}, {"orrery", "fine", "ct"}, {"orrery", "glide", "ms"}, {"orrery", "tilt", "dB/oct"}, {"orrery", "odd", "%"}, {"orrery", "stretch", "%"},
   {"orrery", "speed", "Hz"}, {"orrery", "stiff", "%"}, {"orrery", "ring", "s"}, {"orrery", "strikesoft", "%"}, {"orrery", "width", "%"}, {"orrery", "focus", "Hz"},
   {"orrery", "atime", "ms"}, {"orrery", "vel", "%"}, {"orrery", "rate#", "Hz"}, {"orrery", "soft#", "%"},
+  {"orrery", "cut#", "Hz"}, {"orrery", "slope#", "dB/oct"}, {"orrery", "res#", "%"}, {"orrery", "track#", "%"}, {"orrery", "split#", "oct"},
 };
 
 // Names for the values of a whole-number parameter.
@@ -83,6 +91,7 @@ struct ParamChoices { const char* type; const char* param; std::vector<std::stri
 
 const std::vector<ParamChoices> kParamChoices = {
   {"orrery", "reset#", {"free", "note", "song"}},
+  {"orrery", "filter#", {"off", "low", "high", "band", "notch", "comb", "vowel"}},
 };
 
 // True when a parameter of a node is the one named in a table here; a # at the end of the name there stands for any digit (rate1, rate2 ...).
@@ -110,7 +119,7 @@ const std::vector<NativeMachine> kNativeMachines = {
   {"synths/physical", "pianosimboard", "PianoSim, shared soundboard",
    R"({"graph":{"nodes":[{"id":"strings","type":"pianostring","x":60,"y":80},{"id":"poly","type":"voices","x":260,"y":80},{"id":"board","type":"soundboard","x":440,"y":80},{"id":"out","type":"out","x":620,"y":80,"params":{"gain":0.5}}],"connections":[["strings.out","poly.in"],["poly.out","board.in"],["board.out","out.in"]],"voices":16},"noteColumns":6,"exposed":[{"node":"strings","param":"pedal","label":"Ped"},{"node":"strings","param":"hard","label":"Hrd"},{"node":"strings","param":"decay","label":"Dec"},{"node":"board","param":"mix","label":"Brd"}],"commands":[{"id":1,"node":"strings","param":"pedal"},{"id":2,"node":"strings","param":"hard"},{"id":3,"node":"strings","param":"decay"},{"id":4,"node":"strings","param":"long"},{"id":5,"node":"board","param":"mix"},{"id":6,"node":"strings","param":"bright"},{"id":7,"node":"strings","param":"gain"}]})"},
   {"synths/physical", "orrery", "Orrery (swaying ring, orbiting LFOs)",
-   R"({"graph":{"nodes":[{"id":"synth","type":"orrery","x":60,"y":80},{"id":"poly","type":"voices","x":260,"y":80},{"id":"out","type":"out","x":440,"y":80,"params":{"gain":0.5}}],"connections":[["synth.out","poly.in"],["poly.out","out.in"]],"voices":8},"noteColumns":1,"exposed":[{"node":"synth","param":"rate1","label":"Rt1"},{"node":"synth","param":"phase1","label":"Ph1"},{"node":"synth","param":"amt1","label":"Am1"},{"node":"synth","param":"tilt","label":"Tlt"}],"commands":[{"id":1,"node":"synth","param":"phaseall"},{"id":2,"node":"synth","param":"phase1"},{"id":3,"node":"synth","param":"phase2"},{"id":4,"node":"synth","param":"phase3"},{"id":5,"node":"synth","param":"phase4"},{"id":6,"node":"synth","param":"rate1"},{"id":7,"node":"synth","param":"rate2"},{"id":8,"node":"synth","param":"speed","scale":"log"},{"id":9,"node":"synth","param":"ring","scale":"log"},{"id":10,"node":"synth","param":"stretch"},{"id":11,"node":"synth","param":"width"},{"id":12,"node":"synth","param":"atime","scale":"log"}]})"},
+   R"({"graph":{"nodes":[{"id":"synth","type":"orrery","x":60,"y":80,"params":{"filter1":1}},{"id":"poly","type":"voices","x":260,"y":80},{"id":"out","type":"out","x":440,"y":80,"params":{"gain":0.5}}],"connections":[["synth.out","poly.in"],["poly.out","out.in"]],"voices":8},"noteColumns":1,"exposed":[{"node":"synth","param":"rate1","label":"Rt1"},{"node":"synth","param":"phase1","label":"Ph1"},{"node":"synth","param":"amt1","label":"Am1"},{"node":"synth","param":"tilt","label":"Tlt"},{"node":"synth","param":"cut1","label":"Cut","scale":"log"}],"commands":[{"id":1,"node":"synth","param":"phaseall"},{"id":2,"node":"synth","param":"phase1"},{"id":3,"node":"synth","param":"phase2"},{"id":4,"node":"synth","param":"phase3"},{"id":5,"node":"synth","param":"phase4"},{"id":6,"node":"synth","param":"rate1"},{"id":7,"node":"synth","param":"rate2"},{"id":8,"node":"synth","param":"speed","scale":"log"},{"id":9,"node":"synth","param":"ring","scale":"log"},{"id":10,"node":"synth","param":"stretch"},{"id":11,"node":"synth","param":"width"},{"id":12,"node":"synth","param":"atime","scale":"log"},{"id":13,"node":"synth","param":"cut1","scale":"log"},{"id":14,"node":"synth","param":"res1"},{"id":15,"node":"synth","param":"slope1"},{"id":16,"node":"synth","param":"split1"},{"id":17,"node":"synth","param":"cut2","scale":"log"},{"id":18,"node":"synth","param":"res2"},{"id":19,"node":"synth","param":"vowel1"}]})"},
 };
 
 const std::vector<NativeMenuNode> kNativeMenuNodes = {
