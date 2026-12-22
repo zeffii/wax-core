@@ -116,6 +116,18 @@ public:
     }
   }
 
+  // How far the ring is bent from its shape at rest, at the place where its reading starts and a quarter turn on (roughly -1 to 1). The low
+  // harmonics count most.
+  std::array<double, 2> bend() const {
+    double here = 0, quarterOn = 0;
+    for (int k = 0; k < kPartials; k++) {
+      const double m = k + 1, re = (shape.re[k] - rest_[k]) / m, im = shape.im[k] / m;
+      here += re;
+      quarterOn += (k & 1) ? ((k & 2) ? re : -re) : ((k & 2) ? -im : im);   // the cosine and sine of m quarter turns
+    }
+    return {std::tanh(here), std::tanh(quarterOn)};
+  }
+
   Harmonics shape;   // where the ring is now
 
 private:

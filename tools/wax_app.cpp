@@ -514,6 +514,8 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   }
   if (!session->panel.gateNode.empty()) { app::showGate(session->gate, laneInstrument, session->panel.gateNode); session->panel.gateNode.clear(); }
   if (app::drawGateWindow(session->gate, doc, player.engine())) syncData(doc, player.engine());
+  if (!session->panel.matrixNode.empty()) { app::showMatrix(session->matrix, laneInstrument, session->panel.matrixNode); session->panel.matrixNode.clear(); }
+  if (app::drawMatrixWindow(session->matrix, doc, player.engine())) { syncData(doc, player.engine()); syncParams(doc, player.engine()); }
   if (!session->panel.vectorNode.empty()) { app::showVector(session->vector, laneInstrument, session->panel.vectorNode); session->panel.vectorNode.clear(); }
   if (!session->graphView.editCode.empty()) { session->panel.genexprNode = session->graphView.editCode; session->graphView.editCode.clear(); }   // a node's right-click "edit code"
   if (!session->panel.genexprNode.empty()) { app::showGenExpr(session->genexpr, laneInstrument, session->panel.genexprNode); session->panel.genexprNode.clear(); }
@@ -814,6 +816,7 @@ bool parse(int argc, char** argv, Options& o) {
     else if (a == "--envelope" && more) o.envelope = argv[++i];
     else if (a == "--dx" && more) o.dxnode = argv[++i];
     else if (a == "--vector" && more) o.vectornode = argv[++i];
+    else if (a == "--matrix" && more) o.matrixnode = argv[++i];
     else if (a == "--genexpr" && more) o.genexprnode = argv[++i];
     else if (a == "--itchan" && more) o.itnode = argv[++i];
     else if (a == "--machine-help") o.machineHelp = true;
@@ -988,6 +991,10 @@ int main(int argc, char** argv) {
     if (!options.genexprnode.empty() && frame == 3 && session) {
       const std::size_t dot = options.genexprnode.find('.');
       app::showGenExpr(session->genexpr, options.genexprnode.substr(0, dot), options.genexprnode.substr(dot + 1));
+    }
+    if (!options.matrixnode.empty() && frame == 3 && session) {
+      const std::size_t dot = options.matrixnode.find('.');
+      app::showMatrix(session->matrix, options.matrixnode.substr(0, dot), options.matrixnode.substr(dot + 1));
     }
     if (!options.vectornode.empty() && frame == 3 && session) {
       const std::size_t dot = options.vectornode.find('.');

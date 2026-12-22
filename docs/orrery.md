@@ -1,11 +1,12 @@
-# Orrery (machine spec; steps 1 and 2 built)
+# Orrery (machine spec; steps 1 to 3 built)
 
 A synth whose waveform is a physical object: a closed ring that sways slowly, as if in water. The note reads round the ring at audio rate, so
 the shape of the ring is the tone and the movement of the ring is the life in it. The LFOs are bodies that travel round the ring and press on it.
 Native first, the web follows.
 
-**Built (steps 1 and 2):** ring, strike, four orbiters with all their resets, the two filters, space, and a volume drawing in the shared envelope editor. Code: `src/nodes/orrery.cpp` (the node) and
-`src/nodes/orrery_ring.h` (its parts: orbiter, ring, partials), `src/nodes/orrery_filter.h` (the filters). Tests: `wax-tests orrery`. Machine: Synths > Physical > Orrery. The drawn filter, matrix, pickups, the picture and the
+**Built (steps 1 to 3):** ring, strike, four orbiters with all their resets, the two filters, space, the matrix with its pickups and window, and two drawings (volume, and an envelope for the matrix) in the shared envelope editor. Code: `src/nodes/orrery.cpp` (the node) and
+`src/nodes/orrery_ring.h` (its parts: orbiter, ring, partials), `src/nodes/orrery_filter.h` (the filters),
+`src/nodes/orrery_matrix.h` (the matrix), `src/app/matrix_window.cpp` (its window). Tests: `wax-tests orrery`. Machine: Synths > Physical > Orrery. The drawn filter, the picture and the
 separate building blocks are still to come.
 
 ## The idea
@@ -65,13 +66,16 @@ Each orbiter has its own `reset`:
 
 ## Modulation
 A wire into a parameter is read once per block, too coarse for this, so the matrix lives inside the node and runs every 16 samples (3000 times a second at 48 kHz).
+"edit matrix" on the node opens it.
 
-- 16 slots: source, destination, amount, and an optional second source that scales the first.
-- Sources: 4 orbiters, 2 envelopes, velocity, key, random per note, constant, 2 pickups, and 4 control inputs for anything wired in from the graph.
-- Destinations: every parameter above, orbiter rates and the slots' own amounts included.
-- The **pickups** are the odd ones. They report how the ring is bending, so the sound can steer itself: a hard note bends the ring, which opens the filter, which settles
+- 16 routes: a source, a second source that scales it (optional), the parameter it moves, an amount, and a switch.
+- Sources: `orbit1-4` (a sine from each orbiter, resets included), `volume` and `envelope` (the two drawings), `velocity`, `key`, `random` (another for every note), `pickup1-2`, `in1-4`
+  (inputs of the node, for anything in the graph) and `always` (1).
+- Targets: every parameter that glides, orbiter rates and the routes' own amounts included. Not the switches, and not the `phase` parameters, which act when a pattern writes them.
+- An amount of 100% is the parameter's whole range. Frequencies and times move in octaves; the window shows how far an amount reaches in the parameter's own units.
+- The **pickups** are the odd ones. They report how the ring is bent, so the sound can steer itself: a hard note bends the ring, which opens the filter, which settles
   as the ring does. Send a pickup to an orbiter's rate and it turns unpredictable, though it repeats exactly in every render.
-- The slots are stored in the node's `data`; the 16 amounts are ordinary parameters, so a pattern can automate them.
+- The routes are kept in the node's `data.matrix`; the amounts are ordinary parameters (`mod1` to `mod16`), so patterns can automate them.
 
 ## Building blocks
 The same parts as separate nodes: `orbit` (the LFO: phase, start, reset, sine and cosine out) and `ringosc` (ring, strike, space; takes orbits
@@ -84,18 +88,18 @@ line, a coloured dot per orbiter that can be dragged (its phase), a tick for the
 ## Cost
 Per voice, on a cloud machine at 48 kHz, as a share of one core:
 
-| note | no filters | two filters, both split, cutoff moving all the time |
-|---|---|---|
-| A1 | 3.1% | 4.0% |
-| A3 | 1.2% | 2.0% |
-| A5 | 0.8% | 0.9% |
+| note | no filters | two filters, both split, cutoff moving all the time | that, and five routes moving pitch, ring, tilt, cutoff and an orbiter |
+|---|---|---|---|
+| A1 | 3.5% | 4.4% | 7.0% |
+| A3 | 1.3% | 2.3% | 5.1% |
+| A5 | 1.0% | 1.4% | 2.7% |
 
 The gains are worked out every 64 samples at most, only when something moved, and glide in between.
 
 ## Order of work
 1. Done: the ring, strike, orbiters with resets, space, volume drawing.
 2. Done: the two filters, with the cheaper arithmetic, and the vowel.
-3. The matrix and pickups.
-4. The second (modulation) envelope and the drawn filter.
+3. Done: the matrix, pickups, the second drawing, and the matrix window.
+4. The drawn filter.
 5. The panel, sketched first.
 6. The building blocks, then the web version.

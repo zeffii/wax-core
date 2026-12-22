@@ -11,7 +11,7 @@ const std::vector<DrawingInfo>& drawingsOf(const std::string& nodeType) {
       {"hat2", {{"closed", "closed hat", "", false}, {"open", "open hat", "", false}}},
       {"compass", {{"amp", "volume", "atime", true}, {"filter", "filter", "", false}}},
       {"khufu", {{"amp", "volume", "atime", true}}},
-      {"orrery", {{"amp", "volume", "atime", true}}},
+      {"orrery", {{"amp", "volume", "atime", true}, {"mod", "envelope", "modtime", true}}},
       {"pulsar", {{"sweep", "sweep", "sweepms", false}}},
       {"piano2", {{"curve", "curve", "", false, true}, {"fade", "fade", "shapems", false, false}}},
       {"djembe", {{"pitch", "pitch", "drawms", false, false}}},
@@ -46,6 +46,9 @@ bezier::Spline defaultDrawing(const std::string& nodeType, const std::string& na
     bezier::Spline s = {makeAnchor(0, 0, nullptr, zero), makeAnchor(0.01, 1, zero, r1), makeAnchor(1, 0, l2, nullptr)};
     s[1].sustain = true;
     return s;
+  } else if (nodeType == "orrery" && name == "mod") {   // up at once and down in a curve, for the matrix to send where it likes
+    const double zero[2] = {0, 0}, r1[2] = {0.05, -0.6}, l2[2] = {-0.5, 0};
+    return {makeAnchor(0, 0, nullptr, zero), makeAnchor(0.004, 1, zero, r1), makeAnchor(1, 0, l2, nullptr)};
   } else if (nodeType == "piano2") {
     if (name == "curve") {   // a gentle bend towards a ceiling
       const double r0[2] = {0.28, 0.28}, l1[2] = {-0.4, 0};

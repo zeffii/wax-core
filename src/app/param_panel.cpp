@@ -11,6 +11,7 @@
 
 #include "app/config.h"
 #include "app/gate_window.h"
+#include "app/matrix_window.h"
 #include "app/vector_window.h"
 #include "app/shape_window.h"
 #include "app/slider_ticks.h"
@@ -319,13 +320,14 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
 }
 
 bool hasEditorWindow(const std::string& nodeType) {
-  return !drawingsOf(nodeType).empty() || nodeType == "dvii" || hasGate(nodeType) || hasVectorWindow(nodeType) || nodeType == "genexpr" || nodeType == "genline" || nodeType == "chord" || nodeType == "wavetable" || hasShape(nodeType);
+  return !drawingsOf(nodeType).empty() || nodeType == "dvii" || hasGate(nodeType) || hasMatrix(nodeType) || hasVectorWindow(nodeType) || nodeType == "genexpr" || nodeType == "genline" || nodeType == "chord" || nodeType == "wavetable" || hasShape(nodeType);
 }
 
 void drawEditorButtons(ParamPanelState& state, const GraphNode& picked) {
   if (picked.type == "bild" && textButton("edit patch")) state.bildNode = picked.id;
   if (!drawingsOf(picked.type).empty() && textButton("draw envelopes")) state.drawNode = picked.id;
   if (picked.type == "dvii" && textButton("edit voice")) state.dxNode = picked.id;
+  if (hasMatrix(picked.type) && textButton("edit matrix")) state.matrixNode = picked.id;
   if (hasGate(picked.type) && textButton("edit steps")) state.gateNode = picked.id;
   if (hasVectorWindow(picked.type) && textButton(picked.type == "waveseq" ? "edit waves" : picked.type == "compass" ? "edit pad and waves" : "edit pad")) state.vectorNode = picked.id;
   if ((picked.type == "genexpr" || picked.type == "genline") && textButton("edit code")) state.genexprNode = picked.id;

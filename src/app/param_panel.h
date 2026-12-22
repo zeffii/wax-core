@@ -33,6 +33,7 @@ struct ParamPanelState {
   std::string windowId = "params";   // the panel window's id (the bild popup has a panel of its own)
   std::string bildNode;     // set when the user asked to edit this bild node's patch (the caller opens its popup and clears it)
   std::string chordNode;    // set when the user asked for the chord names of this node
+  std::string matrixNode;   // set when the user asked for the modulation matrix of this node (orrery)
   std::string gateNode;     // set when the user asked for the step levels of this node (gate, arpeggiator)
   std::string dxNode;       // set when the user asked for the DX loader of this node
   std::string vectorNode;

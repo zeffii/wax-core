@@ -3,6 +3,7 @@
 #include "tests/support.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -12,6 +13,7 @@
 #include "app/machines.h"
 #include "app/units.h"
 #include "core/node_registry.h"
+#include "nodes/orrery_matrix.h"
 #include "nodes/shared_dsp.h"
 
 using tests::check;
@@ -57,7 +59,9 @@ struct Player {
   std::unique_ptr<wax::Node> node;
   Sound left, right;
 
-  explicit Player(const std::map<std::string, double>& settings = {}) {
+  std::array<float, 4> ins{};   // held on the inputs in1 to in4
+
+  explicit Player(const std::map<std::string, double>& settings = {}, const wax::Json& matrix = nullptr) {
     for (const wax::ParamSpec& p : type.params) { slots.push_back(static_cast<int>(slots.size())); params.push_back(static_cast<float>(p.def)); }
     for (const auto& [name, value] : settings) params[index(name)] = static_cast<float>(value);
     clock.tickSamples = 6000;
@@ -65,6 +69,8 @@ struct Player {
     context.sampleRate = kRate;
     context.connected = {false};
     context.clock = &clock;
+    const wax::Json data = {{"matrix", matrix}};
+    if (!matrix.is_null()) context.data = &data;
     node = type.create(context);
   }
 
@@ -83,7 +89,9 @@ struct Player {
   void run(double seconds, bool skipped = false) {   // skipped: time passes but the voice is not run, as the engine does with a silent one
     const std::vector<float> none(kBlock, 0.0f);
     std::vector<float> l(kBlock), r(kBlock);
-    const float* in[] = {none.data()};
+    std::array<std::vector<float>, 4> held;
+    for (std::size_t i = 0; i < 4; i++) held[i].assign(kBlock, ins[i]);
+    const float* in[] = {none.data(), held[0].data(), held[1].data(), held[2].data(), held[3].data()};
     float* out[] = {l.data(), r.data()};
     for (int block = 0; block < static_cast<int>(std::lround(seconds * kRate / kBlock)); block++) {
       std::fill(l.begin(), l.end(), 0.0f);
@@ -271,13 +279,33 @@ WAX_TEST("orrery", testFilterMoves) {
   check(roughest(p.left, 1.1, 1.5) < 0.2 * before, "and is heard");
 }
 
+namespace {
+
+const std::map<std::string, double> kStill = {{"tilt", 6}, {"amt1", 0}, {"amt2", 0}, {"strike", 0}, {"width", 0}, {"atime", 100}, {"vel", 0}};
+
+wax::Json route(const std::string& from, const std::string& to, const std::string& by = "") {
+  wax::Json row = {{"from", from}, {"to", to}};
+  if (!by.empty()) row["by"] = by;
+  return row;
+}
+
+Sound held(const std::map<std::string, double>& settings, const wax::Json& matrix = nullptr, double velocity = 1, int note = 45, float in1 = 0) {
+  Player p(settings, matrix);
+  p.ins[0] = in1;
+  p.on(note, velocity);
+  p.run(0.8);
+  return p.left;
+}
+
+}  // namespace
+
 WAX_TEST("orrery", testStaysBounded) {   // any setting at all, changed in mid note
   std::uint32_t seed = 7;
   const auto dice = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0; };
   bool finite = true;
   double loudest = 0;
   for (int patch = 0; patch < 60; patch++) {
-    Player p;
+    Player p({}, wax::Json::array({route("pickup1", "rate1"), route("pickup2", "speed"), route("orbit3", "cut1", "in1"), route("envelope", "stretch"), route("orbit4", "mod1"), route("random", "ring"), route("pickup1", "tune")}));
     const auto shuffle = [&] { for (std::size_t i = 0; i < p.params.size(); i++) { const wax::ParamSpec& s = p.type.params[i]; const double v = s.min + dice() * (s.max - s.min); p.params[i] = static_cast<float>(s.isInt ? std::round(v) : v); } };
     shuffle(); p.on(24 + static_cast<int>(dice() * 90)); p.run(0.2);
     shuffle(); p.run(0.1); p.on(24 + static_cast<int>(dice() * 90)); p.run(0.2);
@@ -285,6 +313,46 @@ WAX_TEST("orrery", testStaysBounded) {   // any setting at all, changed in mid n
   }
   check(finite, "no setting makes it blow up");
   check(loudest < 4, "nor run away in level (loudest " + std::to_string(loudest) + ")");
+}
+
+WAX_TEST("orrery", testMatrixReach) {   // a route lands exactly where the slider would have to be
+  const auto low = with(kStill, {{"filter1", 1}, {"cut1", 500}, {"mod1", 0.2}});
+  const double octaves = std::log2(1000.0) * 0.2;
+  const Sound slider = held(with(low, {{"cut1", 500 * std::exp2(octaves)}, {"mod1", 0}}));
+  check(difference(slider, 0.01, held(low, wax::Json::array({route("always", "cut1")})), 0.01, 0.7) < 1e-3, "a cutoff is moved in octaves");
+  const Sound tilted = held(with(kStill, {{"tilt", 6 + 0.25 * 24}}));
+  check(difference(tilted, 0.01, held(with(kStill, {{"mod1", 0.25}}), wax::Json::array({route("always", "tilt")})), 0.01, 0.7) < 1e-3, "a tilt in plain steps");
+  check(difference(slider, 0.01, held(with(low, {{"mod1", 0.4}}), wax::Json::array({route("velocity", "cut1")}), 0.5), 0.01, 0.7) < 1e-3, "velocity 1/2 at twice the amount does the same");
+  check(difference(slider, 0.01, held(with(low, {{"mod1", 0.8}}), wax::Json::array({route("velocity", "cut1", "velocity")}), 0.5), 0.01, 0.7) < 1e-3, "a second source scales the first");
+  check(difference(slider, 0.01, held(low, wax::Json::array({route("in1", "cut1")}), 1, 45, 1.0f), 0.01, 0.7) < 1e-3, "a wire into in1 is a source");
+  check(difference(slider, 0.01, held(with(low, {{"mod1", 0}, {"mod2", 0.1}}), wax::Json::array({route("always", "cut1"), route("always", "mod1")})), 0.01, 0.7) < 1e-3, "a route can move another route's amount");
+}
+
+WAX_TEST("orrery", testMatrixSwitches) {
+  const Sound plain = held(with(kStill, {{"mod1", 0.5}}));
+  wax::Json off = route("always", "tilt");
+  off["on"] = false;
+  check(held(with(kStill, {{"mod1", 0.5}}), wax::Json::array({off})) == plain, "a route that is switched off does nothing");
+  check(held(with(kStill, {{"mod1", 0.5}}), wax::Json::array({route("always", "nosuch"), route("nosuch", "tilt"), 7})) == plain, "nor does one with a name this Wax does not know");
+  check(held(with(kStill, {{"mod1", 0.5}}), wax::Json::array({route("always", "phase1"), route("always", "filter1")})) == plain, "and the switches and phase writes are no targets");
+  wax::orrery::Routes routes;
+  routes[2] = {false, wax::orrery::kPickup1, wax::orrery::kVelocity, "speed"};
+  routes[5].to = "mod3";
+  check(wax::orrery::readRoutes({{"matrix", wax::orrery::writeRoutes(routes)}}) == routes, "routes are written and read back the same");
+}
+
+WAX_TEST("orrery", testMatrixSources) {
+  const auto moving = with(kMoving, {{"reset1", 1}, {"reset2", 1}, {"filter1", 1}, {"cut1", 700}, {"mod1", 0.3}, {"mod2", 0.2}, {"vel", 0}});
+  const wax::Json feedback = wax::Json::array({route("pickup1", "rate1"), route("pickup2", "cut1"), route("envelope", "cut1"), route("orbit2", "tilt")});
+  const Sound once = held(moving, feedback);
+  check(once == held(moving, feedback), "the ring steering itself is the same in every render");
+  check(difference(once, 0.1, held(moving), 0.1, 0.6) > 0.1, "and is heard");
+  Player p(with(moving, {{"mod1", 0.5}}), feedback);   // from silence, twice
+  p.on(50); p.run(0.4); p.off(); p.run(0.8); p.on(50); p.run(0.4);
+  check(difference(p.left, 0, p.left, 1.2, 0.4) < 1e-6, "reset note: a modulated note from silence is the same every time");
+  Player dice(with(kStill, {{"mod1", 1}}), wax::Json::array({route("random", "tilt")}));
+  dice.on(50); dice.run(0.4); dice.off(); dice.run(0.8); dice.on(50); dice.run(0.4);
+  check(difference(dice.left, 0, dice.left, 1.2, 0.4) > 0.05, "random is another value for every note");
 }
 
 WAX_TEST("orrery", testNoteEnds) {
