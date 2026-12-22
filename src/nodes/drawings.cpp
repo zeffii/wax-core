@@ -11,6 +11,7 @@ const std::vector<DrawingInfo>& drawingsOf(const std::string& nodeType) {
       {"hat2", {{"closed", "closed hat", "", false}, {"open", "open hat", "", false}}},
       {"compass", {{"amp", "volume", "atime", true}, {"filter", "filter", "", false}}},
       {"khufu", {{"amp", "volume", "atime", true}}},
+      {"orrery", {{"amp", "volume", "atime", true}}},
       {"pulsar", {{"sweep", "sweep", "sweepms", false}}},
       {"piano2", {{"curve", "curve", "", false, true}, {"fade", "fade", "shapems", false, false}}},
       {"djembe", {{"pitch", "pitch", "drawms", false, false}}},
@@ -38,6 +39,11 @@ bezier::Spline defaultDrawing(const std::string& nodeType, const std::string& na
   } else if (nodeType == "khufu" && name == "amp") {   // a slow rise, held, and a long fall when the note ends
     const double r0[2] = {0.08, 0.5}, l1[2] = {-0.1, 0}, r1[2] = {0.1, 0}, l2[2] = {-0.5, 0};
     bezier::Spline s = {makeAnchor(0, 0, nullptr, r0), makeAnchor(0.25, 1, l1, r1), makeAnchor(1, 0, l2, nullptr)};
+    s[1].sustain = true;
+    return s;
+  } else if (nodeType == "orrery" && name == "amp") {   // a quick rise, held, and a fall when the note ends
+    const double zero[2] = {0, 0}, r1[2] = {0.1, 0}, l2[2] = {-0.5, 0};
+    bezier::Spline s = {makeAnchor(0, 0, nullptr, zero), makeAnchor(0.01, 1, zero, r1), makeAnchor(1, 0, l2, nullptr)};
     s[1].sustain = true;
     return s;
   } else if (nodeType == "piano2") {

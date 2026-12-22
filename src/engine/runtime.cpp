@@ -949,6 +949,7 @@ void GraphRuntime::process(float* left, float* right, int n) {
       std::copy(inst->right, inst->right + n, right);
     }
   }
+  clock_.frame += n;
 }
 
 // What one instrument does in a block, up to its finished sound in inst.left and inst.right. True when that sound goes into the mix.

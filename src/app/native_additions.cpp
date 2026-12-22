@@ -42,10 +42,54 @@ const std::vector<ParamNote> kParamNotes = {
   {"pianosim", "dense", "The soundboard's dense part (thousands of overlapping resonances, the highs dying first) against its eighteen clear modes. It gives the onset the board and frame's thickness."},
   {"pianosim", "plate", "Up the keyboard (from middle C) the soundboard's modes ring less and less long and the ring moves towards a short, bright, plate-like diffuse one, as a piano's treble leans on the frame and case. 0 treats every note alike."},
   {"pianosim", "board", "The soundboard of each voice: 0 the bare strings on the bridge, 1 all body. For one soundboard shared by every note, use pianostring and a soundboard node after the voices."},
+  {"orrery", "speed", "How fast waves run round the ring, in Hz. When an orbiter goes round at about this rate, the ring swells."},
+  {"orrery", "stiff", "How much faster the high harmonics move than the low ones. Higher: a push fans out as it travels."},
+  {"orrery", "ring", "Seconds the ring keeps swaying after it was struck or pushed."},
+  {"orrery", "tilt", "The tone of the ring at rest: how fast the harmonics fall, in dB per octave. Lower is brighter."},
+  {"orrery", "odd", "Takes the even harmonics out of the ring at rest: hollow, like a square wave."},
+  {"orrery", "stretch", "Spreads the partials apart: 0 is in tune, then a stiff string, then a bell."},
+  {"orrery", "strike", "How hard a note hits the ring."},
+  {"orrery", "strikepos", "Where on the ring a note hits it."},
+  {"orrery", "strikesoft", "A soft blow is broad and mellow, a hard one narrow and bright."},
+  {"orrery", "phaseall", "A pattern write puts all four orbiters at their own start, this much further on. The same value written again does it again."},
+  {"orrery", "restart", "On: a note also puts the ring and the partials back to rest when it takes over a voice that still sounds, so every note begins the same."},
+  {"orrery", "width", "How far the partials spread to the sides as the ring moves. Left plus right is always the plain partial, so mono loses nothing."},
+  {"orrery", "focus", "Below about this frequency the sound stays in the centre."},
+  {"orrery", "glide", "Milliseconds to slide from the last note, when the voice is still sounding."},
+  {"orrery", "atime", "How long the volume drawing takes. The part after the sustain knot is the release."},
+  {"orrery", "vel", "How much the velocity scales the level and the strike."},
+  {"orrery", "rate#", "Times round the ring per second. Below 0 it goes the other way."},
+  {"orrery", "amt#", "How hard the orbiter presses. 0 takes it off the ring."},
+  {"orrery", "soft#", "How broad the dent is: hard is bright, soft is mellow."},
+  {"orrery", "start#", "Where a note puts the orbiter (reset: note), or where it stands at the song's first tick (reset: song)."},
+  {"orrery", "phase#", "A pattern write puts the orbiter here at that tick, also when the value is the same as before. Not used with reset: song."},
+  {"orrery", "reset#", "free: runs on through the notes. note: every note puts it at start. song: its place follows from the song position, so a bar sounds the same from wherever Play starts."},
   {"soundboard", "mix", "The body against the bare bridge signal."},
   {"soundboard", "length", "Milliseconds of body response: longer is a bigger, more resonant case."},
   {"soundboard", "tone", "Dark to bright wood."},
 };
+
+// Units of the node types only native has ("" is no unit).
+struct ParamUnit { const char* type; const char* param; const char* unit; };
+
+const std::vector<ParamUnit> kParamUnits = {
+  {"orrery", "tune", "st"}, {"orrery", "fine", "ct"}, {"orrery", "glide", "ms"}, {"orrery", "tilt", "dB/oct"}, {"orrery", "odd", "%"}, {"orrery", "stretch", "%"},
+  {"orrery", "speed", "Hz"}, {"orrery", "stiff", "%"}, {"orrery", "ring", "s"}, {"orrery", "strikesoft", "%"}, {"orrery", "width", "%"}, {"orrery", "focus", "Hz"},
+  {"orrery", "atime", "ms"}, {"orrery", "vel", "%"}, {"orrery", "rate#", "Hz"}, {"orrery", "soft#", "%"},
+};
+
+// Names for the values of a whole-number parameter.
+struct ParamChoices { const char* type; const char* param; std::vector<std::string> names; };
+
+const std::vector<ParamChoices> kParamChoices = {
+  {"orrery", "reset#", {"free", "note", "song"}},
+};
+
+// True when a parameter of a node is the one named in a table here; a # at the end of the name there stands for any digit (rate1, rate2 ...).
+bool namesParam(const std::string& pattern, const std::string& param) {
+  if (pattern.empty() || pattern.back() != '#') return pattern == param;
+  return param.size() == pattern.size() && param.back() >= '0' && param.back() <= '9' && param.compare(0, param.size() - 1, pattern, 0, pattern.size() - 1) == 0;
+}
 
 // A node put on a wire of a new machine's graph: the wire `from` -> `to` goes through it instead.
 struct WireInsert {
@@ -65,11 +109,14 @@ const std::vector<NativeMachine> kNativeMachines = {
    R"({"graph":{"nodes":[{"id":"piano","type":"pianosim","x":60,"y":80},{"id":"poly","type":"voices","x":260,"y":80},{"id":"out","type":"out","x":440,"y":80,"params":{"gain":0.5}}],"connections":[["piano.out","poly.in"],["poly.out","out.in"]],"voices":16},"noteColumns":6,"exposed":[{"node":"piano","param":"pedal","label":"Ped"},{"node":"piano","param":"hard","label":"Hrd"},{"node":"piano","param":"decay","label":"Dec"},{"node":"piano","param":"long","label":"Lng"}],"commands":[{"id":1,"node":"piano","param":"pedal"},{"id":2,"node":"piano","param":"hard"},{"id":3,"node":"piano","param":"decay"},{"id":4,"node":"piano","param":"long"},{"id":5,"node":"piano","param":"board"},{"id":6,"node":"piano","param":"bright"},{"id":7,"node":"piano","param":"gain"}]})"},
   {"synths/physical", "pianosimboard", "PianoSim, shared soundboard",
    R"({"graph":{"nodes":[{"id":"strings","type":"pianostring","x":60,"y":80},{"id":"poly","type":"voices","x":260,"y":80},{"id":"board","type":"soundboard","x":440,"y":80},{"id":"out","type":"out","x":620,"y":80,"params":{"gain":0.5}}],"connections":[["strings.out","poly.in"],["poly.out","board.in"],["board.out","out.in"]],"voices":16},"noteColumns":6,"exposed":[{"node":"strings","param":"pedal","label":"Ped"},{"node":"strings","param":"hard","label":"Hrd"},{"node":"strings","param":"decay","label":"Dec"},{"node":"board","param":"mix","label":"Brd"}],"commands":[{"id":1,"node":"strings","param":"pedal"},{"id":2,"node":"strings","param":"hard"},{"id":3,"node":"strings","param":"decay"},{"id":4,"node":"strings","param":"long"},{"id":5,"node":"board","param":"mix"},{"id":6,"node":"strings","param":"bright"},{"id":7,"node":"strings","param":"gain"}]})"},
+  {"synths/physical", "orrery", "Orrery (swaying ring, orbiting LFOs)",
+   R"({"graph":{"nodes":[{"id":"synth","type":"orrery","x":60,"y":80},{"id":"poly","type":"voices","x":260,"y":80},{"id":"out","type":"out","x":440,"y":80,"params":{"gain":0.5}}],"connections":[["synth.out","poly.in"],["poly.out","out.in"]],"voices":8},"noteColumns":1,"exposed":[{"node":"synth","param":"rate1","label":"Rt1"},{"node":"synth","param":"phase1","label":"Ph1"},{"node":"synth","param":"amt1","label":"Am1"},{"node":"synth","param":"tilt","label":"Tlt"}],"commands":[{"id":1,"node":"synth","param":"phaseall"},{"id":2,"node":"synth","param":"phase1"},{"id":3,"node":"synth","param":"phase2"},{"id":4,"node":"synth","param":"phase3"},{"id":5,"node":"synth","param":"phase4"},{"id":6,"node":"synth","param":"rate1"},{"id":7,"node":"synth","param":"rate2"},{"id":8,"node":"synth","param":"speed","scale":"log"},{"id":9,"node":"synth","param":"ring","scale":"log"},{"id":10,"node":"synth","param":"stretch"},{"id":11,"node":"synth","param":"width"},{"id":12,"node":"synth","param":"atime","scale":"log"}]})"},
 };
 
 const std::vector<NativeMenuNode> kNativeMenuNodes = {
   {"pianosim", "Sources", "Synths", "rounded", "piano2"},       // the keys with a string swinging over them
   {"pianostring", "Sources", "Synths", "rounded", "string"},     // the string on its own
+  {"orrery", "Sources", "Synths", "rounded", "padsynth"},        // a ring that sways
   {"soundboard", "Effects", "Space", "box", "plate"},            // a board that rings
 };
 
@@ -80,8 +127,19 @@ const std::vector<NativeMenuNode>& nativeMenuNodes() { return kNativeMenuNodes; 
 
 std::string nativeParamHint(const std::string& type, const std::string& param) {
   const std::string& as = type == "pianostring" ? std::string("pianosim") : type;   // the strings without a body share the piano's hints
-  for (const ParamNote& note : kParamNotes) if (as == note.type && param == note.param) return note.text;
+  for (const ParamNote& note : kParamNotes) if (as == note.type && namesParam(note.param, param)) return note.text;
   return std::string();
+}
+
+std::string nativeParamUnit(const std::string& type, const std::string& param) {
+  for (const ParamUnit& unit : kParamUnits) if (type == unit.type && namesParam(unit.param, param)) return unit.unit;
+  return std::string();
+}
+
+const std::vector<std::string>& nativeParamChoices(const std::string& type, const std::string& param) {
+  static const std::vector<std::string> none;
+  for (const ParamChoices& choices : kParamChoices) if (type == choices.type && namesParam(choices.param, param)) return choices.names;
+  return none;
 }
 
 void applyNativeMachineAdditions(const std::string& kind, Json& instrument) {

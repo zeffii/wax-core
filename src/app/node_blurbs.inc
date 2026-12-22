@@ -38,6 +38,7 @@ static const struct { const char* type; const char* blurb; } kNodeBlurbs[] = {
     {"westcoast", "A complex oscillator into a pluck gate."},
     {"compass", "Vector synthesis with wave sequences on a diamond."},
     {"khufu", "A string machine voice: saws cut from one phase."},
+    {"orrery", "A swaying ring, pressed by four orbiting LFOs and read as sound."},
     {"osc", "A plain oscillator: sine, saw, square, triangle."},
     {"spreadosc", "The pad synth's spread sound on its own."},
     {"pulsetrain", "The pulsar oscillator on its own."},

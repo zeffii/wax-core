@@ -128,6 +128,7 @@ void registerFmSynth(NodeRegistry& registry);   // fmsynth
 void registerPiano(NodeRegistry& registry);   // piano
 void registerPiano2(NodeRegistry& registry);   // piano2
 void registerPianoSim(NodeRegistry& registry); // pianosim, pianostring, soundboard
+void registerOrrery(NodeRegistry& registry);   // orrery
 void registerShimmer(NodeRegistry& registry);   // shimmer
 void registerShiva(NodeRegistry& registry);   // shiva
 void registerWoodblock(NodeRegistry& registry);   // woodblock

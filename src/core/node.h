@@ -55,7 +55,9 @@ struct Clock {
   bool playing = false;
   double songPos = 0;                               // in ticks and fractions of one
   int tickId = 0;                                   // counts the ticks that have fired
+  std::int64_t frame = 0;                           // samples rendered since the engine started: the first sample of the block now
   std::array<std::uint32_t, kParamCapacity> stamps{};   // how often a pattern has written each parameter slot
+  std::array<std::int64_t, kParamCapacity> writtenAt{};   // ... and the frame of the last write (a voice that was not running then can catch up)
 };
 
 // A sample as the sampler node is sent it (the 'sample' message of the JS nodes): the audio of one or two channels,

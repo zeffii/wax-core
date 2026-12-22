@@ -1,5 +1,7 @@
 #include "app/units.h"
 
+#include "app/native_additions.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,6 +27,7 @@ std::string signed_(double v, const std::string& text) { return v > 0 ? "+" + te
 }  // namespace
 
 std::string unitOf(const std::string& type, const std::string& name) {
+  if (const std::string native = nativeParamUnit(type, name); !native.empty()) return native;   // (what only native has comes first)
   for (const UnitEntry& e : kTypeUnits) if (type == e.type && name == e.name) return e.unit;
   for (const UnitEntry& e : kNameTableUnits) if (type == e.type && name == e.name) return e.unit;
   for (const UnitEntry& e : kNameUnits) if (name == e.name) return e.unit;
@@ -33,6 +36,7 @@ std::string unitOf(const std::string& type, const std::string& name) {
 
 const std::vector<std::string>& choicesOf(const std::string& type, const std::string& name) {
   static const std::vector<std::string> none;
+  if (const std::vector<std::string>& native = nativeParamChoices(type, name); !native.empty()) return native;
   for (const ChoiceEntry& e : kChoices) if (type == e.type && name == e.name) return e.names;
   return none;
 }

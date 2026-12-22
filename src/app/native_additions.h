@@ -13,6 +13,10 @@ namespace wax::app {
 // The hint of a parameter that the web app does not have (or says differently here); "" when there is none. Checked before the generated hints.
 std::string nativeParamHint(const std::string& type, const std::string& param);
 
+// The unit of a parameter and the names of its values, for the node types only native has ("" and none otherwise). Checked before units_table.inc.
+std::string nativeParamUnit(const std::string& type, const std::string& param);
+const std::vector<std::string>& nativeParamChoices(const std::string& type, const std::string& param);
+
 // Changes a new machine of this kind has in native: nodes put on a wire of its graph. Does nothing for a kind without additions.
 void applyNativeMachineAdditions(const std::string& kind, Json& instrument);
 

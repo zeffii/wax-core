@@ -26,6 +26,7 @@ The old `--it`, `--xm` and `--samples` still work. The exit code is the number o
 | samples | tests/samples_tests.cpp | sample editing and loading, spectrogram, onsets, the live sampler, tap |
 | import | tests/import_tests.cpp | opening .xm and .it files |
 | nodes | tests/nodes_tests.cpp | things inside single nodes (the built-in rooms) and native-only additions |
+| orrery | tests/orrery_tests.cpp | the orrery synth (native only): phase resets, clicks, mono, aliasing |
 | render-* | tests/render_tests.cpp | each song in tests/songs rendered and compared with what the web app made of it; grouped by what it exercises (synths, effects, spectral, reverb, control, genexpr, samplers, channels, songs) |
 | threads | tests/render_tests.cpp | the same song on one thread and on four |
 

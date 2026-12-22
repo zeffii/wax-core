@@ -326,7 +326,11 @@ void Sequencer::writeParam(int slot, double min, double max, bool log, double x)
 }
 
 // Counts a pattern's write to a slot (nodes watch the count to tell a new event from an unchanged value).
-void Sequencer::touch(int slot) { runtime_.clock().stamps[static_cast<std::size_t>(slot)]++; }
+void Sequencer::touch(int slot) {
+  Clock& clock = runtime_.clock();
+  clock.stamps[static_cast<std::size_t>(slot)]++;
+  clock.writtenAt[static_cast<std::size_t>(slot)] = clock.frame;
+}
 
 void Sequencer::playRow(LaneState& lane) {
   const std::size_t pageIndex = static_cast<std::size_t>(tick_ / kPageTicks);
