@@ -3,6 +3,7 @@
 // the dry sound; `out` is the gain at the end. Port of webtracker src/audio/nodes/mbcomp.js.
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -23,7 +24,7 @@ constexpr double kPerMin[kPer] = {-60, 1, 0.1, 5, -24}, kPerMax[kPer] = {0, 20, 
 
 class MbComp final : public Node {
 public:
-  explicit MbComp(const NodeContext& context) : sampleRate_(context.sampleRate) {}
+  explicit MbComp(const NodeContext& context) : sampleRate_(context.sampleRate), probe_(context.probe) {}
 
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
     auto p = [&](int i) { return static_cast<double>(params[slots[i]]); };
@@ -39,6 +40,7 @@ public:
     }
     const double W = p(kKnee), mix = p(kMix), out = js::exp(p(kOut) * kLin);
     const int solo = jsRoundInt(p(kSolo));
+    const bool reporting = probe_ && probe_->watched();
     for (int b = 0; b < 4; b++) {
       const int o = kShared + b * kPer;
       const double T = p(o), R = std::max(1.0, p(o + 1)), ca = coef(p(o + 2)), cr = coef(p(o + 3)), makeup = js::exp(p(o + 4) * kLin);
@@ -48,6 +50,7 @@ public:
       const bool active = solo == 0 || solo == b + 1;
       for (int i = 0; i < n; i++) {
         const double level = kDb * js::log(std::max(std::max(std::abs(static_cast<double>(L[i])), std::abs(static_cast<double>(Rr[i]))), 1e-9));
+        if (reporting) peak_[b] = std::max(peak_[b], level);
         const double over = level - T;
         double target;
         if (2 * over < -W) target = 0;
@@ -59,7 +62,9 @@ public:
         Rr[i] = static_cast<float>(static_cast<double>(Rr[i]) * gain);
       }
       reduction_[b] = std::abs(red) < 1e-9 ? 0 : red;
+      if (reporting) deepest_[b] = std::min(deepest_[b], reduction_[b]);
     }
+    if (reporting && (sent_ += n) >= sampleRate_ * 0.05) report();
     for (int i = 0; i < n; i++) {
       const double inL = inputs[0][i], inR = inputs[1][i];
       const double l = static_cast<double>(band_[0][i]) + band_[1][i] + band_[2][i] + band_[3][i];
@@ -70,6 +75,16 @@ public:
   }
 
 private:
+  // The picture: [report number, then for each band its deepest gain reduction and its loudest level (dB) since the last report], about every 50 ms.
+  void report() {
+    std::vector<float> values = {static_cast<float>(++reports_)};
+    for (int b = 0; b < 4; b++) values.push_back(static_cast<float>(deepest_[b]));
+    for (int b = 0; b < 4; b++) values.push_back(static_cast<float>(peak_[b]));
+    probe_->publish(values, {});
+    sent_ = 0;
+    for (int b = 0; b < 4; b++) { deepest_[b] = 0; peak_[b] = -180; }
+  }
+
   double coef(double ms) const { return js::exp(-1 / (ms * 0.001 * sampleRate_)); }
 
   double sampleRate_;
@@ -77,6 +92,10 @@ private:
   splitcore::Crossovers cross_;
   std::vector<float> band_[8];
   double reduction_[4] = {0, 0, 0, 0};
+  std::shared_ptr<SpectrumProbe> probe_;
+  double deepest_[4] = {0, 0, 0, 0}, peak_[4] = {-180, -180, -180, -180};
+  double sent_ = 0;
+  long reports_ = 0;
 };
 
 }  // namespace
