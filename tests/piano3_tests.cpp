@@ -2,6 +2,7 @@
 #include "tests/support.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -127,6 +128,30 @@ WAX_TEST("piano3", testKnockRoom) {
   Piano strings(with(kStringsOnly, {{"knockroom", 0}})), same(with(kStringsOnly, {{"knockroom", 2}, {"knocktime", 6}}));
   for (Piano* p : {&strings, &same}) { p->on(50); p->run(0.5); }
   check(strings.left == same.left, "the strings do not go through it");
+}
+
+WAX_TEST("piano3", testKnockDamping) {
+  const auto bands = [](double damp) {   // the level under about 200 Hz and over about 700, just after the blow and a little later
+    const std::vector<float> knock = knockOf({{"knockdamp", damp}}, 0.5, 0.6);
+    std::vector<float> low, rest;
+    float a = 0, b = 0, c = 0, d = 0, e = 0;
+    for (const float x : knock) {
+      a += 0.025f * (x - a);
+      b += 0.025f * (a - b);
+      low.push_back(b);
+      c += 0.09f * (x - c);          // three high passes: the thud must not leak into the rest
+      const float once = x - c;
+      d += 0.09f * (once - d);
+      const float twice = once - d;
+      e += 0.09f * (twice - e);
+      rest.push_back(twice - e);
+    }
+    return std::array<double, 3>{levelOf(rest, 0, 0.006), levelOf(rest, 0.04, 0.08), levelOf(low, 0.04, 0.08)};
+  };
+  const std::array<double, 3> open = bands(0), damped = bands(1);
+  check(open[1] - damped[1] > 9, "knockdamp shortens the middle of the knock");
+  check(open[0] - damped[0] < 5, "and leaves the blow itself");
+  check(open[2] - damped[2] < open[1] - damped[1] - 4, "and the low thud more than the middle");
 }
 
 WAX_TEST("piano3", testDampersAndPedal) {

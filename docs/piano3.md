@@ -15,9 +15,10 @@ It plays all of the instrument's notes itself, so it needs no voices node.
 A note is a knock, and strings opening up behind it. They only meet at the output:
 
     hammer -> strings -> bass clip, sparkle -> bloom -> soundboard -> air -> out
-    action -> knock (level, length) -> its own room (amount, time, tone, delay) -> out
+    action -> knock (level, length, mid damping) -> its own room (amount, time, tone, delay) -> out
 
 - The dampers, the pedal, `decay` and `release` do nothing to the knock. The strings never enter the knock's room.
+- `knockdamp` damps the knock between 250 Hz and 4.5 kHz: those bands die sooner and less of them reaches the room, while the low thud stays. At 50% (a new machine) it dies away about as fast as the real one; 0% is undamped.
 - `bloom` holds the strings back behind the knock; with `knock` it sets how distinct the two are. 0 dB and 0% are the measured piano; a new machine starts a little past it (3 dB, 30%).
 
 ## Where the sound comes from

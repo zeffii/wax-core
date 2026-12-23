@@ -19,7 +19,7 @@ using namespace piano3;
 enum Param {
   kLevel = 0, kVel, kHard, kDecay, kBright, kDetuneAmount, kTune, kRelease, kPedal, kSoftPedal,
   kClip, kSparkle, kBloom, kAir, kWidth,
-  kKnock, kKnockLen, kKnockRoom, kKnockTime, kKnockTone, kKnockDelay, kQuality
+  kKnock, kKnockLen, kKnockDamp, kKnockRoom, kKnockTime, kKnockTone, kKnockDelay, kQuality
 };
 
 constexpr int kFirstUndamped = 89;    // the top keys have no dampers
@@ -89,7 +89,7 @@ public:
     room_.set({value(kKnockRoom), value(kKnockTime), value(kKnockTone), value(kKnockDelay)});
     for (std::size_t i = 0; i < waiting_; i++) {
       const Blow& blow = blows_[i];
-      if (blow.down) strike(blow.key, 1 - (1 - blow.velocity) * value(kVel), strings, {fromDb(value(kKnock)), value(kKnockLen)});
+      if (blow.down) strike(blow.key, 1 - (1 - blow.velocity) * value(kVel), strings, {fromDb(value(kKnock)), value(kKnockLen), value(kKnockDamp)});
       else keys_[static_cast<std::size_t>(blow.key)].held = false;
     }
     if (waiting_ > 0) idle_ = 0;
@@ -216,13 +216,13 @@ private:
   }
 
   bool runKnocks(float* left, float* right, int n) {
-    std::array<float, kMostSamples> dryLeft{}, dryRight{};
+    std::array<float, kMostSamples> dryLeft{}, dryRight{}, toRoomLeft{}, toRoomRight{};
     const bool knocking = knocks_.sounding();
-    if (knocking) knocks_.add(dryLeft.data(), dryRight.data(), n);
+    if (knocking) knocks_.add(dryLeft.data(), dryRight.data(), toRoomLeft.data(), toRoomRight.data(), n);
     if (knocking) roomAwake_ = true;
     if (!roomAwake_) return false;
     for (int s = 0; s < n; s++) { left[s] += dryLeft[static_cast<std::size_t>(s)]; right[s] += dryRight[static_cast<std::size_t>(s)]; }
-    roomQuiet_ = room_.add(dryLeft.data(), dryRight.data(), left, right, n) ? 0 : roomQuiet_ + n / sampleRate_;
+    roomQuiet_ = room_.add(toRoomLeft.data(), toRoomRight.data(), left, right, n) ? 0 : roomQuiet_ + n / sampleRate_;
     if (roomQuiet_ > 0.3) roomAwake_ = false;
     return roomAwake_;
   }
@@ -254,7 +254,7 @@ void registerPiano3(NodeRegistry& registry) {
     {"level", 0, 1, 0.5}, {"vel", 0, 1, 1}, {"hard", 0, 1, 0.5}, {"decay", 0.2, 4, 1}, {"bright", 0, 1, 0.5}, {"detune", 0, 6, 1}, {"tune", -24, 24, 0},
     {"release", 30, 4000, 620}, {"pedal", 0, 1, 0}, {"soft", 0, 1, 0, true},
     {"clip", 0, 4, 1}, {"sparkle", 0, 3, 0.5}, {"bloom", 0, 1, 0.3}, {"air", 0, 3, 1}, {"width", 0, 1.5, 1},
-    {"knock", -60, 18, 3}, {"knocklen", 0.25, 6, 1}, {"knockroom", 0, 2, 0.3}, {"knocktime", 0.05, 6, 0.5}, {"knocktone", 0, 1, 0.5}, {"knockdelay", 0, 200, 0},
+    {"knock", -60, 18, 3}, {"knocklen", 0.25, 6, 1}, {"knockdamp", 0, 1, 0.5}, {"knockroom", 0, 2, 0.3}, {"knocktime", 0.05, 6, 0.5}, {"knocktone", 0, 1, 0.5}, {"knockdelay", 0, 200, 0},
     {"quality", 0, 1, 0, true},   // 0 standard, 1 eco (no sideways swing, nothing above 9 kHz)
   };
   type.create = [](const NodeContext& context) { return std::make_unique<Piano3>(context); };

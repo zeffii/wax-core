@@ -14,6 +14,9 @@ namespace {
 constexpr double kBandEdges[kKnockBands][2] = {{60, 250}, {250, 700}, {700, 1800}, {1800, 4500}, {4500, 12000}};
 constexpr double kAnchors[3] = {39, 57, 75};                         // the keys the knock was measured round
 constexpr double kHarder[kKnockBands] = {0, 0, 2, 6, 9};             // dB a hard blow's bands gain on a middling one's, beyond the note itself
+constexpr double kDamped[kKnockBands] = {0, 0.7, 1, 1, 0.5};          // how much of `damp` each band takes
+constexpr double kDampedLength = 4;                                  // full damping makes a band this many times shorter
+constexpr double kDampedRoom = 30;                                   // and keeps this many dB of it out of the room
 constexpr int kNoiseLength = 1 << 16;
 
 std::shared_ptr<const KnockNoise> makeNoise(double sampleRate) {
@@ -57,6 +60,16 @@ double alongAnchors(const float* table, int key, std::size_t band) {   // table:
   return at(1) * (1 - a) + at(2) * a;
 }
 
+// Lengths go by ratio between the anchors: halfway from 40 ms to 4 is 13, not 22.
+double lengthAt(int key, std::size_t band) {
+  static const std::array<float, std::size(kKnockLength)> logs = [] {
+    std::array<float, std::size(kKnockLength)> all{};
+    for (std::size_t i = 0; i < all.size(); i++) all[i] = std::log(kKnockLength[i]);
+    return all;
+  }();
+  return std::exp(alongAnchors(logs.data(), key, band));
+}
+
 // How loud a note of this key and velocity is (dB, over its first third of a second): the knock is measured against it.
 double noteLoudness(int key, double velocity) {
   static constexpr double kAt[4] = {0.2, 0.5, 0.8, 1};
@@ -93,24 +106,31 @@ void Knocks::strike(int key, double velocity, const KnockSettings& settings) {
   for (std::size_t b = 0; b < kKnockBands; b++) {
     const double level = note + alongAnchors(kKnockLevel, key, b) + kHarder[b] * (velocity - 0.52) / 0.45;
     k.level[b] = static_cast<float>(settings.level * std::pow(10.0, level / 20) * std::sqrt(0.5));
-    k.fade[b] = static_cast<float>(std::exp(-1 / (alongAnchors(kKnockLength, key, b) * settings.length * sampleRate_)));
+    const double damp = settings.damp * kDamped[b], seconds = lengthAt(key, b) * settings.length * std::pow(kDampedLength, -damp);
+    k.fade[b] = static_cast<float>(std::exp(-1 / (seconds * sampleRate_)));
+    k.toRoom[b] = static_cast<float>(std::pow(10.0, -damp * kDampedRoom / 20));
   }
 }
 
-void Knocks::add(float* left, float* right, int n) {
+void Knocks::add(float* left, float* right, float* roomLeft, float* roomRight, int n) {
   const float rise = static_cast<float>(1 - std::exp(-1 / (0.0009 * sampleRate_)));
   for (Knock& k : knocks_) {
     if (!k.on) continue;
     for (int i = 0; i < n; i++) {
       k.rise += rise * (1 - k.rise);
-      float l = 0, r = 0;
+      float l = 0, r = 0, roomL = 0, roomR = 0;
       for (std::size_t b = 0; b < kKnockBands; b++) {
-        l += noise_->ear[0][b][k.at] * k.level[b];
-        r += noise_->ear[1][b][k.at] * k.level[b];
+        const float bandL = noise_->ear[0][b][k.at] * k.level[b], bandR = noise_->ear[1][b][k.at] * k.level[b];
+        l += bandL;
+        r += bandR;
+        roomL += bandL * k.toRoom[b];
+        roomR += bandR * k.toRoom[b];
         k.level[b] *= k.fade[b];
       }
       left[i] += l * k.rise;
       right[i] += r * k.rise;
+      roomLeft[i] += roomL * k.rise;
+      roomRight[i] += roomR * k.rise;
       k.at = (k.at + 1) % kNoiseLength;
     }
     k.on = *std::max_element(k.level.begin(), k.level.end()) > 1e-6f;

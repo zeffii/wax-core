@@ -3313,7 +3313,7 @@ inline constexpr std::int16_t kBloomNoise[25920] = {
 inline constexpr double kBloomScale = 2.12779e-06;
 inline constexpr int kBloomLength = 4320;   // samples at 48 kHz
 inline constexpr float kKnockLevel[15] = {
--0.33167f,-19.043f,-15.356f,-37.696f,-75.0f,-28.363f,-16.911f,-30.678f,-39.289f,-75.0f,-14.784f,-4.5393f,0.15213f,-28.127f,-60.954f,};
+-0.33167f,-19.043f,-15.356f,-37.696f,-75.0f,-28.363f,-16.911f,-30.678f,-39.289f,-75.0f,-14.784f,-9.0f,-6.0f,-35.0f,-60.954f,};
 inline constexpr float kKnockLength[15] = {
 0.012883f,0.045047f,0.03877f,0.022513f,0.017243f,0.05f,0.020542f,0.004f,0.014136f,0.017764f,0.05f,0.022347f,0.010923f,0.018282f,0.0052779f,};
 inline constexpr float kAirLevel[6] = {
