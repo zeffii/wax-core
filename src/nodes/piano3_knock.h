@@ -1,6 +1,6 @@
 // Piano 3, part 3 of 3: the knock. A blow is two events: the action (hammer, shank, key and frame), dry and over in a moment, and the strings
 // opening up behind it. The knock is therefore made apart from the strings: it takes no part in their envelopes, dampers or pedal, does not
-// go through the soundboard's bloom, and has a small room of its own.
+// go through the soundboard's bloom, and has a small room of its own. What ties it to the note is a comb tuned to the key's pitch.
 #pragma once
 
 #include <array>
@@ -23,12 +23,56 @@ struct KnockSettings {
   double level = 1;    // times the real one
   double length = 1;   // times the real one
   double damp = 0;     // 0 to 1: how much the middle of its sound (250 Hz to 4.5 kHz) is damped
+  double comb = 0;     // 0 to 1: how much it rings at the pitch of its key
+  double tune = 0;     // semitones, as the strings
+};
+
+// A comb filter tuned to a pitch: what goes in comes round again once per period, a little weaker and darker each time.
+// It works on a knock's four signals (dry and to the room, left and right) at once.
+class PitchComb {
+public:
+  static constexpr std::size_t kSignals = 4;
+  using Signals = std::array<float, kSignals>;
+
+  explicit PitchComb(double sampleRate);
+
+  void start(double hz, double amount);     // empties it
+  void run(Signals& x);
+  bool on() const { return back_ > 0; }
+  int ringing() const { return ringing_; }  // samples until what is in it has died away
+
+private:
+  double sampleRate_;
+  std::vector<Signals> line_;
+  std::size_t at_ = 0, whole_ = 1;          // the period: whole samples and the rest
+  float rest_ = 0, back_ = 0, soften_ = 1, level_ = 1;
+  int ringing_ = 0;
+  Signals dark_{};
+};
+
+// Takes the low end out, 12 dB per octave. At its lowest setting it is out of the way.
+class LowCut {
+public:
+  static constexpr double kOff = 20;
+
+  explicit LowCut(double sampleRate) : sampleRate_(sampleRate) {}
+
+  void set(double hz);
+  void run(float* x, int n, std::size_t signal);
+  void clear() { state_ = {}; }
+
+private:
+  struct State { float a = 0, b = 0; };
+  double sampleRate_, hz_ = kOff;
+  float turn_ = 0, scale_ = 1;
+  std::array<State, PitchComb::kSignals> state_{};
 };
 
 class Knocks {
 public:
   explicit Knocks(double sampleRate);
 
+  void setLowCut(double hz) { lowCut_.set(hz); }
   void strike(int key, double velocity, const KnockSettings& settings);
   // Adds the sounding knocks: dry to `left`, `right`, and what of them reaches their room to `roomLeft`, `roomRight`.
   void add(float* left, float* right, float* roomLeft, float* roomRight, int n);
@@ -41,12 +85,15 @@ private:
     std::size_t at = 0;                                // where in the noise it reads
     std::array<float, kKnockBands> level{}, fade{}, toRoom{};
     float rise = 0;
+    int ringing = 0;                                   // samples its comb goes on after the blow itself
   };
   static constexpr std::size_t kMost = 24;             // at once; one more takes the oldest
 
   double sampleRate_;
   std::shared_ptr<const KnockNoise> noise_;
   std::array<Knock, kMost> knocks_;
+  std::vector<PitchComb> combs_;                       // one for each knock
+  LowCut lowCut_;
   std::size_t nextKnock_ = 0;
   std::uint32_t dice_ = 2463534242u;
 };

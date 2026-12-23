@@ -18,6 +18,9 @@ constexpr double kDamped[kKnockBands] = {0, 0.7, 1, 1, 0.5};          // how muc
 constexpr double kDampedLength = 4;                                  // full damping makes a band this many times shorter
 constexpr double kDampedRoom = 30;                                   // and keeps this many dB of it out of the room
 constexpr int kNoiseLength = 1 << 16;
+constexpr double kCombRing = 0.25;                                   // seconds the full comb takes to fall 60 dB, at most:
+constexpr double kCombBack = 0.85;                                   // no more than this comes round again, or high keys would lose their blow
+constexpr double kCombLowest = 20;                                   // Hz: a lower note is combed an octave up
 
 std::shared_ptr<const KnockNoise> makeNoise(double sampleRate) {
   auto made = std::make_shared<KnockNoise>();
@@ -90,11 +93,65 @@ std::shared_ptr<const KnockNoise> knockNoise(double sampleRate) {
   return found;
 }
 
-Knocks::Knocks(double sampleRate) : sampleRate_(sampleRate), noise_(knockNoise(sampleRate)) {}
+PitchComb::PitchComb(double sampleRate) : sampleRate_(sampleRate), line_(static_cast<std::size_t>(sampleRate / kCombLowest) + 4) {}
+
+void PitchComb::start(double hz, double amount) {
+  back_ = 0;
+  ringing_ = 0;
+  if (amount <= 0) return;
+  while (hz < kCombLowest) hz *= 2;
+  const double back = std::min(kCombBack * std::sqrt(amount), std::pow(10.0, -3 / (hz * kCombRing * amount)));
+  const double dark = std::exp(-kTwoPi * std::min(4000 + 3 * hz, 0.45 * sampleRate_) / sampleRate_), turn = kTwoPi * hz / sampleRate_;
+  const double softenDelay = std::atan2(dark * std::sin(turn), 1 - dark * std::cos(turn)) / turn;   // (the softening is late too: the line is that much shorter)
+  const double period = std::max(1.0, sampleRate_ / hz - softenDelay);
+  whole_ = static_cast<std::size_t>(period);
+  rest_ = static_cast<float>(period - static_cast<double>(whole_));
+  back_ = static_cast<float>(back);
+  soften_ = static_cast<float>(1 - dark);
+  level_ = static_cast<float>(std::pow(1 - back * back, 0.25));   // halfway between keeping the blow as loud and keeping the whole as loud
+  ringing_ = static_cast<int>(-6 / std::log10(back) * sampleRate_ / hz);
+  at_ = 0;
+  dark_ = {};
+  std::fill(line_.begin(), line_.end(), Signals{});
+}
+
+void PitchComb::run(Signals& x) {
+  const std::size_t size = line_.size(), near = at_ >= whole_ ? at_ - whole_ : at_ + size - whole_, far = near > 0 ? near - 1 : size - 1;
+  for (std::size_t s = 0; s < kSignals; s++) {
+    const float late = line_[near][s] + rest_ * (line_[far][s] - line_[near][s]);
+    dark_[s] += soften_ * (late - dark_[s]);
+    const float now = x[s] + back_ * dark_[s];
+    line_[at_][s] = now;
+    x[s] = now * level_;
+  }
+  if (++at_ == size) at_ = 0;
+}
+
+void LowCut::set(double hz) {
+  if (hz == hz_) return;
+  hz_ = hz;
+  const double g = std::tan(kPi * std::min(hz, 0.45 * sampleRate_) / sampleRate_);
+  turn_ = static_cast<float>(g);
+  scale_ = static_cast<float>(1 / (1 + g * (g + std::sqrt(2.0))));
+}
+
+void LowCut::run(float* x, int n, std::size_t signal) {
+  if (hz_ <= kOff) return;
+  State& s = state_[signal];
+  for (int i = 0; i < n; i++) {
+    const float high = (x[i] - (turn_ + 1.41421356f) * s.a - s.b) * scale_, middle = turn_ * high + s.a, low = turn_ * middle + s.b;
+    s.a = turn_ * high + middle;
+    s.b = turn_ * middle + low;
+    x[i] = high;
+  }
+}
+
+Knocks::Knocks(double sampleRate) : sampleRate_(sampleRate), noise_(knockNoise(sampleRate)), combs_(kMost, PitchComb(sampleRate)), lowCut_(sampleRate) {}
 
 void Knocks::strike(int key, double velocity, const KnockSettings& settings) {
   if (settings.level <= 0) return;
   Knock& k = knocks_[nextKnock_];
+  PitchComb& comb = combs_[nextKnock_];
   nextKnock_ = (nextKnock_ + 1) % kMost;
   dice_ ^= dice_ << 13;
   dice_ ^= dice_ >> 17;
@@ -102,6 +159,8 @@ void Knocks::strike(int key, double velocity, const KnockSettings& settings) {
   k.on = true;
   k.at = dice_ % kNoiseLength;   // no two knocks alike
   k.rise = 0;
+  comb.start(440 * std::exp2((key - 69 + settings.tune) / 12), settings.comb);
+  k.ringing = comb.ringing();
   const double note = noteLoudness(key, velocity);
   for (std::size_t b = 0; b < kKnockBands; b++) {
     const double level = note + alongAnchors(kKnockLevel, key, b) + kHarder[b] * (velocity - 0.52) / 0.45;
@@ -114,7 +173,9 @@ void Knocks::strike(int key, double velocity, const KnockSettings& settings) {
 
 void Knocks::add(float* left, float* right, float* roomLeft, float* roomRight, int n) {
   const float rise = static_cast<float>(1 - std::exp(-1 / (0.0009 * sampleRate_)));
-  for (Knock& k : knocks_) {
+  for (std::size_t which = 0; which < kMost; which++) {
+    Knock& k = knocks_[which];
+    PitchComb& comb = combs_[which];
     if (!k.on) continue;
     for (int i = 0; i < n; i++) {
       k.rise += rise * (1 - k.rise);
@@ -127,19 +188,28 @@ void Knocks::add(float* left, float* right, float* roomLeft, float* roomRight, i
         roomR += bandR * k.toRoom[b];
         k.level[b] *= k.fade[b];
       }
-      left[i] += l * k.rise;
-      right[i] += r * k.rise;
-      roomLeft[i] += roomL * k.rise;
-      roomRight[i] += roomR * k.rise;
+      PitchComb::Signals out = {l * k.rise, r * k.rise, roomL * k.rise, roomR * k.rise};
+      if (comb.on()) comb.run(out);
+      left[i] += out[0];
+      right[i] += out[1];
+      roomLeft[i] += out[2];
+      roomRight[i] += out[3];
       k.at = (k.at + 1) % kNoiseLength;
     }
-    k.on = *std::max_element(k.level.begin(), k.level.end()) > 1e-6f;
+    if (*std::max_element(k.level.begin(), k.level.end()) > 1e-6f) continue;
+    k.ringing -= n;
+    k.on = k.ringing > 0;
   }
+  std::size_t signal = 0;
+  for (float* x : {left, right, roomLeft, roomRight}) lowCut_.run(x, n, signal++);
 }
 
 bool Knocks::sounding() const { return std::any_of(knocks_.begin(), knocks_.end(), [](const Knock& k) { return k.on; }); }
 
-void Knocks::clear() { for (Knock& k : knocks_) k.on = false; }
+void Knocks::clear() {
+  for (Knock& k : knocks_) k.on = false;
+  lowCut_.clear();
+}
 
 KnockRoom::KnockRoom(double sampleRate) : sampleRate_(sampleRate) {
   static constexpr double kMs[kLines] = {5.3, 7.1, 8.9, 11.3, 13.7, 16.1, 19.3, 22.7};   // (no two in a simple ratio)

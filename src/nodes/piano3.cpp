@@ -19,7 +19,7 @@ using namespace piano3;
 enum Param {
   kLevel = 0, kVel, kHard, kDecay, kBright, kDetuneAmount, kTune, kRelease, kPedal, kSoftPedal,
   kClip, kSparkle, kBloom, kAir, kWidth,
-  kKnock, kKnockLen, kKnockDamp, kKnockRoom, kKnockTime, kKnockTone, kKnockDelay, kQuality
+  kKnock, kKnockLen, kKnockDamp, kKnockLowCut, kKnockComb, kKnockRoom, kKnockTime, kKnockTone, kKnockDelay, kQuality
 };
 
 constexpr int kFirstUndamped = 89;    // the top keys have no dampers
@@ -86,10 +86,11 @@ public:
   void process(const float* const*, float* const* outputs, int n, const float* params, const int* slots) override {
     const auto value = [&](int param) { return static_cast<double>(params[slots[param]]); };
     const StringSettings strings{value(kTune), value(kDetuneAmount), value(kDecay), value(kBright) * 2 - 1, value(kHard) * 2 - 1, value(kSoftPedal) >= 0.5, value(kQuality) >= 0.5};
+    knocks_.setLowCut(value(kKnockLowCut));
     room_.set({value(kKnockRoom), value(kKnockTime), value(kKnockTone), value(kKnockDelay)});
     for (std::size_t i = 0; i < waiting_; i++) {
       const Blow& blow = blows_[i];
-      if (blow.down) strike(blow.key, 1 - (1 - blow.velocity) * value(kVel), strings, {fromDb(value(kKnock)), value(kKnockLen), value(kKnockDamp)});
+      if (blow.down) strike(blow.key, 1 - (1 - blow.velocity) * value(kVel), strings, {fromDb(value(kKnock)), value(kKnockLen), value(kKnockDamp), value(kKnockComb), value(kTune)});
       else keys_[static_cast<std::size_t>(blow.key)].held = false;
     }
     if (waiting_ > 0) idle_ = 0;
@@ -254,7 +255,7 @@ void registerPiano3(NodeRegistry& registry) {
     {"level", 0, 1, 0.5}, {"vel", 0, 1, 1}, {"hard", 0, 1, 0.5}, {"decay", 0.2, 4, 1}, {"bright", 0, 1, 0.5}, {"detune", 0, 6, 1}, {"tune", -24, 24, 0},
     {"release", 30, 4000, 620}, {"pedal", 0, 1, 0}, {"soft", 0, 1, 0, true},
     {"clip", 0, 4, 1}, {"sparkle", 0, 3, 0.5}, {"bloom", 0, 1, 0.3}, {"air", 0, 3, 1}, {"width", 0, 1.5, 1},
-    {"knock", -60, 18, 3}, {"knocklen", 0.25, 6, 1}, {"knockdamp", 0, 1, 0.5}, {"knockroom", 0, 2, 0.3}, {"knocktime", 0.05, 6, 0.5}, {"knocktone", 0, 1, 0.5}, {"knockdelay", 0, 200, 0},
+    {"knock", -60, 18, 3}, {"knocklen", 0.25, 6, 1}, {"knockdamp", 0, 1, 0.5}, {"knocklowcut", 20, 2000, 200}, {"knockcomb", 0, 1, 0.5}, {"knockroom", 0, 2, 0.3}, {"knocktime", 0.05, 6, 0.5}, {"knocktone", 0, 1, 0.5}, {"knockdelay", 0, 200, 0},
     {"quality", 0, 1, 0, true},   // 0 standard, 1 eco (no sideways swing, nothing above 9 kHz)
   };
   type.create = [](const NodeContext& context) { return std::make_unique<Piano3>(context); };

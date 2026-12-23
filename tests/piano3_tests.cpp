@@ -132,7 +132,7 @@ WAX_TEST("piano3", testKnockRoom) {
 
 WAX_TEST("piano3", testKnockDamping) {
   const auto bands = [](double damp) {   // the level under about 200 Hz and over about 700, just after the blow and a little later
-    const std::vector<float> knock = knockOf({{"knockdamp", damp}}, 0.5, 0.6);
+    const std::vector<float> knock = knockOf({{"knockdamp", damp}, {"knocklowcut", 20}, {"knockcomb", 0}}, 0.5, 0.6);
     std::vector<float> low, rest;
     float a = 0, b = 0, c = 0, d = 0, e = 0;
     for (const float x : knock) {
@@ -152,6 +152,34 @@ WAX_TEST("piano3", testKnockDamping) {
   check(open[1] - damped[1] > 9, "knockdamp shortens the middle of the knock");
   check(open[0] - damped[0] < 5, "and leaves the blow itself");
   check(open[2] - damped[2] < open[1] - damped[1] - 4, "and the low thud more than the middle");
+}
+
+WAX_TEST("piano3", testKnockLowCut) {
+  const auto low = [](double hz) {
+    std::vector<float> knock = knockOf({{"knocklowcut", hz}, {"knockcomb", 0}}, 0.3, 0.4);
+    float a = 0, b = 0;
+    for (float& x : knock) { a += 0.012f * (x - a); b += 0.012f * (a - b); x = b; }   // under about 90 Hz
+    return levelOf(knock, 0, 0.1);
+  };
+  check(low(20) - low(400) > 12, "knocklowcut takes the low end out of the knock");
+}
+
+WAX_TEST("piano3", testKnockComb) {
+  // How much of the knock is on the note's harmonics rather than halfway between them, in dB.
+  const auto pitched = [](double comb, double tune) {
+    const std::vector<float> knock = knockOf({{"knockcomb", comb}, {"tune", tune}, {"knockdamp", 0}}, 0.3, 0.4);
+    const double f0 = 440 * std::exp2((60 - 69 + tune) / 12);
+    const auto power = [&](double hz) {
+      double re = 0, im = 0;
+      for (std::size_t i = 0; i < static_cast<std::size_t>(0.2 * kRate); i++) { const double at = 6.283185307179586 * hz * static_cast<double>(i) / kRate; re += knock[i] * std::cos(at); im += knock[i] * std::sin(at); }
+      return re * re + im * im;
+    };
+    double on = 0, between = 0;
+    for (int n = 1; n <= 10; n++) for (int around = -3; around <= 3; around++) { on += power((n + around * 0.03) * f0); between += power((n + 0.5 + around * 0.03) * f0); }
+    return 10 * std::log10(on / between);
+  };
+  check(pitched(1, 0) > pitched(0, 0) + 8, "knockcomb rings the knock at the note's pitch");
+  check(pitched(1, 5) > pitched(0, 5) + 8, "and follows tune");
 }
 
 WAX_TEST("piano3", testDampersAndPedal) {
