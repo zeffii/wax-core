@@ -26,6 +26,7 @@ for i,m in enumerate(lk):
 def bridgegain(m,fn): a=np.clip((44-m)/5,0,1); return 10**(a*np.interp(np.log2(np.maximum(fn,20)),np.log2(BASS[:,0]),BASS[:,1])/20)
 def eqgain(m,fn): db=at(m,SH['eq']); return 10**(np.interp(np.log2(np.maximum(fn,20)),np.log2(np.r_[20,2**MIDC,12000]),np.r_[db[0],db,db[-1]])/20)
 EVEN=json.load(open('keylevel.json')) if os.path.exists('keylevel.json') else dict(offset=[0.]*88,line=None)
+OWN=json.load(open('partials.json'))   # every key's own partials (partialfit.py)
 VD=(LT-LT.mean(1)[:,None]).mean(0); EVEN['at6']=float(np.interp(.6,[.2,.5,.8,1.],VD))
 for m in range(21,109):
     g=params(m,.5); g.update(knobs(m)); f0=440*2**((m-69)/12); B=g['B']; n=np.arange(1,900); fn=n*f0*np.sqrt((1+B*n*n)/(1+B)); fn=fn[fn<17000]; ns=nstr(m)
@@ -33,12 +34,12 @@ for m in range(21,109):
     s=2j*np.pi*fn[:,None]; zw=(zoneweights(m)@zp); Hz=[(res[c]*zw/(s-p)+res[c].conj()*zw/(s-p.conj())).sum(1)/1. for c in(0,1)]; Hk=np.abs(HB[m-21][:,np.round(i).astype(int)])**2
     tr=np.sqrt(Hk.sum(0)/np.maximum(sum(abs(h)**2 for h in Hz),1e-20)); 
     if m in(33,60,84): print(m,'trim dB median %.1f spread %.1f'%(20*np.log10(np.median(tr)),20*np.std(np.log10(tr))))
-    gain=20*np.log10(np.clip(tr,10**(-.7),10**.7)*eqgain(m,fn)*bridgegain(m,fn))+EVEN['offset'][m-21]; Yr+=list(Y.real*1e6);Yi+=list(Y.imag*1e6);G+=list(gain*100); first.append(len(Yr))
+    gain=20*np.log10(np.clip(tr,10**(-.7),10**.7)*eqgain(m,fn)*bridgegain(m,fn))+EVEN['offset'][m-21]; k0=len(Yr); gain=gain+np.array(OWN['gain'][k0:k0+len(gain)]); Yr+=list(Y.real*1e6);Yi+=list(Y.imag*1e6);G+=list(gain*100); first.append(len(Yr))
     dt=np.array({1:[0.],2:[-.5,.5],3:[-.55,.1,.5]}[ns])*g['det']+.1*g['det']*np.random.default_rng(g['seed']).standard_normal(ns)*(ns>1); st=np.array({1:[1.],2:[1.,.93],3:[1.,.95,.9]}[ns])*(1+g['un']*np.array([.5,-.2,-.6])[:ns]); st=st/st.mean()
     for a in('b1','b2','b3','B','own','dB','Mh','p','pos','side'): per[a].append(g[a])
     per['b1'][-1]*=np.sqrt(f0/262)**.5; per['K'].append(g['K']); per['loss']+=list(at(m,SH['loss'])); per['det']+=list(np.pad(dt*g['ds'],(0,3-ns))); per['strike']+=list(np.pad(st,(0,3-ns))); per['ns'].append(ns); per['length'].append(length(m)); per['mu'].append(mu(m)); per['ref'].append(refpeak(m)*10**(EVEN['offset'][m-21]/20))
     per['speed']+=[params(m,v)['v'] for v in VS]; per['loud']+=[(np.interp(m,lk,LT[:,j]) if EVEN['line'] is None else EVEN['line'][m-21]+np.mean(LT[:,j]-LT.mean(1))-EVEN['at6']) for j in range(4)]
-arr('kFirstPartial',first,'std::int16_t'); arr('kBridgeRe',np.clip(Yr,-32000,32000)); arr('kBridgeIm',np.clip(Yi,-32000,32000)); arr('kPartialGain',np.clip(G,-9000,9000))
+arr('kFirstPartial',first,'std::int16_t'); arr('kBridgeRe',np.clip(Yr,-32000,32000)); arr('kBridgeIm',np.clip(Yi,-32000,32000)); arr('kPartialGain',np.clip(G,-32000,32000)); arr('kPartialLoss',np.array(OWN['loss'])*100)
 for a,n in dict(ns='kStrings',b1='kLoss1',b2='kLoss2',b3='kLoss3',B='kInharmonicity',own='kOwnCents',dB='kOwnStiffness',Mh='kHammerMass',K='kFeltStiffness',p='kFeltPower',pos='kStrikePlace',side='kSideways',length='kLength',mu='kWeight',ref='kClipPeak',loss='kBandLoss',det='kDetune',strike='kStringShare',speed='kHammerSpeed',loud='kLoudness').items(): arr(n,per[a],'float' if a!='ns' else 'std::int16_t')
 cl=np.concatenate([cluster(1.,SH['length'],11),cluster(1.,SH['short'],3)],1).T; c0=np.abs(cl).max(); arr('kBloomNoise',np.round(cl/c0*32000)); lines.append('inline constexpr double kBloomScale = %.6g;'%(c0/32000)); lines.append('inline constexpr int kBloomLength = %d;   // samples at 48 kHz'%cl.shape[1])
 arr('kKnockLevel',np.array(KN['lev']),'float'); arr('kKnockLength',np.array(KN['tau']),'float'); arr('kAirLevel',P['g'],'float'); arr('kAirTime',P['t'],'float')

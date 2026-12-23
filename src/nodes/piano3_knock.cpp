@@ -18,6 +18,10 @@ constexpr double kDamped[kKnockBands] = {0, 0.7, 1, 1, 0.5};          // how muc
 constexpr double kDampedLength = 4;                                  // full damping makes a band this many times shorter
 constexpr double kDampedRoom = 30;                                   // and keeps this many dB of it out of the room
 constexpr int kNoiseLength = 1 << 16;
+// A key let go, from the recorded piano's: per band the level (dB against a middling middle C) and the length (s) of the lift and of the thud.
+constexpr double kLiftLevel[kKnockBands] = {-39, -43, -58, -71, -88}, kLiftLength[kKnockBands] = {0.03, 0.025, 0.018, 0.012, 0.01};
+constexpr double kThudLevel[kKnockBands] = {-28, -35, -43, -58, -77}, kThudLength[kKnockBands] = {0.075, 0.05, 0.028, 0.018, 0.018};
+constexpr double kThudAfter = 0.055, kThudAfterMost = 0.09;          // seconds from the lift to the thud: no two alike
 constexpr double kCombRing = 0.25;                                   // seconds the full comb takes to fall 60 dB, at most:
 constexpr double kCombBack = 0.85;                                   // no more than this comes round again, or high keys would lose their blow
 constexpr double kCombLowest = 20;                                   // Hz: a lower note is combed an octave up
@@ -148,17 +152,39 @@ void LowCut::run(float* x, int n, std::size_t signal) {
 
 Knocks::Knocks(double sampleRate) : sampleRate_(sampleRate), noise_(knockNoise(sampleRate)), combs_(kMost, PitchComb(sampleRate)), lowCut_(sampleRate) {}
 
-void Knocks::strike(int key, double velocity, const KnockSettings& settings) {
-  if (settings.level <= 0) return;
-  Knock& k = knocks_[nextKnock_];
-  PitchComb& comb = combs_[nextKnock_];
+std::size_t Knocks::take() {
+  const std::size_t which = nextKnock_;
   nextKnock_ = (nextKnock_ + 1) % kMost;
   dice_ ^= dice_ << 13;
   dice_ ^= dice_ >> 17;
   dice_ ^= dice_ << 5;
-  k.on = true;
-  k.at = dice_ % kNoiseLength;   // no two knocks alike
-  k.rise = 0;
+  knocks_[which] = {};
+  knocks_[which].on = true;
+  knocks_[which].at = dice_ % kNoiseLength;   // no two knocks alike
+  combs_[which].start(440, 0);
+  return which;
+}
+
+void Knocks::letGo(int key, double velocity, double level) {
+  if (level <= 0) return;
+  const double middle = noteLoudness(60, 0.5) + 8 * (velocity - 0.5) - 2 * std::clamp((key - 60) / 48.0, -1.0, 1.0);   // (the longer bass keys are heavier)
+  for (const bool thud : {false, true}) {
+    Knock& k = knocks_[take()];
+    const double chance = static_cast<double>(k.at) / kNoiseLength;
+    if (thud) k.wait = static_cast<int>((kThudAfter + (kThudAfterMost - kThudAfter) * chance) * sampleRate_);
+    for (std::size_t b = 0; b < kKnockBands; b++) {
+      k.level[b] = static_cast<float>(level * std::pow(10.0, (middle + (thud ? kThudLevel : kLiftLevel)[b] + 3 * (chance - 0.5)) / 20) * std::sqrt(0.5));
+      k.fade[b] = static_cast<float>(std::exp(-1 / ((thud ? kThudLength : kLiftLength)[b] * sampleRate_)));
+      k.toRoom[b] = 1;
+    }
+  }
+}
+
+void Knocks::strike(int key, double velocity, const KnockSettings& settings) {
+  if (settings.level <= 0) return;
+  const std::size_t which = take();
+  Knock& k = knocks_[which];
+  PitchComb& comb = combs_[which];
   comb.start(440 * std::exp2((key - 69 + settings.tune) / 12), settings.comb);
   k.ringing = comb.ringing();
   const double note = noteLoudness(key, velocity);
@@ -177,7 +203,9 @@ void Knocks::add(float* left, float* right, float* roomLeft, float* roomRight, i
     Knock& k = knocks_[which];
     PitchComb& comb = combs_[which];
     if (!k.on) continue;
-    for (int i = 0; i < n; i++) {
+    const int from = std::min(k.wait, n);
+    k.wait -= from;
+    for (int i = from; i < n; i++) {
       k.rise += rise * (1 - k.rise);
       float l = 0, r = 0, roomL = 0, roomR = 0;
       for (std::size_t b = 0; b < kKnockBands; b++) {

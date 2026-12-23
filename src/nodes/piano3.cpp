@@ -18,8 +18,8 @@ using namespace piano3;
 
 enum Param {
   kLevel = 0, kVel, kHard, kDecay, kBright, kDetuneAmount, kTune, kRelease, kPedal, kSoftPedal,
-  kClip, kSparkle, kBloom, kAir, kWidth,
-  kKnock, kKnockLen, kKnockDamp, kKnockLowCut, kKnockComb, kKnockRoom, kKnockTime, kKnockTone, kKnockDelay, kQuality
+  kClip, kSparkle, kBloom, kSympathy, kAir, kWidth,
+  kKnock, kKnockLen, kKnockDamp, kKnockLowCut, kKnockComb, kKnockRoom, kKnockTime, kKnockTone, kKnockDelay, kKeyUp, kQuality
 };
 
 constexpr int kFirstUndamped = 89;    // the top keys have no dampers
@@ -53,7 +53,9 @@ struct Key {
   KeyStrings strings;
   BassClip clip;
   bool held = false;
+  double velocity = 0;                    // of the blow
   double age = 0;                         // seconds since the blow
+  double letGo = 0;                       // seconds since the key came up
   std::array<double, 3> high{};           // the sparkle's highpass
   std::array<float, 3> into{};            // how much goes to its two zones of the bridge and to its wide input
   std::array<int, 3> zone{};
@@ -64,7 +66,7 @@ struct Key {
 class Piano3 final : public Node {
 public:
   explicit Piano3(const NodeContext& context)
-      : sampleRate_(context.sampleRate), responses_(pianoResponses(context.sampleRate)), board_(responses_->board), air_(responses_->air), knocks_(context.sampleRate), room_(context.sampleRate) {
+      : sampleRate_(context.sampleRate), responses_(pianoResponses(context.sampleRate)), board_(responses_->board), air_(responses_->air), knocks_(context.sampleRate), keyUps_(context.sampleRate), room_(context.sampleRate) {
     keys_.reserve(kKeys);
     for (int i = 0; i < kKeys; i++) {
       keys_.emplace_back(kLowestKey + i, sampleRate_, scratch_);
@@ -77,7 +79,7 @@ public:
 
   void note(const NoteEvent& event) override {
     const int at = event.note - kLowestKey;
-    if (event.type == NoteType::AllOff) { for (Key& key : keys_) key.held = false; return; }
+    if (event.type == NoteType::AllOff) { for (Key& key : keys_) { key.letGo = key.held ? 0 : key.letGo; key.held = false; } return; }
     if (event.type == NoteType::Cut) { silence(); return; }
     if (at < 0 || at >= kKeys) return;
     if (waiting_ < blows_.size()) blows_[waiting_++] = {at, event.type == NoteType::On, event.vel};   // (in the order they came)
@@ -91,7 +93,7 @@ public:
     for (std::size_t i = 0; i < waiting_; i++) {
       const Blow& blow = blows_[i];
       if (blow.down) strike(blow.key, 1 - (1 - blow.velocity) * value(kVel), strings, {fromDb(value(kKnock)), value(kKnockLen), value(kKnockDamp), value(kKnockComb), value(kTune)});
-      else keys_[static_cast<std::size_t>(blow.key)].held = false;
+      else letGo(blow.key, fromDb(value(kKeyUp)));
     }
     if (waiting_ > 0) idle_ = 0;
     waiting_ = 0;
@@ -102,11 +104,12 @@ public:
       return;
     }
     const double lift = std::clamp((value(kPedal) - 0.25) * 2, 0.0, 1.0);   // between a quarter and three quarters the dampers only brush the strings
-    const float damped = static_cast<float>(std::exp(-6.9 * (1 - lift) / (value(kRelease) * 0.001 * sampleRate_)));
+    const double damping = -6.9 * (1 - lift) / (value(kRelease) * 0.001 * sampleRate_);   // (its logarithm, per sample)
     const float level = static_cast<float>(value(kLevel) * 2), width = static_cast<float>(value(kWidth)), air = static_cast<float>(value(kAir));
     for (int from = 0; from < n; from += kMostSamples) {
       const int count = std::min(kMostSamples, n - from);
-      const bool sounding = runKeys(count, damped, value(kClip), value(kSparkle), value(kBloom));
+      bool sounding = runKeys(count, damping, value(kClip), value(kSparkle), value(kBloom));
+      if (value(kSympathy) > 0) sounding |= runOpenStrings(count, damping, lift, value(kSympathy), sounding);
       float *left = outputs[0] + from, *right = outputs[1] + from;
       runBoard(left, right, count, air, width);
       const bool knocking = runKnocks(left, right, count);
@@ -137,7 +140,23 @@ private:
     key.strings.strike(velocity, strings);
     key.held = true;
     key.age = 0;
+    key.velocity = velocity;
     knocks_.strike(kLowestKey + at, velocity, knock);
+  }
+
+  void letGo(int at, double level) {
+    Key& key = keys_[static_cast<std::size_t>(at)];
+    if (!key.held) return;
+    key.held = false;
+    key.letGo = 0;
+    keyUps_.letGo(kLowestKey + at, key.velocity, level);
+  }
+
+  // What the damper of a key leaves each sample. It takes a moment to settle on the strings.
+  static float damperOf(const Key& key, int at, double damping) {
+    if (key.held || kLowestKey + at >= kFirstUndamped) return 1;
+    const double settled = 1 - std::exp(-std::pow(key.letGo / 0.03, 2));
+    return static_cast<float>(std::exp(damping * settled));
   }
 
   // Working a key out takes a moment, so after a change of settings the silent keys are done one per block, before they are needed.
@@ -156,21 +175,24 @@ private:
     board_.clear();
     air_.clear();
     knocks_.clear();
+    keyUps_.clear();
     room_.clear();
     waiting_ = 0;
     idle_ = kTail;
   }
 
   // Runs every sounding key and lays its force on the bridge. True while any sounds.
-  bool runKeys(int n, float damped, double clip, double sparkle, double bloom) {
+  bool runKeys(int n, double damping, double clip, double sparkle, double bloom) {
     for (std::vector<float>& place : bridge_) std::fill(place.begin(), place.begin() + n, 0.0f);
-    std::array<float, kMostSamples> force;
+    together_.fill(0);
     bool sounding = false;
     for (int i = 0; i < kKeys; i++) {
       Key& key = keys_[static_cast<std::size_t>(i)];
+      if (!key.held) key.letGo += n / sampleRate_;
       if (!key.strings.sounding()) continue;
       sounding = true;
-      key.strings.run(force.data(), n, key.held || kLowestKey + i >= kFirstUndamped ? 1.0f : damped);
+      std::array<float, kMostSamples>& force = force_[static_cast<std::size_t>(i)];
+      key.strings.run(force.data(), n, damperOf(key, i, damping));
       const double amount = key.clipAmount * clip;
       if (amount > 0.01) roundOff(key, force.data(), n, kClipPeak[i] / amount, sparkle * key.clipAmount);
       if (bloom > 0 && key.age < 0.15) for (int s = 0; s < n; s++) { const double t = (key.age + s / sampleRate_) / key.opens; force[static_cast<std::size_t>(s)] *= static_cast<float>(1 - bloom * std::exp(-t * t)); }
@@ -179,6 +201,7 @@ private:
       float *first = bridge_[static_cast<std::size_t>(key.zone[0])].data(), *second = bridge_[static_cast<std::size_t>(key.zone[1])].data(), *open = bridge_[static_cast<std::size_t>(key.zone[2])].data();
       for (int s = 0; s < n; s++) {
         const float f = force[static_cast<std::size_t>(s)];
+        together_[static_cast<std::size_t>(s)] += f;
         first[s] += f * key.into[0];
         second[s] += f * key.into[1];
         open[s] += f * wide;
@@ -187,6 +210,28 @@ private:
       key.age += n / sampleRate_;
     }
     return sounding;
+  }
+
+  // The strings no damper holds ring along with what the other keys do to the bridge. True while any does.
+  bool runOpenStrings(int n, double damping, double lift, double amount, bool moved) {
+    bool ringing = false;
+    for (int i = 0; i < kKeys; i++) {
+      Key& key = keys_[static_cast<std::size_t>(i)];
+      const double open = key.held || kLowestKey + i >= kFirstUndamped ? 1 : lift;
+      if (!key.strings.ringing() && (!moved || open <= 0)) continue;
+      const bool struck = key.strings.sounding();
+      const std::array<float, kMostSamples>& own = force_[static_cast<std::size_t>(i)];
+      const float take = static_cast<float>(open * amount);
+      std::array<float, kMostSamples> others, force{};
+      for (std::size_t s = 0; s < static_cast<std::size_t>(n); s++) others[s] = (together_[s] - (struck ? own[s] : 0)) * take;
+      key.strings.ringAlong(others.data(), force.data(), n, damperOf(key, i, damping));
+      ringing |= key.strings.ringing();
+      for (std::size_t zone = 0; zone < 2; zone++) {
+        float* at = bridge_[static_cast<std::size_t>(key.zone[zone])].data();
+        for (int s = 0; s < n; s++) at[s] += force[static_cast<std::size_t>(s)] * key.into[zone];
+      }
+    }
+    return ringing;
   }
 
   void roundOff(Key& key, float* force, int n, double peak, double sparkle) {
@@ -219,8 +264,10 @@ private:
   bool runKnocks(float* left, float* right, int n) {
     std::array<float, kMostSamples> dryLeft{}, dryRight{}, toRoomLeft{}, toRoomRight{};
     const bool knocking = knocks_.sounding();
+    const bool lifting = keyUps_.sounding();
+    if (lifting) keyUps_.add(dryLeft.data(), dryRight.data(), toRoomLeft.data(), toRoomRight.data(), n);
     if (knocking) knocks_.add(dryLeft.data(), dryRight.data(), toRoomLeft.data(), toRoomRight.data(), n);
-    if (knocking) roomAwake_ = true;
+    if (knocking || lifting) roomAwake_ = true;
     if (!roomAwake_) return false;
     for (int s = 0; s < n; s++) { left[s] += dryLeft[static_cast<std::size_t>(s)]; right[s] += dryRight[static_cast<std::size_t>(s)]; }
     roomQuiet_ = room_.add(toRoomLeft.data(), toRoomRight.data(), left, right, n) ? 0 : roomQuiet_ + n / sampleRate_;
@@ -233,9 +280,11 @@ private:
   ConvolutionBank board_, air_;
   std::vector<KeyStrings::Oscillator> scratch_;
   std::vector<Key> keys_;
-  Knocks knocks_;
+  Knocks knocks_, keyUps_;                          // keys going down, and coming up
   KnockRoom room_;
   std::array<std::vector<float>, kBoardInputs> bridge_;   // the force on each place of the bridge, this stretch
+  std::array<std::array<float, kMostSamples>, kKeys> force_{};   // each sounding key's, this stretch
+  std::array<float, kMostSamples> together_{};      // and all of them
   std::array<Blow, 128> blows_;                     // keys that went down or up since the last block
   std::size_t waiting_ = 0;
   int ahead_ = 0;
@@ -254,8 +303,8 @@ void registerPiano3(NodeRegistry& registry) {
   type.params = {
     {"level", 0, 1, 0.5}, {"vel", 0, 1, 1}, {"hard", 0, 1, 0.5}, {"decay", 0.2, 4, 1}, {"bright", 0, 1, 0.5}, {"detune", 0, 6, 1}, {"tune", -24, 24, 0},
     {"release", 30, 4000, 620}, {"pedal", 0, 1, 0}, {"soft", 0, 1, 0, true},
-    {"clip", 0, 4, 1}, {"sparkle", 0, 3, 0.5}, {"bloom", 0, 1, 0.3}, {"air", 0, 3, 1}, {"width", 0, 1.5, 1},
-    {"knock", -60, 18, 3}, {"knocklen", 0.25, 6, 1}, {"knockdamp", 0, 1, 0.5}, {"knocklowcut", 20, 2000, 200}, {"knockcomb", 0, 1, 0.5}, {"knockroom", 0, 2, 0.3}, {"knocktime", 0.05, 6, 0.5}, {"knocktone", 0, 1, 0.5}, {"knockdelay", 0, 200, 0},
+    {"clip", 0, 4, 1}, {"sparkle", 0, 3, 0.5}, {"bloom", 0, 1, 0.3}, {"sympathy", 0, 4, 1}, {"air", 0, 3, 1}, {"width", 0, 1.5, 1},
+    {"knock", -60, 18, 3}, {"knocklen", 0.25, 6, 1}, {"knockdamp", 0, 1, 0.5}, {"knocklowcut", 20, 2000, 200}, {"knockcomb", 0, 1, 0.5}, {"knockroom", 0, 2, 0.3}, {"knocktime", 0.05, 6, 0.5}, {"knocktone", 0, 1, 0.5}, {"knockdelay", 0, 200, 0}, {"keyup", -60, 24, 0},
     {"quality", 0, 1, 0, true},   // 0 standard, 1 eco (no sideways swing, nothing above 9 kHz)
   };
   type.create = [](const NodeContext& context) { return std::make_unique<Piano3>(context); };

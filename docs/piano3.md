@@ -22,17 +22,21 @@ A note is a knock, and strings opening up behind it. They only meet at the outpu
 - `knockcomb` runs each knock through a comb filter tuned to its key (and `tune`), so knock and note belong together: up to 0.25 s of ring, and less than that up high, where a stronger comb would swallow the blow. `knocklowcut` takes the low end out, 12 dB per octave. Both come before the room, so the room is pitched and cut too.
 - `bloom` holds the strings back behind the knock; with `knock` it sets how distinct the two are. 0 dB and 0% are the measured piano; a new machine starts a little past it (3 dB, 30%).
 
+## Strings ringing along, and keys coming up
+- `sympathy`: every key has up to 24 extra partials (8 in eco) that the other keys move through the bridge. They only sound while no damper holds them: a held key, the top keys, every key with the pedal down. It goes one way, so nothing can feed itself. 1 puts a single note's open strings some 15 dB under it; the recordings have no pedalled notes, so that level is an estimate.
+- `keyup`: a light sound as the key lifts and the thud of it coming to rest 55 to 90 ms later, from the recorded piano's key releases. It has a path of its own into the knock's room, without the comb and the low cut.
+- A damper takes about 30 ms to settle, holds high partials firmer than low ones, and hardly stops the partials whose still point it lies on.
+
 ## Where the sound comes from
 - **Strings:** each partial of each string is one decaying oscillator. The strings of a key are coupled through the bridge's measured give, which makes the two-stage decay and the beating.
 - **Soundboard:** a ribbed spruce plate simulated once, 2295 resonances, heard at two microphones.
 - **Tuning:** hammers, losses, colour and knock were tuned to recordings of a real grand (Salamander Grand Piano by Alexander Holm, CC-BY 3.0). Wax ships numbers made from them, no recording.
-- Nine keys were tuned and the rest lie between them; all are evened out in level to within a couple of dB.
+- Nine keys were tuned by hand and the rest lie between them. On top of that every key has its own numbers for every overtone, how strong it is and how fast it fades, fitted to the recordings (`partialfit.py`); keys that were not recorded take theirs from the two beside them. All are evened out in level to within a couple of dB.
 
 ## Cost
-On a cloud machine at 48 kHz: a ten-note chord 11% of a core, a run of 60 notes with the pedal down 22%. Many low notes struck in the very same instant cost a short peak while the hammers
+On a cloud machine at 48 kHz: a ten-note chord about 13% of a core, a run of 60 notes with the pedal down about 40% (27% in eco). Many low notes struck in the very same instant cost a short peak while the hammers
 touch the strings; `quality` eco halves it. The first piano in a session takes about a third of a second to make, later ones almost nothing.
 
 ## Still to come
-- Other undamped strings ringing along with the pedal down (now only the general `air`).
 - `tune`, `decay`, `detune`, `bright` and `hard` are heard from the next note on, not in a sounding one.
-- Tuning more keys, the panel, and the soundboard and knock as separate nodes.
+- The panel, and the soundboard and knock as separate nodes.

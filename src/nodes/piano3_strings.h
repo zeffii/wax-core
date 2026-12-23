@@ -5,6 +5,7 @@
 // board quickly, against each other hardly at all. That gives the two-stage decay and the beating by itself. The coupling is worked out once
 // when a note starts, so afterwards each oscillator runs on its own.
 // The hammer is a mass on a nonlinear felt spring, stepped two to four times a sample against the moving strings while it touches them.
+// A key whose damper is up also rings along with the others: a few more oscillators (the open strings), moved by what they do to the bridge.
 #pragma once
 
 #include <algorithm>
@@ -21,6 +22,7 @@ namespace wax::piano3 {
 
 inline constexpr int kLowestKey = 21, kKeys = 88;
 inline constexpr int kLanes = 8;            // oscillators are run eight at a time
+inline constexpr int kMostOpen = 24;        // partials of a key that ring along with the others
 
 struct StringSettings {
   double tune = 0;       // semitones
@@ -36,13 +38,13 @@ struct StringSettings {
 
 class KeyStrings {
 public:
-  struct Oscillator { std::complex<double> rate, push, felt, out; };   // `push`: what a force on the hammer's place does to it; `felt`: its share in the string's speed there
+  struct Oscillator { std::complex<double> rate, push, felt, out; double grip = 1; };   // `push`: what a force on the hammer's place does to it; `felt`: its share in the string's speed there
 
   // `scratch` is lent by the piano for working a key out, so that nothing is allocated while it plays.
   KeyStrings(int key, double sampleRate, std::vector<Oscillator>& scratch) : key_(key), sampleRate_(sampleRate), made_(&scratch) {
     const std::size_t most = static_cast<std::size_t>((kFirstPartial[index() + 1] - kFirstPartial[index()]) * 6 + kLanes);
     made_->reserve(std::max(made_->capacity(), most));
-    for (std::vector<float>* v : {&re_, &im_, &turnRe_, &turnIm_, &fineRe_, &fineIm_, &pushRe_, &pushIm_, &feltRe_, &feltIm_, &outRe_, &outIm_}) v->reserve(most);
+    for (std::vector<float>* v : {&re_, &im_, &turnRe_, &turnIm_, &fineRe_, &fineIm_, &pushRe_, &pushIm_, &feltRe_, &feltIm_, &outRe_, &outIm_, &grip_, &heldRe_, &heldIm_}) v->reserve(most);
   }
 
   bool ready(const StringSettings& settings) const { return prepared_ > 0 && settings == settings_; }
@@ -65,21 +67,29 @@ public:
     std::fill(im_.begin(), im_.end(), 0.0f);
     count_ = 0;
     hammerOn_ = false;
+    open_.re = open_.im = {};
+    ringing_ = false;
   }
 
   // The force on the bridge, sample by sample. `damping`: what the damper leaves of the swing each sample (1: it is up).
   void run(float* force, int n, float damping) {
+    if (damping != damping_) {   // the damper grips every partial in its own way
+      damping_ = damping;
+      const float log = std::log(damping);
+      for (std::size_t k = 0; k < grip_.size(); k++) { const float left = std::exp(log * grip_[k]); heldRe_[k] = turnRe_[k] * left; heldIm_[k] = turnIm_[k] * left; }
+    }
     int i = 0;
     for (; i < n && hammerOn_; i++) force[i] = hammerSample();
     const std::size_t count = static_cast<std::size_t>(count_);
     float *swingRe = re_.data(), *swingIm = im_.data();
-    const float *turnRe = turnRe_.data(), *turnIm = turnIm_.data(), *outRe = outRe_.data(), *outIm = outIm_.data();
+    const bool free = damping == 1;
+    const float *turnRe = free ? turnRe_.data() : heldRe_.data(), *turnIm = free ? turnIm_.data() : heldIm_.data(), *outRe = outRe_.data(), *outIm = outIm_.data();
     for (; i < n; i++) {
       float sum[kLanes] = {};
       for (std::size_t k = 0; k < count; k += kLanes) {
         for (std::size_t lane = 0; lane < kLanes; lane++) {
           const std::size_t o = k + lane;
-          const float a = (swingRe[o] * turnRe[o] - swingIm[o] * turnIm[o]) * damping, b = (swingRe[o] * turnIm[o] + swingIm[o] * turnRe[o]) * damping;
+          const float a = swingRe[o] * turnRe[o] - swingIm[o] * turnIm[o], b = swingRe[o] * turnIm[o] + swingIm[o] * turnRe[o];
           swingRe[o] = a;
           swingIm[o] = b;
           sum[lane] += a * outRe[o] - b * outIm[o];
@@ -90,6 +100,38 @@ public:
       force[i] = total;
     }
     if (!hammerOn_) retire();
+  }
+
+  bool ringing() const { return ringing_; }
+
+  // Rings along: `others` is the force the other keys put on the bridge, times how open this key's strings are. Adds its own to `force`.
+  void ringAlong(const float* others, float* force, int n, float damping) {
+    Open open = open_;   // (a copy of its own, which the compiler can run eight at a time)
+    if (damping != 1) {
+      const float log = std::log(damping);
+      for (std::size_t k = 0; k < kMostOpen; k++) { const float left = std::exp(log * open.grip[k]); open.turnRe[k] *= left; open.turnIm[k] *= left; }
+    }
+    const std::size_t count = static_cast<std::size_t>(openCount_);
+    for (int i = 0; i < n; i++) {
+      float sum[kLanes] = {};
+      for (std::size_t k = 0; k < count; k += kLanes) {
+        for (std::size_t lane = 0; lane < kLanes; lane++) {
+          const std::size_t o = k + lane;
+          const float a = open.re[o] * open.turnRe[o] - open.im[o] * open.turnIm[o] + open.moveRe[o] * others[i];
+          const float b = open.re[o] * open.turnIm[o] + open.im[o] * open.turnRe[o] + open.moveIm[o] * others[i];
+          open.re[o] = a;
+          open.im[o] = b;
+          sum[lane] += b * open.out[o];
+        }
+      }
+      for (const float s : sum) force[i] += s;
+    }
+    open_.re = open.re;
+    open_.im = open.im;
+    float loudest = 0;
+    for (std::size_t k = 0; k < count; k++) loudest = std::max(loudest, (std::abs(open_.re[k]) + std::abs(open_.im[k])) * std::abs(open_.out[k]));
+    ringing_ = loudest > kSilent;
+    if (!ringing_) open_.re = open_.im = {};
   }
 
   // Works the key out for these settings: some tenths of a millisecond, so the piano does it ahead of time, key by key.
@@ -132,6 +174,19 @@ private:
     const double band = of(kBandLoss, i, 5) * (1 - a) + of(kBandLoss, i + 1, 5) * a;
     const double tilt = std::exp2(-settings_.bright * std::clamp(std::log2(hz / 500), 0.0, 4.0));
     return std::max(0.02, (of(kLoss1) + of(kLoss2) * hz + of(kLoss3) * hz * hz + band) * tilt);
+  }
+
+  // One open partial, all its strings together: moved by the bridge just as they move it.
+  void addOpen(int partial, double hz, double loss, Complex give, double taken, int strings, double toBridge) {
+    if (partial > (settings_.eco ? kLanes : kMostOpen) || hz > 5000) return;
+    const std::size_t i = static_cast<std::size_t>(partial - 1);
+    const Complex turn = std::exp((Complex(-loss, kTwoPi * hz) - static_cast<double>(strings) * taken * give) / sampleRate_);
+    const Complex move = Complex(0, -2 * kReaches) * taken * give / toBridge / sampleRate_;
+    open_.turnRe[i] = static_cast<float>(turn.real()); open_.turnIm[i] = static_cast<float>(turn.imag());
+    open_.moveRe[i] = static_cast<float>(move.real()); open_.moveIm[i] = static_cast<float>(move.imag());
+    open_.out[i] = static_cast<float>(toBridge * strings);
+    open_.grip[i] = static_cast<float>(gripOn(partial, hz));
+    openCount_ = partial <= kLanes ? kLanes : partial <= 2 * kLanes ? 2 * kLanes : kMostOpen;
   }
 
   static double sinc(double x) { return x == 0 ? 1 : std::sin(kPi * x) / (kPi * x); }
@@ -188,11 +243,22 @@ private:
     }
   }
 
+  // How firmly the damper holds a partial, times the piano's `release`. It lies over the hammer, so what the hammer hardly reaches it hardly
+  // stops; the heavy bass strings take longer, the high partials less.
+  double gripOn(int partial, double hz) const {
+    const double reach = std::sin(kPi * partial * of(kStrikePlace));
+    const double key = key_ < 60 ? 0.65 + 0.35 * (key_ - kLowestKey) / 39.0 : 1 + 0.5 * (key_ - 60) / 29.0;
+    return key * (0.6 + 0.8 * reach * reach) * (1 + 0.25 * std::min(hz / 1000, 4.0));
+  }
+
   // Keeps the swing of strings that still sound when only the settings changed (the same partials, turned a little faster or slower).
   void store(const std::vector<Oscillator>& made) {
     const std::size_t size = (made.size() + kLanes - 1) / kLanes * kLanes;
     const bool same = size == re_.size();
-    for (std::vector<float>* v : {&turnRe_, &turnIm_, &fineRe_, &fineIm_, &pushRe_, &pushIm_, &feltRe_, &feltIm_, &outRe_, &outIm_}) v->assign(size, 0.0f);
+    for (std::vector<float>* v : {&turnRe_, &turnIm_, &fineRe_, &fineIm_, &pushRe_, &pushIm_, &feltRe_, &feltIm_, &outRe_, &outIm_, &grip_}) v->assign(size, 0.0f);
+    heldRe_ = turnRe_;
+    heldIm_ = turnIm_;
+    damping_ = 1;
     if (!same) { re_.assign(size, 0.0f); im_.assign(size, 0.0f); }
     for (std::size_t i = 0; i < made.size(); i++) {
       const Oscillator& o = made[i];
@@ -202,6 +268,7 @@ private:
       pushRe_[i] = static_cast<float>(push.real()); pushIm_[i] = static_cast<float>(push.imag());
       feltRe_[i] = static_cast<float>(o.felt.real()); feltIm_[i] = static_cast<float>(o.felt.imag());
       outRe_[i] = static_cast<float>(o.out.real()); outIm_[i] = static_cast<float>(o.out.imag());
+      grip_[i] = static_cast<float>(o.grip);
     }
     prepared_ = static_cast<int>(size);
   }
@@ -256,6 +323,8 @@ private:
   }
 
   static constexpr float kSilent = 2e-6f;
+  static constexpr double kFilled = 0.3;
+  static constexpr double kReaches = 0.15;   // how much of the bridge's movement at one key is left at another's: a note's open strings come some 15 dB under it
 
   int key_;
   double sampleRate_;
@@ -264,6 +333,11 @@ private:
   int steps_ = key_ < 60 ? 2 : key_ < 76 ? 3 : 4;   // hammer steps per sample: the hard, light hammers of the treble need the most
   int prepared_ = 0, count_ = 0;   // oscillators made, and still running
   std::vector<float> re_, im_, turnRe_, turnIm_, fineRe_, fineIm_, pushRe_, pushIm_, feltRe_, feltIm_, outRe_, outIm_;
+  std::vector<float> grip_, heldRe_, heldIm_;  // how firmly the damper holds each oscillator, and its turn under the damper
+  float damping_ = 1;
+  struct Open { alignas(32) std::array<float, kMostOpen> re{}, im{}, turnRe{}, turnIm{}, moveRe{}, moveIm{}, out{}, grip{}; } open_;   // the open strings
+  int openCount_ = 0;
+  bool ringing_ = false;
   double hammerSpeed_ = 0, hammerPlace_ = 0, stringPlace_ = 0, force_ = 0;
   int hammerAge_ = 0;
   bool hammerOn_ = false;
@@ -283,13 +357,17 @@ inline void KeyStrings::prepare(const StringSettings& settings) {
   const double top = std::min(settings.eco ? 9000.0 : 17000.0, 0.45 * sampleRate_);
   std::vector<Oscillator>& made = *made_;
   made.clear();
+  open_.turnRe = open_.turnIm = open_.moveRe = open_.moveIm = open_.out = {};
+  openCount_ = 0;
   for (int n = 1; n <= partials; n++) {
     const double hz = f0 * n * std::sqrt((1 + stiffness * n * n) / (1 + stiffness));
     if (hz > top) break;
     const std::size_t at = static_cast<std::size_t>(first + n - 1);
     const Complex give(kBridgeRe[at] * 1e-6, kBridgeIm[at] * 1e-6);
-    const double gain = std::pow(10.0, kPartialGain[at] / 2000.0), loss = lossAt(hz) / settings.decay;
-    const double reach = std::sin(kPi * n * of(kStrikePlace)) * sinc(n * 0.011 / length);   // how well the hammer reaches this partial
+    const double gain = std::pow(10.0, kPartialGain[at] / 2000.0), ownLoss = lossAt(hz), loss = std::max(0.2 * ownLoss, ownLoss + kPartialLoss[at] * 0.01) / settings.decay;
+    // How well the hammer reaches this partial. It has some width and no string is quite even, so where it strikes a partial's still point
+    // that partial is weak but not absent.
+    const double place = std::sin(kPi * n * of(kStrikePlace)), reach = std::copysign(std::sqrt(place * place + kFilled * kFilled), place) * sinc(n * 0.011 / length);
     const double sign = (n & 1) ? -1 : 1;
     std::array<Complex, 3> own;
     std::array<double, 3> turn{};
@@ -300,6 +378,7 @@ inline void KeyStrings::prepare(const StringSettings& settings) {
       own[i] = Complex(-loss, turn[i]);
     }
     const double taken = 2 * f0 * impedance / settings.decay;
+    const std::size_t before = made.size();
     addCoupled(made, own, share, strings, -taken * give, reach, 2 / (weight * length) / strings, impedance * sign * gain);
     if (!settings.eco) {   // the sideways swing: the bridge hardly gives that way, so it rings on
       for (int s = 0; s < strings; s++) {
@@ -311,6 +390,8 @@ inline void KeyStrings::prepare(const StringSettings& settings) {
         made.push_back(o);
       }
     }
+    for (std::size_t o = before; o < made.size(); o++) made[o].grip = gripOn(n, hz);
+    addOpen(n, hz, loss, give, taken, strings, impedance * sign);
   }
   store(made);
 }

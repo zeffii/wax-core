@@ -74,6 +74,8 @@ public:
 
   void setLowCut(double hz) { lowCut_.set(hz); }
   void strike(int key, double velocity, const KnockSettings& settings);
+  // The other end of the stroke: a key let go. A light sound as it lifts, and a moment later the thud of it coming to rest.
+  void letGo(int key, double velocity, double level);
   // Adds the sounding knocks: dry to `left`, `right`, and what of them reaches their room to `roomLeft`, `roomRight`.
   void add(float* left, float* right, float* roomLeft, float* roomRight, int n);
   bool sounding() const;
@@ -82,11 +84,14 @@ public:
 private:
   struct Knock {
     bool on = false;
+    int wait = 0;                                      // samples until it starts
     std::size_t at = 0;                                // where in the noise it reads
     std::array<float, kKnockBands> level{}, fade{}, toRoom{};
     float rise = 0;
     int ringing = 0;                                   // samples its comb goes on after the blow itself
   };
+  std::size_t take();                                  // the next one, cleared
+
   static constexpr std::size_t kMost = 24;             // at once; one more takes the oldest
 
   double sampleRate_;

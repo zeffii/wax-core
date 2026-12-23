@@ -13,6 +13,7 @@
 #include "core/node_registry.h"
 #include "nodes/piano3_board.h"
 #include "nodes/piano3_knock.h"
+#include "nodes/piano3_strings.h"
 
 using tests::check;
 
@@ -62,14 +63,14 @@ struct Piano {
   }
 };
 
-const Settings kStringsOnly = {{"knock", -60}};
+const Settings kStringsOnly = {{"knock", -60}, {"keyup", -60}};
 
 Settings with(Settings a, const Settings& b) { for (const auto& [k, v] : b) a[k] = v; return a; }
 
 // The knock alone: two pianos that differ only in it, one taken from the other.
 std::vector<float> knockOf(const Settings& settings, double hold, double seconds) {
   std::vector<float> out;
-  Piano loud(settings), none(with(settings, kStringsOnly));
+  Piano loud(with(settings, {{"keyup", -60}})), none(with(settings, kStringsOnly));
   for (Piano* p : {&loud, &none}) { p->on(60); p->run(hold); p->off(60); p->run(seconds - hold); }
   for (std::size_t i = 0; i < loud.left.size(); i++) out.push_back(loud.left[i] - none.left[i]);
   return out;
@@ -182,6 +183,62 @@ WAX_TEST("piano3", testKnockComb) {
   check(pitched(1, 5) > pitched(0, 5) + 8, "and follows tune");
 }
 
+WAX_TEST("piano3", testOvertones) {   // no overtone is missing, not even those whose still point the hammer strikes
+  const auto power = [](const std::vector<float>& x, double hz) {
+    double re = 0, im = 0;
+    const std::size_t from = static_cast<std::size_t>(0.1 * kRate), count = static_cast<std::size_t>(0.4 * kRate);
+    for (std::size_t i = 0; i < count; i++) {
+      const double at = 6.283185307179586 * hz * static_cast<double>(i) / kRate, window = 0.5 - 0.5 * std::cos(6.283185307179586 * static_cast<double>(i) / static_cast<double>(count));
+      re += window * x[from + i] * std::cos(at);
+      im += window * x[from + i] * std::sin(at);
+    }
+    return re * re + im * im;
+  };
+  for (const int key : {45, 57, 60}) {
+    Piano p(kStringsOnly);
+    p.on(key);
+    p.run(0.6);
+    const double f0 = 440 * std::exp2((key - 69) / 12.0), stiffness = kInharmonicity[key - 21];
+    std::array<double, 10> level{};
+    for (int n = 1; n <= 10; n++) {
+      const double hz = f0 * n * std::sqrt((1 + stiffness * n * n) / (1 + stiffness));
+      for (int around = -4; around <= 4; around++) level[static_cast<std::size_t>(n - 1)] += power(p.left, hz + around) + power(p.right, hz + around);
+    }
+    const double loudest = *std::max_element(level.begin(), level.end()), weakest = *std::min_element(level.begin(), level.end());
+    check(10 * std::log10(loudest / weakest) < 45, "key " + std::to_string(key) + " has all its first ten overtones (the weakest " + std::to_string(10 * std::log10(loudest / weakest)) + " dB down)");
+  }
+}
+
+WAX_TEST("piano3", testOpenStrings) {
+  // What the open strings add: the piano with them less the piano without.
+  const auto added = [](double pedal, bool holdAnother) {
+    const Settings base = with(kStringsOnly, {{"pedal", pedal}});
+    Piano ringing(base), silent(with(base, {{"sympathy", 0}}));
+    for (Piano* p : {&ringing, &silent}) { p->run(0.4); if (holdAnother) { p->on(48, 0.02); p->run(0.2); } else p->run(0.2); p->on(60); p->run(0.6); }
+    std::vector<float> out;
+    for (std::size_t i = 0; i < ringing.left.size(); i++) out.push_back(ringing.left[i] - silent.left[i]);
+    return std::array<double, 2>{levelOf(out, 0.7, 1.2), levelOf(silent.left, 0.7, 1.2)};
+  };
+  const std::array<double, 2> up = added(0, false), down = added(1, false), held = added(0, true);
+  check(down[0] > down[1] - 30 && down[0] < down[1] - 6, "with the pedal down the other strings ring along, well under the note (" + std::to_string(down[0] - down[1]) + " dB)");
+  check(up[0] < down[0] - 15, "with the dampers down hardly any do");
+  check(held[0] > up[0] + 10, "a key held down an octave below does");
+}
+
+WAX_TEST("piano3", testKeyUp) {
+  const auto lifted = [](double keyup, double hold) {   // the sound of the key coming up, alone
+    std::vector<float> out;
+    Piano loud({{"keyup", keyup}}), none({{"keyup", -60}});
+    for (Piano* p : {&loud, &none}) { p->on(60); p->run(hold); p->off(60); p->run(0.5); p->off(60); p->run(0.5); }
+    for (std::size_t i = 0; i < loud.left.size(); i++) out.push_back(loud.left[i] - none.left[i]);
+    return out;
+  };
+  const std::vector<float> x = lifted(0, 0.3);
+  check(levelOf(x, 0, 0.29) < -150, "nothing before the key comes up");
+  check(levelOf(x, 0.35, 0.45) > levelOf(x, 0.3, 0.34) + 3, "the thud comes after the lift");
+  check(levelOf(x, 0.82, 1.2) < levelOf(x, 0.35, 0.45) - 25, "once, however often the key is let go");
+}
+
 WAX_TEST("piano3", testDampersAndPedal) {
   const auto after = [](double pedal, int key) { Piano p(with(kStringsOnly, {{"pedal", pedal}, {"air", 0}})); p.on(key); p.run(0.5); p.off(key); p.run(1.0); return p.level(1.2, 1.4) - p.level(0.3, 0.5); };
   const double up = after(0, 55), half = after(0.6, 55), down = after(1, 55);
@@ -195,6 +252,7 @@ WAX_TEST("piano3", testTouch) {
   const auto loud = [](int key, double velocity) { Piano p(kStringsOnly); p.on(key, velocity); p.run(0.4); return p.level(0.02, 0.4); };
   double worst = 0;
   for (int key = 22; key < 108; key++) worst = std::max(worst, std::abs(loud(key, 0.6) - loud(key - 1, 0.6)));
+  check(loud(105, 0.6) > loud(60, 0.6) - 28, "the top keys can be heard");
   check(worst < 5, "neighbouring keys are alike in level (at most " + std::to_string(worst) + " dB apart)");
   for (const int key : {30, 60, 90}) check(loud(key, 1) > loud(key, 0.6) + 2 && loud(key, 0.6) > loud(key, 0.2) + 4, "the harder the louder");
 }

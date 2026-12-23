@@ -7,3 +7,4 @@ Salamander Grand Piano recordings by Alexander Holm (CC-BY 3.0, github.com/sfzin
 3. `shape.py`: colour, bloom and stereo between the strike and the tail (`shape.json`). `sixth.py`: the knock (`knock.json`).
 4. `export.py`: writes `src/nodes/piano3_tables.inc`. `node.cpp` plays the node outside Wax; `level.py` evens out the keys (`keylevel.json`), then export again. `nodechk.py` compares the node with
    the prototype and the recordings.
+5. `partialfit.py`: tunes every key's overtones one by one, strength and fading (`partials.json`; some ten minutes), then `level.py` and `export.py` again.
