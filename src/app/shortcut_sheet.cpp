@@ -185,7 +185,7 @@ const std::vector<Shortcut>& songShortcuts() {
       {"F1, F2, F3", "Song, Pattern and Instrument screens"},
       {"Ctrl+O, S, Shift+S", "open, save, save as"},
       // the lane curves (automation): as the web sheet's Curves group; every line says "curve" so the find box gathers them
-      {"Right-click a lane", "curve: add one for a parameter (it spans the pattern under the pointer, pinned to its edges), show another of the lane's curves, switch it on or off, delete it"},
+      {"Right-click a lane", "curve: add one for a parameter (it spans the pattern under the pointer, pinned to its edges), show another of the lane's curves, switch it on or off, change its destination (the line stays as drawn), delete it"},
       {"Drag an anchor", "curve: move it; it snaps to rows and to pattern edges (and pins there, a diamond); Alt drags freely"},
       {"Double-click the line", "curve: a new anchor there"},
       {"Click the line", "curve: select that segment; then C curve, L straight, G gap, Esc lets go"},

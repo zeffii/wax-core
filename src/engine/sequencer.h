@@ -86,6 +86,7 @@ private:
   void allOff(LaneState& lane);
   void releaseAll();
   void restoreAmp(LaneState& lane);
+  void handOverCurves(const LaneState& old, LaneState& fresh);
   void applyCurves(int span);
   void writeParam(int slot, double min, double max, bool log, double x);
   void touch(int slot);

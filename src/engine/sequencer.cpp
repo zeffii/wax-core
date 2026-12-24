@@ -89,6 +89,12 @@ Sequencer::Sequencer(double sampleRate, GraphRuntime& runtime, int maxBlock)
       scratchLeft_(static_cast<std::size_t>(maxBlock), 0.0f),
       scratchRight_(static_cast<std::size_t>(maxBlock), 0.0f) {}
 
+// A curve's value (0..1) on its parameter's own scale.
+static float curveOutput(const AutoCurve& a, double x) {
+  const double e = a.taper == 1 ? x : js::pow(x, a.taper);
+  return static_cast<float>(a.log ? a.min * js::pow(a.max / a.min, e) : a.min + e * (a.max - a.min));
+}
+
 Sequencer::~Sequencer() = default;
 
 void Sequencer::setSong(const SongSettings& song) {
@@ -188,6 +194,7 @@ std::shared_ptr<void> Sequencer::installLane(std::shared_ptr<void> built) {
   for (auto& existing : lanes_) {
     if (existing->id != lane.id) continue;
     if (existing->instrument == lane.instrument) {
+      handOverCurves(*existing, lane);
       if (existing->prev.size() == lane.prev.size()) {
         lane.prev = existing->prev;
         lane.muted = existing->muted;
@@ -254,6 +261,18 @@ void Sequencer::stop() {
 }
 
 // A Volume curve leaves the machine at its own level (the channel stage back at 1), not wherever the curve stopped.
+// A lane is replaced while it plays: a curve that still moves the same parameter carries on from where it is, and a parameter that no curve moves
+// any more (its curve deleted, or given another destination) goes back to its own value.
+void Sequencer::handOverCurves(const LaneState& old, LaneState& fresh) {
+  for (std::size_t k = 0; k < old.curves.size(); k++) {
+    const AutoCurve& was = old.curves[k];
+    if (std::isnan(old.autoCur[k])) continue;
+    bool still = false;
+    for (std::size_t n = 0; n < fresh.curves.size(); n++) if (fresh.curves[n].slot == was.slot) { fresh.autoCur[n] = old.autoCur[k]; still = true; }
+    if (!still) params_[was.slot] = curveOutput(was, was.own);
+  }
+}
+
 void Sequencer::restoreAmp(LaneState& lane) {
   for (std::size_t k = 0; k < lane.curves.size(); k++) {
     if (lane.curves[k].amp && !std::isnan(lane.autoCur[k])) params_[lane.curves[k].slot] = 1;
@@ -283,8 +302,7 @@ void Sequencer::applyCurves(int span) {
       if (std::abs(cur - want) < 1e-4) cur = want;
       if (cur == static_cast<double>(lane->autoCur[k])) continue;
       lane->autoCur[k] = static_cast<float>(cur);
-      const double e = a.taper == 1 ? cur : js::pow(cur, a.taper);
-      params_[a.slot] = static_cast<float>(a.log ? a.min * js::pow(a.max / a.min, e) : a.min + e * (a.max - a.min));
+      params_[a.slot] = curveOutput(a, cur);
     }
   }
 }

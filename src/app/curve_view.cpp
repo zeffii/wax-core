@@ -432,6 +432,19 @@ CurveEditRequest CurveView::menu(const Targets& targets) {
       curve.raw["on"] = !on;
       request = replaced(menu_.lane, ci, curve, on ? "Switch curve off" : "Switch curve on");
     }
+    if (!all.empty() && ImGui::BeginMenu(("Destination: " + labelOf(curve.target())).c_str())) {   // the same line, moving another parameter
+      for (const CurveTarget& t : all) {
+        const bool current = t.id == curve.target();
+        const bool taken = !current && std::any_of(curves.begin(), curves.end(), [&](const Json& c) { return c.value("target", std::string()) == t.id; });
+        if (!ImGui::MenuItem(t.label.c_str(), nullptr, current, !taken) || current) continue;
+        request.any = true;
+        request.lane = lane.id;
+        request.curves = curves;
+        request.curves[static_cast<std::size_t>(ci)] = retargetCurve(curves[static_cast<std::size_t>(ci)], t);
+        request.label = "Change curve destination";
+      }
+      ImGui::EndMenu();
+    }
     if (ImGui::MenuItem("Delete this curve")) {
       request.any = true;
       request.lane = lane.id;

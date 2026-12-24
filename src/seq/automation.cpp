@@ -117,6 +117,13 @@ double curveNormalise(const CurveTarget& target, double value) {
   return clamp01(std::pow(clamp01(e), 1 / target.taper));
 }
 
+Json retargetCurve(const Json& curve, const CurveTarget& target) {
+  Json moved = curve;
+  moved["target"] = target.id;
+  moved["rest"] = curveNormalise(target, target.dflt);
+  return moved;
+}
+
 std::vector<AutoCurve> buildAutomation(const Json& curves, const std::vector<Column>& columns, const std::string& instrument,
                                        const ParamRegistry& registry, int songLength) {
   std::vector<AutoCurve> out;
@@ -129,7 +136,7 @@ std::vector<AutoCurve> buildAutomation(const Json& curves, const std::vector<Col
     if (t == targets.end()) continue;
     const Curve curve = readCurve(c);
     AutoCurve a;
-    a.slot = t->slot; a.min = t->min; a.max = t->max; a.log = t->log; a.taper = t->taper; a.amp = t->amp;
+    a.slot = t->slot; a.min = t->min; a.max = t->max; a.log = t->log; a.taper = t->taper; a.amp = t->amp; a.own = curveNormalise(*t, t->dflt);
     if (c.contains("rest") && c["rest"].is_number() && std::isfinite(c["rest"].get<double>())) { a.hasRest = true; a.rest = c["rest"].get<double>(); }
     a.table.resize(size);
     for (std::size_t i = 0; i < size; i++) a.table[i] = curve.on ? static_cast<float>(heldAt(curve, static_cast<double>(i) / kAutoRes)) : static_cast<float>(kNaN);

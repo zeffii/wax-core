@@ -225,3 +225,37 @@ WAX_TEST("curves", testCurveDocument) {
   check(firstTick() == 48, "a drag is one undo step");
   std::printf("ok: curves in a document\n");
 }
+
+// A curve given another destination while the song plays: the line stays, the new parameter follows it and the old one gets its own value back.
+WAX_TEST("curves", testCurveDestination) {
+  wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/curves.wax"));
+  wax::Engine engine(doc.project(), 44100);
+  const auto laneOf = [&](const std::string& id) { for (const wax::Lane& l : doc.project().lanes) if (l.id == id) return &l; return static_cast<const wax::Lane*>(nullptr); };
+  const auto targetOf = [&](const std::string& id) {
+    for (const wax::CurveTarget& t : wax::curveTargets(engine.laneColumns("bass"), laneOf("bass")->instrument, engine.registry())) if (t.id == id) return t;
+    return wax::CurveTarget();
+  };
+  const wax::CurveTarget cutoff = targetOf("sq.cutoff"), res = targetOf("sq.res");
+  check(cutoff.slot >= 0 && res.slot >= 0, "the bass has a cutoff and a resonance to move");
+  std::vector<float> l(wax::kEngineBlock), r(wax::kEngineBlock);
+  const auto run = [&](int blocks) { for (int b = 0; b < blocks; b++) { engine.applySentLanes(); engine.sequencer().process(l.data(), r.data(), wax::kEngineBlock); } };
+  const auto along = [&](const wax::CurveTarget& t) { return wax::curveNormalise(t, engine.runtime().params()[t.slot]); };
+  engine.sequencer().play(60);
+  run(60);
+  const double ownCutoff = wax::curveNormalise(cutoff, cutoff.dflt), before = along(cutoff);
+  check(std::abs(before - ownCutoff) > 0.05, "the curve moves the cutoff");
+
+  wax::Json list = laneOf("bass")->raw["curves"];
+  const wax::Json was = list[0];
+  list[0] = wax::retargetCurve(was, res);
+  check(list[0]["pts"] == was["pts"] && list[0]["kinds"] == was["kinds"] && list[0]["target"] == "sq.res", "the line stays as it was drawn");
+  doc.apply(std::make_unique<wax::SetCurves>("bass", list, "Change curve destination"));
+  check(wax::syncLanes(doc, engine).empty(), "the lane is sent without a problem");
+  run(60);
+  check(std::abs(along(cutoff) - ownCutoff) < 1e-3, "the cutoff is back at its own value");
+  check(std::abs(along(res) - before) < 0.1, "and the resonance follows the line");
+  doc.undo();
+  check(wax::syncLanes(doc, engine).empty(), "undo is sent as well");
+  run(60);
+  check(std::abs(along(cutoff) - before) < 0.1 && std::abs(along(res) - wax::curveNormalise(res, res.dflt)) < 1e-3, "one undo gives the curve its first destination again");
+}

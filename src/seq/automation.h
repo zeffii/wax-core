@@ -27,6 +27,7 @@ struct AutoCurve {
   bool amp = false;                  // the machine's Volume (its channel stage)
   bool hasRest = false;
   double rest = 0;
+  double own = 0;                    // the parameter's own value: where it goes when no curve moves it any more
   std::vector<float> table;          // the value (0..1) at kAutoRes samples a tick; NaN where there is none
 };
 
@@ -46,6 +47,10 @@ std::vector<CurveTarget> curveTargets(const std::vector<Column>& columns, const 
 // The value on the parameter's own scale for a position x (0..1) along it, and back.
 double curveScaled(const CurveTarget& target, double x);
 double curveNormalise(const CurveTarget& target, double value);
+
+// The curve with another destination: its line stays as drawn (0..1, now along the new parameter's own scale), and outside its anchors it rests
+// at the new parameter's own value. `curve` is one entry of the lane's `curves` list as written.
+Json retargetCurve(const Json& curve, const CurveTarget& target);
 
 // Every working curve of a lane. `curves` is the lane's `curves` list as written.
 std::vector<AutoCurve> buildAutomation(const Json& curves, const std::vector<Column>& columns, const std::string& instrument,

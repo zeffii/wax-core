@@ -6,7 +6,7 @@
 //   a selected anchor E extends over the next pattern, Shift+E skips one and starts a new section, C/L/G the segment after it,
 //                     B breaks or joins it, [ and ] move between anchors, Left/Right its value (Shift: more), Delete removes it, Esc lets go
 //   right-click an anchor   delete, pin or unpin, the kind of the segment after it, extend over the next pattern, skip a pattern
-//   right-click the lane    add a curve for a parameter, show another curve, switch it off, delete it
+//   right-click the lane    add a curve for a parameter, show another curve, switch it off, change its destination, delete it
 // The view changes nothing itself: each frame it may hand back one edit (a lane's curves list replaced), which the window applies.
 #pragma once
 
