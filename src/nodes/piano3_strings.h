@@ -44,7 +44,7 @@ public:
   KeyStrings(int key, double sampleRate, std::vector<Oscillator>& scratch) : key_(key), sampleRate_(sampleRate), made_(&scratch) {
     const std::size_t most = static_cast<std::size_t>((kFirstPartial[index() + 1] - kFirstPartial[index()]) * 6 + kLanes);
     made_->reserve(std::max(made_->capacity(), most));
-    for (std::vector<float>* v : {&re_, &im_, &turnRe_, &turnIm_, &fineRe_, &fineIm_, &pushRe_, &pushIm_, &feltRe_, &feltIm_, &outRe_, &outIm_, &grip_, &heldRe_, &heldIm_}) v->reserve(most);
+    for (std::vector<float>* v : {&re_, &im_, &turnRe_, &turnIm_, &fineRe_, &fineIm_, &pushRe_, &pushIm_, &feltRe_, &feltIm_, &outRe_, &outIm_, &grip_, &heldRe_, &heldIm_, &octaves_, &blowRe_, &blowIm_}) v->reserve(most);
   }
 
   bool ready(const StringSettings& settings) const { return prepared_ > 0 && settings == settings_; }
@@ -58,6 +58,9 @@ public:
     count_ = prepared_;
     hammerSpeed_ = speedFor(velocity);
     hammerFelt_ = of(kFeltStiffness) * std::exp2(settings_.hard * 3 + of(kTouch) * (velocity - 0.55));   // a hard blow packs the felt, and the note opens up
+    // A packed felt opens the note up to a few kHz; the highest partials gain less than that would give them.
+    const float less = static_cast<float>(-of(kHeldBack) * std::max(0.0, velocity - 0.6) * 0.11512925);
+    for (std::size_t o = 0; o < pushRe_.size(); o++) { const float left = std::exp(less * octaves_[o]); blowRe_[o] = pushRe_[o] * left; blowIm_[o] = pushIm_[o] * left; }
     hammerPlace_ = stringPlace_ = force_ = 0;
     hammerAge_ = 0;
     hammerOn_ = true;
@@ -256,7 +259,9 @@ private:
   void store(const std::vector<Oscillator>& made) {
     const std::size_t size = (made.size() + kLanes - 1) / kLanes * kLanes;
     const bool same = size == re_.size();
-    for (std::vector<float>* v : {&turnRe_, &turnIm_, &fineRe_, &fineIm_, &pushRe_, &pushIm_, &feltRe_, &feltIm_, &outRe_, &outIm_, &grip_}) v->assign(size, 0.0f);
+    for (std::vector<float>* v : {&turnRe_, &turnIm_, &fineRe_, &fineIm_, &pushRe_, &pushIm_, &feltRe_, &feltIm_, &outRe_, &outIm_, &grip_, &octaves_}) v->assign(size, 0.0f);
+    blowRe_ = pushRe_;
+    blowIm_ = pushIm_;
     heldRe_ = turnRe_;
     heldIm_ = turnIm_;
     damping_ = 1;
@@ -270,6 +275,7 @@ private:
       feltRe_[i] = static_cast<float>(o.felt.real()); feltIm_[i] = static_cast<float>(o.felt.imag());
       outRe_[i] = static_cast<float>(o.out.real()); outIm_[i] = static_cast<float>(o.out.imag());
       grip_[i] = static_cast<float>(o.grip);
+      octaves_[i] = static_cast<float>(std::max(0.0, std::log2(o.rate.imag() / (kTwoPi * 3200))));
     }
     prepared_ = static_cast<int>(size);
   }
@@ -278,7 +284,7 @@ private:
     const double step = 1 / (sampleRate_ * steps_), mass = of(kHammerMass), power = of(kFeltPower), felt = hammerFelt_;
     const std::size_t count = static_cast<std::size_t>(count_);
     float *re = re_.data(), *im = im_.data();
-    const float *turnRe = fineRe_.data(), *turnIm = fineIm_.data(), *pushRe = pushRe_.data(), *pushIm = pushIm_.data(), *feltRe = feltRe_.data(), *feltIm = feltIm_.data();
+    const float *turnRe = fineRe_.data(), *turnIm = fineIm_.data(), *pushRe = blowRe_.data(), *pushIm = blowIm_.data(), *feltRe = feltRe_.data(), *feltIm = feltIm_.data();
     for (int u = 0; u < steps_; u++) {
       const float f = static_cast<float>(force_);
       float sum[kLanes] = {};
@@ -334,6 +340,7 @@ private:
   int steps_ = key_ < 60 ? 2 : key_ < 76 ? 3 : 4;   // hammer steps per sample: the hard, light hammers of the treble need the most
   int prepared_ = 0, count_ = 0;   // oscillators made, and still running
   std::vector<float> re_, im_, turnRe_, turnIm_, fineRe_, fineIm_, pushRe_, pushIm_, feltRe_, feltIm_, outRe_, outIm_;
+  std::vector<float> octaves_, blowRe_, blowIm_;   // how far over 3.2 kHz each oscillator is, and its push in the present blow
   std::vector<float> grip_, heldRe_, heldIm_;  // how firmly the damper holds each oscillator, and its turn under the damper
   float damping_ = 1;
   struct Open { alignas(32) std::array<float, kMostOpen> re{}, im{}, turnRe{}, turnIm{}, moveRe{}, moveIm{}, out{}, grip{}; } open_;   // the open strings

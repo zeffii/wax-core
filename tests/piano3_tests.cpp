@@ -205,6 +205,14 @@ WAX_TEST("piano3", testBrightness) {
   // The blow has air: something over 8 kHz for the first few milliseconds, and not after.
   const std::vector<float> air = high(knockOf({}, 0.3, 0.4), 0.65f);
   check(levelOf(air, 0, 0.008) > levelOf(air, 0.08, 0.15) + 20, "the knock starts with a breath of air");
+  // A hard blow does not glare: over some 5 kHz its tail stays far under the note.
+  for (const int key : {60, 66, 72, 78}) {
+    Piano p(kStringsOnly);
+    p.on(key, 1);
+    p.run(1.1);
+    const double glare = levelOf(high(p.left, 0.5f), 0.4, 1) - levelOf(p.left, 0.03, 0.5);
+    check(glare < -48, "key " + std::to_string(key) + " struck hard does not glare (" + std::to_string(glare) + " dB)");
+  }
   // A hard blow is brighter, not only louder.
   const auto bright = [&](double velocity) { Piano p(kStringsOnly); p.on(60, velocity); p.run(0.4); return levelOf(high(p.left, 0.2f), 0.03, 0.3) - levelOf(p.left, 0.03, 0.3); };
   check(bright(0.85) > bright(0.25) + 6, "a hard blow is brighter");

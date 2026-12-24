@@ -5,7 +5,7 @@ from nodechk import *
 from ana import fitB
 import re,json,sys
 from concurrent.futures import ProcessPoolExecutor as PP
-LV=((.3,5),(.55,9),(.8,13)); T='../../src/nodes/piano3_tables.inc'
+LV=((.45,7),(.65,10),(.9,15)); T='../../src/nodes/piano3_tables.inc'
 def tab(n,s): return np.array([float(x.rstrip('f')) for x in re.search(r' %s\[\d+\] = \{(.*?)\};'%n,s,re.S).group(1).replace('\n','').split(',') if x.strip()])
 def put(n,a,s):
     rows=[];row=''
@@ -63,7 +63,7 @@ if __name__=='__main__':
         both=(x<HID/2)&(y<HID/2); hx,hy=np.where(x<HID/2,np.nan,x),np.where(y<HID/2,np.nan,y); low=np.maximum(x,y); x,y=hx,hy
         q=np.where(np.isnan(x),np.where(a>.5,y,np.nan),np.where(np.isnan(y),np.where(a<.5,x,np.nan),x*(1-a)+y*a)); return np.where(both,low,q)
     goal={m:between(R,m) for m in keys}; crowds={m:between(RC,m) for m in keys}
-    s=open(T).read(); first=tab('kFirstPartial',s).astype(int); G0=tab('kPartialGain',s); L0=tab('kPartialLoss',s); old=json.load(open('partials.json')); G=np.zeros(len(G0)); L=np.zeros(len(G0)); ROUNDS=int(sys.argv[1])
+    s=open(T).read(); first=tab('kFirstPartial',s).astype(int); G0=tab('kPartialGain',s); L0=tab('kPartialLoss',s); old=json.load(open('partials_from.json')); G=np.zeros(len(G0)); L=np.zeros(len(G0)); ROUNDS=int(sys.argv[1])
     A=np.arange(len(CE))
     for it in range(ROUNDS+1):
         N=dict(zip(keys,PO.map(play,keys))); e=[];d=[];ec=[];dc=[]

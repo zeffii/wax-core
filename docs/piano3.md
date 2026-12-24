@@ -31,8 +31,8 @@ A note is a knock, and strings opening up behind it. They only meet at the outpu
 - **Strings:** each partial of each string is one decaying oscillator. The strings of a key are coupled through the bridge's measured give, which makes the two-stage decay and the beating.
 - **Soundboard:** a ribbed spruce plate simulated once, 2295 resonances, heard at two microphones.
 - **Tuning:** hammers, losses, colour and knock were tuned to recordings of a real grand (Salamander Grand Piano by Alexander Holm, CC-BY 3.0). Wax ships numbers made from them, no recording.
-- `map.py` in the workshop scores the node against the recordings, by band and by time, from the first 12 ms to 2.8 s. From A0 to E flat 6 it is off by 4.6 dB on average (rms), on touches that were not used to tune it.
-- Each key also has its own touch: how much a hard blow packs the felt, and so opens the note up. The knock's six bands are set at four places on the keyboard; the top band, over 8 kHz, is the breath of air in the first few milliseconds.
+- `map.py` in the workshop scores the node against the recordings, by band and by time, from the first 12 ms to 2.8 s. From A0 to E flat 6 it is off by 4.4 dB on average (rms), on touches that were not used to tune it.
+- Each key also has its own touch: how much a hard blow packs the felt, and so opens the note up. Over 3.2 kHz a hard blow is held back, by an amount of its own for each key (`kHeldBack`): left alone, chords at full velocity glared from 4 kHz up. The knock's six bands are set at four places on the keyboard; the top band, over 8 kHz, is the breath of air in the first few milliseconds.
 - Nine keys were tuned by hand and the rest lie between them. On top of that every key has its own numbers for every overtone, how strong it is and how fast it fades, fitted to the recordings (`partialfit.py`); keys that were not recorded take theirs from the two beside them. All are evened out in level to within a couple of dB.
 
 ## Cost

@@ -10,3 +10,5 @@ Salamander Grand Piano recordings by Alexander Holm (CC-BY 3.0, github.com/sfzin
 5. `partialfit.py`: tunes every key's overtones one by one, strength and fading (`partials.json`; some ten minutes), then `level.py` and `export.py` again.
 6. `map.py`: how far the node is from the recordings, by key, band and time. `touchfit.py` (`touch.json`) sets each key's touch and `knockfit.py` (`knock6.json`) the bright part of the knock. `mk.sh` builds
    the player they all use.
+7. `loudtail.py`: the tails at soft to full velocity against the recordings. `heldfit.py` fits how much the highs hold back on hard blows (`held.json`), `trimglare.py` takes down what still stands out
+   (`chord.py` holds what they share).
