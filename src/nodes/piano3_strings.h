@@ -317,6 +317,12 @@ private:
 
   // The high partials die first: those at the end of the list that have fallen silent are no longer run.
   void retire() {
+    // One that has faded far past hearing is stopped: left to itself it would shrink into denormal numbers, which are very slow.
+    for (std::size_t o = 0; o < static_cast<std::size_t>(count_); o++) {
+      const float left = std::abs(re_[o]) + std::abs(im_[o]) > 1e-18f ? 1.0f : 0.0f;
+      re_[o] *= left;
+      im_[o] *= left;
+    }
     while (count_ > 0) {
       float loudest = 0;
       for (int o = count_ - kLanes; o < count_; o++) {
@@ -375,6 +381,8 @@ inline void KeyStrings::prepare(const StringSettings& settings) {
     const double gain = std::pow(10.0, kPartialGain[at] / 2000.0), ownLoss = lossAt(hz), loss = std::max(0.2 * ownLoss, ownLoss + kPartialLoss[at] * 0.01) / settings.decay;
     // How well the hammer reaches this partial. It has some width and no string is quite even, so where it strikes a partial's still point
     // that partial is weak but not absent.
+    // The sideways swing of this partial: its own share and its own loss, which together shape the slow end of the fade.
+    const double side = of(kSideways) * std::pow(10.0, kSideGain[at] / 2000.0), sideLoss = std::max(0.2 * ownLoss, loss * settings.decay + kSideLoss[at] * 0.01) / settings.decay;
     const double place = std::sin(kPi * n * of(kStrikePlace)), reach = std::copysign(std::sqrt(place * place + kFilled * kFilled), place) * sinc(n * 0.011 / length);
     const double sign = (n & 1) ? -1 : 1;
     std::array<Complex, 3> own;
@@ -388,15 +396,16 @@ inline void KeyStrings::prepare(const StringSettings& settings) {
     const double taken = 2 * f0 * impedance / settings.decay;
     const std::size_t before = made.size();
     addCoupled(made, own, share, strings, -taken * give, reach, 2 / (weight * length) / strings, impedance * sign * gain);
-    if (!settings.eco) {   // the sideways swing: the bridge hardly gives that way, so it rings on
-      for (int s = 0; s < strings; s++) {
-        const std::size_t i = static_cast<std::size_t>(s);
-        Oscillator o;
-        o.rate = Complex(-loss - taken * 0.06 * std::abs(give), turn[i] * std::exp2(0.4 / 1200));
-        o.push = share[i] * reach * 2 / (weight * length) / strings * of(kSideways);
-        o.out = -impedance * sign * gain * of(kSideways);
-        made.push_back(o);
-      }
+    // The sideways swing: the bridge hardly gives that way, so it rings on. In eco the strings share one, and only up to 4 kHz.
+    const int sideways = !settings.eco ? strings : hz < 4000 ? 1 : 0;
+    const double together = settings.eco ? std::sqrt(static_cast<double>(strings)) : 1;
+    for (int s = 0; s < sideways; s++) {
+      const std::size_t i = static_cast<std::size_t>(s);
+      Oscillator o;
+      o.rate = Complex(-sideLoss - taken * 0.06 * std::abs(give), turn[i] * std::exp2(0.4 / 1200));
+      o.push = share[i] * reach * 2 / (weight * length) / strings * of(kSideways) * together;
+      o.out = -impedance * sign * gain * side;
+      made.push_back(o);
     }
     for (std::size_t o = before; o < made.size(); o++) made[o].grip = gripOn(n, hz);
     addOpen(n, hz, loss, give, taken, strings, impedance * sign);

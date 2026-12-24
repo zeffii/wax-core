@@ -218,6 +218,20 @@ WAX_TEST("piano3", testBrightness) {
   check(bright(0.85) > bright(0.25) + 6, "a hard blow is brighter");
 }
 
+WAX_TEST("piano3", testTwoStageFade) {   // the fade is quick at first and slow later, in eco as well
+  for (const double eco : {0.0, 1.0}) {
+    double early = 0, late = 0;
+    for (const int key : {48, 52, 55, 60, 64, 67}) {
+      Piano p(with(kStringsOnly, {{"quality", eco}}));
+      p.on(key, 0.7);
+      p.run(3.2);
+      early += (p.level(0.1, 0.3) - p.level(0.6, 1.0)) / 0.6 / 6;    // dB per second
+      late += (p.level(1.4, 1.8) - p.level(2.6, 3.0)) / 1.2 / 6;
+    }
+    check(early > late * 1.25 && late > 2, std::string(eco > 0 ? "eco" : "standard") + ": quick at first (" + std::to_string(early) + " dB/s), slow later (" + std::to_string(late) + ")");
+  }
+}
+
 WAX_TEST("piano3", testOvertones) {   // no overtone is missing, not even those whose still point the hammer strikes
   const auto power = [](const std::vector<float>& x, double hz) {
     double re = 0, im = 0;

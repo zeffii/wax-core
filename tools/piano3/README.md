@@ -12,3 +12,5 @@ Salamander Grand Piano recordings by Alexander Holm (CC-BY 3.0, github.com/sfzin
    the player they all use.
 7. `loudtail.py`: the tails at soft to full velocity against the recordings. `heldfit.py` fits how much the highs hold back on hard blows (`held.json`), `trimglare.py` takes down what still stands out
    (`chord.py` holds what they share).
+8. `fadefit.py`: solves how every overtone fades, quick then slow, straight from the oscillators (`fade/fade.cpp`), listening to the node between passes (`sides.json`, and the losses in `partials.json`; some
+   fifteen minutes for four passes). Then `level.py` and `export.py`.

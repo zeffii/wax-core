@@ -31,12 +31,13 @@ A note is a knock, and strings opening up behind it. They only meet at the outpu
 - **Strings:** each partial of each string is one decaying oscillator. The strings of a key are coupled through the bridge's measured give, which makes the two-stage decay and the beating.
 - **Soundboard:** a ribbed spruce plate simulated once, 2295 resonances, heard at two microphones.
 - **Tuning:** hammers, losses, colour and knock were tuned to recordings of a real grand (Salamander Grand Piano by Alexander Holm, CC-BY 3.0). Wax ships numbers made from them, no recording.
-- `map.py` in the workshop scores the node against the recordings, by band and by time, from the first 12 ms to 2.8 s. From A0 to E flat 6 it is off by 4.4 dB on average (rms), on touches that were not used to tune it.
+- `map.py` in the workshop scores the node against the recordings, by band and by time, from the first 12 ms to 2.8 s. From A0 to E flat 6 it is off by 3.7 dB on average (rms), on touches that were not used to tune it.
 - Each key also has its own touch: how much a hard blow packs the felt, and so opens the note up. Over 3.2 kHz a hard blow is held back, by an amount of its own for each key (`kHeldBack`): left alone, chords at full velocity glared from 4 kHz up. The knock's six bands are set at four places on the keyboard; the top band, over 8 kHz, is the breath of air in the first few milliseconds.
+- A string swings two ways. Up and down it drives the board and fades fast; sideways it hardly does, and lingers. Every overtone has its own loss for each and its own share of the sideways swing (`kPartialLoss`, `kSideLoss`, `kSideGain`), solved from how that overtone fades in the recordings (`fadefit.py`). In eco the strings of a key share one sideways swing per overtone, up to 4 kHz.
 - Nine keys were tuned by hand and the rest lie between them. On top of that every key has its own numbers for every overtone, how strong it is and how fast it fades, fitted to the recordings (`partialfit.py`); keys that were not recorded take theirs from the two beside them. All are evened out in level to within a couple of dB.
 
 ## Cost
-On a cloud machine at 48 kHz: a ten-note chord about 13% of a core, a run of 60 notes with the pedal down about 40% (27% in eco). Many low notes struck in the very same instant cost a short peak while the hammers
+On a cloud machine at 48 kHz: a ten-note chord about 13% of a core, a run of 60 notes with the pedal down about 40% (30% in eco). Many low notes struck in the very same instant cost a short peak while the hammers
 touch the strings; `quality` eco halves it. The first piano in a session takes about a third of a second to make, later ones almost nothing.
 
 ## Still to come
