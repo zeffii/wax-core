@@ -50,29 +50,38 @@ private:
   Signals dark_{};
 };
 
-// Takes the low end out, 12 dB per octave. At its lowest setting it is out of the way.
+struct LowCutSettings {
+  double hz = 20;          // where it ends up; at its lowest it is out of the way
+  double seconds = 0;      // from open, at the blow, to there
+  double curve = 0;        // -1 to 1. 0: evenly; above: it stays open and shuts late; below: it shuts at once and settles slowly
+};
+
+// Takes the low end out of one knock, 12 dB per octave. It opens at the blow and closes in from there, so the thump gets through and its tail does not.
 class LowCut {
 public:
   static constexpr double kOff = 20;
 
   explicit LowCut(double sampleRate) : sampleRate_(sampleRate) {}
 
-  void set(double hz);
-  void run(float* x, int n, std::size_t signal);
-  void clear() { state_ = {}; }
+  void start();
+  void run(PitchComb::Signals& x, const LowCutSettings& settings);
 
 private:
-  struct State { float a = 0, b = 0; };
-  double sampleRate_, hz_ = kOff;
+  static constexpr int kStep = 16;          // samples between two places of the cut
+
+  void moveTo(double hz);
+
+  double sampleRate_;
+  int age_ = 0;                             // samples since the blow
   float turn_ = 0, scale_ = 1;
-  std::array<State, PitchComb::kSignals> state_{};
+  PitchComb::Signals a_{}, b_{};
 };
 
 class Knocks {
 public:
   explicit Knocks(double sampleRate);
 
-  void setLowCut(double hz) { lowCut_.set(hz); }
+  void setLowCut(const LowCutSettings& settings) { lowCut_ = settings; }
   void strike(int key, double velocity, const KnockSettings& settings);
   // The other end of the stroke: a key let go. A light sound as it lifts, and a moment later the thud of it coming to rest.
   void letGo(int key, double velocity, double level);
@@ -98,7 +107,8 @@ private:
   std::shared_ptr<const KnockNoise> noise_;
   std::array<Knock, kMost> knocks_;
   std::vector<PitchComb> combs_;                       // one for each knock
-  LowCut lowCut_;
+  std::vector<LowCut> cuts_;                           // likewise
+  LowCutSettings lowCut_;
   std::size_t nextKnock_ = 0;
   std::uint32_t dice_ = 2463534242u;
 };

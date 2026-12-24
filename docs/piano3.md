@@ -19,7 +19,7 @@ A note is a knock, and strings opening up behind it. They only meet at the outpu
 
 - The dampers, the pedal, `decay` and `release` do nothing to the knock. The strings never enter the knock's room.
 - `knockdamp` damps the knock between 250 Hz and 4.5 kHz: those bands die sooner and less of them reaches the room, while the low thud stays. At 50% (a new machine) it dies away about as fast as the real one; 0% is undamped.
-- `knockcomb` runs each knock through a comb filter tuned to its key (and `tune`), so knock and note belong together: up to 0.25 s of ring, and less than that up high, where a stronger comb would swallow the blow. `knocklowcut` takes the low end out, 12 dB per octave. Both come before the room, so the room is pitched and cut too.
+- `knockcomb` runs each knock through a comb filter tuned to its key (and `tune`), so knock and note belong together: up to 0.25 s of ring, and less than that up high, where a stronger comb would swallow the blow. `knocklowcut` takes the low end out, 12 dB per octave. It opens at every blow and closes in over `knockcutin` milliseconds, along `knockcutcurve` (0 even, above 0 it stays open and shuts late, below 0 it shuts at once and settles slowly), so the thump keeps its weight and its tail is thin; 40 ms and 0.5 came closest to the recordings. Both come before the room, so the room is pitched and cut too.
 - `bloom` holds the strings back behind the knock; with `knock` it sets how distinct the two are. 0 dB and 0% are the measured piano; a new machine starts a little past it (3 dB, 30%).
 
 ## Strings ringing along, and keys coming up

@@ -132,26 +132,32 @@ void PitchComb::run(Signals& x) {
   if (++at_ == size) at_ = 0;
 }
 
-void LowCut::set(double hz) {
-  if (hz == hz_) return;
-  hz_ = hz;
+void LowCut::start() {
+  age_ = 0;
+  a_ = b_ = {};
+}
+
+void LowCut::moveTo(double hz) {
   const double g = std::tan(kPi * std::min(hz, 0.45 * sampleRate_) / sampleRate_);
   turn_ = static_cast<float>(g);
   scale_ = static_cast<float>(1 / (1 + g * (g + std::sqrt(2.0))));
 }
 
-void LowCut::run(float* x, int n, std::size_t signal) {
-  if (hz_ <= kOff) return;
-  State& s = state_[signal];
-  for (int i = 0; i < n; i++) {
-    const float high = (x[i] - (turn_ + 1.41421356f) * s.a - s.b) * scale_, middle = turn_ * high + s.a, low = turn_ * middle + s.b;
-    s.a = turn_ * high + middle;
-    s.b = turn_ * middle + low;
-    x[i] = high;
+void LowCut::run(PitchComb::Signals& x, const LowCutSettings& settings) {
+  if (age_ % kStep == 0) {
+    const double length = settings.seconds * sampleRate_, along = age_ < length ? std::pow(age_ / length, std::pow(8.0, settings.curve)) : 1;
+    moveTo(kOff * std::pow(settings.hz / kOff, along));   // by ratio, as the ear hears it
+  }
+  age_ = age_ < (1 << 30) ? age_ + 1 : (1 << 30);
+  for (std::size_t s = 0; s < x.size(); s++) {
+    const float high = (x[s] - (turn_ + 1.41421356f) * a_[s] - b_[s]) * scale_, middle = turn_ * high + a_[s], low = turn_ * middle + b_[s];
+    a_[s] = turn_ * high + middle;
+    b_[s] = turn_ * middle + low;
+    x[s] = high;
   }
 }
 
-Knocks::Knocks(double sampleRate) : sampleRate_(sampleRate), noise_(knockNoise(sampleRate)), combs_(kMost, PitchComb(sampleRate)), lowCut_(sampleRate) {}
+Knocks::Knocks(double sampleRate) : sampleRate_(sampleRate), noise_(knockNoise(sampleRate)), combs_(kMost, PitchComb(sampleRate)), cuts_(kMost, LowCut(sampleRate)) {}
 
 std::size_t Knocks::take() {
   const std::size_t which = nextKnock_;
@@ -163,6 +169,7 @@ std::size_t Knocks::take() {
   knocks_[which].on = true;
   knocks_[which].at = dice_ % kNoiseLength;   // no two knocks alike
   combs_[which].start(440, 0);
+  cuts_[which].start();
   return which;
 }
 
@@ -219,6 +226,7 @@ void Knocks::add(float* left, float* right, float* roomLeft, float* roomRight, i
       }
       PitchComb::Signals out = {l * k.rise, r * k.rise, roomL * k.rise, roomR * k.rise};
       if (comb.on()) comb.run(out);
+      if (lowCut_.hz > LowCut::kOff) cuts_[which].run(out, lowCut_);
       left[i] += out[0];
       right[i] += out[1];
       roomLeft[i] += out[2];
@@ -229,16 +237,11 @@ void Knocks::add(float* left, float* right, float* roomLeft, float* roomRight, i
     k.ringing -= n;
     k.on = k.ringing > 0;
   }
-  std::size_t signal = 0;
-  for (float* x : {left, right, roomLeft, roomRight}) lowCut_.run(x, n, signal++);
 }
 
 bool Knocks::sounding() const { return std::any_of(knocks_.begin(), knocks_.end(), [](const Knock& k) { return k.on; }); }
 
-void Knocks::clear() {
-  for (Knock& k : knocks_) k.on = false;
-  lowCut_.clear();
-}
+void Knocks::clear() { for (Knock& k : knocks_) k.on = false; }
 
 KnockRoom::KnockRoom(double sampleRate) : sampleRate_(sampleRate) {
   static constexpr double kMs[kLines] = {5.3, 7.1, 8.9, 11.3, 13.7, 16.1, 19.3, 22.7};   // (no two in a simple ratio)

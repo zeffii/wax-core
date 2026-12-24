@@ -157,12 +157,26 @@ WAX_TEST("piano3", testKnockDamping) {
 
 WAX_TEST("piano3", testKnockLowCut) {
   const auto low = [](double hz) {
-    std::vector<float> knock = knockOf({{"knocklowcut", hz}, {"knockcomb", 0}}, 0.3, 0.4);
+    std::vector<float> knock = knockOf({{"knocklowcut", hz}, {"knockcutin", 0}, {"knockcomb", 0}}, 0.3, 0.4);
     float a = 0, b = 0;
     for (float& x : knock) { a += 0.012f * (x - a); b += 0.012f * (a - b); x = b; }   // under about 90 Hz
     return levelOf(knock, 0, 0.1);
   };
   check(low(20) - low(400) > 12, "knocklowcut takes the low end out of the knock");
+}
+
+WAX_TEST("piano3", testKnockCutIn) {
+  // The low end (under about 90 Hz) of a knock at the blow, a while after it, and on the way.
+  const auto low = [](double ms, double curve) {
+    std::vector<float> knock = knockOf({{"knocklowcut", 400}, {"knockcutin", ms}, {"knockcutcurve", curve}, {"knockcomb", 0}, {"knockroom", 0}}, 0.3, 0.4);
+    float a = 0, b = 0;
+    for (float& x : knock) { a += 0.012f * (x - a); b += 0.012f * (a - b); x = b; }
+    return std::array<double, 3>{levelOf(knock, 0, 0.03), levelOf(knock, 0.13, 0.2), levelOf(knock, 0.04, 0.08)};
+  };
+  const std::array<double, 3> shut = low(0, 0), closing = low(100, 0), late = low(100, 1), early = low(100, -1);
+  check(closing[0] > shut[0] + 6, "the blow keeps its low end");
+  check(std::abs(closing[1] - shut[1]) < 4, "and once the cut is in, it is as thin as ever");
+  check(late[2] > closing[2] + 1.5 && closing[2] > early[2] + 3, "the curve lets it shut late or early");
 }
 
 WAX_TEST("piano3", testKnockComb) {
