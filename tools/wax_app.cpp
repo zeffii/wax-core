@@ -149,14 +149,14 @@ void startExport(Session& session, const std::string& path, bool mp4) {
 }
 
 // A new song: nothing in it but the master lane (the tempo node and the output). Its master shows four columns: tempo, swing, ticks per beat and
-// volume; the limiter's are exposed from the parameter panel when wanted. Save asks for a file.
+// volume; the limiter's are exposed from the parameter panel when wanted. Eight ticks a beat, sixteen bars. Save asks for a file.
 Project blankProject() {
   static const char* const kBlank = R"({
     "format": "webtracker", "version": 1,
-    "song": {"name": "untitled", "bpm": 120, "ticksPerBeat": 4, "length": 256},
+    "song": {"name": "untitled", "bpm": 120, "ticksPerBeat": 8, "length": 512},
     "instruments": {"master": {
       "graph": {"nodes": [
-        {"id": "m", "type": "tempo", "x": 40, "y": 108, "params": {"bpm": 120, "swing": 50, "tpb": 4, "volume": 1}},
+        {"id": "m", "type": "tempo", "x": 40, "y": 108, "params": {"bpm": 120, "swing": 50, "tpb": 8, "volume": 1}},
         {"id": "out", "type": "out", "x": 240, "y": 108}], "connections": []},
       "noteColumns": 0,
       "exposed": [
