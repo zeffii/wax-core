@@ -183,6 +183,19 @@ WAX_TEST("piano3", testKnockComb) {
   check(pitched(1, 5) > pitched(0, 5) + 8, "and follows tune");
 }
 
+WAX_TEST("piano3", testBrightness) {
+  const auto high = [](std::vector<float> x, float k) {   // what is left over a corner, three times over
+    for (int pass = 0; pass < 3; pass++) { float low = 0; for (float& v : x) { low += k * (v - low); v -= low; } }
+    return x;
+  };
+  // The blow has air: something over 8 kHz for the first few milliseconds, and not after.
+  const std::vector<float> air = high(knockOf({}, 0.3, 0.4), 0.65f);
+  check(levelOf(air, 0, 0.008) > levelOf(air, 0.08, 0.15) + 20, "the knock starts with a breath of air");
+  // A hard blow is brighter, not only louder.
+  const auto bright = [&](double velocity) { Piano p(kStringsOnly); p.on(60, velocity); p.run(0.4); return levelOf(high(p.left, 0.2f), 0.03, 0.3) - levelOf(p.left, 0.03, 0.3); };
+  check(bright(0.85) > bright(0.25) + 6, "a hard blow is brighter");
+}
+
 WAX_TEST("piano3", testOvertones) {   // no overtone is missing, not even those whose still point the hammer strikes
   const auto power = [](const std::vector<float>& x, double hz) {
     double re = 0, im = 0;

@@ -10,7 +10,7 @@
 
 namespace wax::piano3 {
 
-inline constexpr int kKnockBands = 5;
+inline constexpr int kKnockBands = 6;
 
 // Noise in five bands, both ears, of level 1: what every knock is cut from.
 struct KnockNoise {

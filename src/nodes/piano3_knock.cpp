@@ -11,16 +11,16 @@
 namespace wax::piano3 {
 namespace {
 
-constexpr double kBandEdges[kKnockBands][2] = {{60, 250}, {250, 700}, {700, 1800}, {1800, 4500}, {4500, 12000}};
-constexpr double kAnchors[3] = {39, 57, 75};                         // the keys the knock was measured round
-constexpr double kHarder[kKnockBands] = {0, 0, 2, 6, 9};             // dB a hard blow's bands gain on a middling one's, beyond the note itself
-constexpr double kDamped[kKnockBands] = {0, 0.7, 1, 1, 0.5};          // how much of `damp` each band takes
+constexpr double kBandEdges[kKnockBands][2] = {{60, 250}, {250, 700}, {700, 1800}, {1800, 4500}, {4500, 8000}, {8000, 14000}};
+constexpr double kAnchors[4] = {39, 57, 75, 87};                     // the keys the knock was measured round
+constexpr double kHarder[kKnockBands] = {0, 0, 2, 6, 9, 9};           // dB a hard blow's bands gain on a middling one's, beyond the note itself
+constexpr double kDamped[kKnockBands] = {0, 0.7, 1, 1, 0.5, 0};          // how much of `damp` each band takes
 constexpr double kDampedLength = 4;                                  // full damping makes a band this many times shorter
 constexpr double kDampedRoom = 30;                                   // and keeps this many dB of it out of the room
 constexpr int kNoiseLength = 1 << 16;
 // A key let go, from the recorded piano's: per band the level (dB against a middling middle C) and the length (s) of the lift and of the thud.
-constexpr double kLiftLevel[kKnockBands] = {-39, -43, -58, -71, -88}, kLiftLength[kKnockBands] = {0.03, 0.025, 0.018, 0.012, 0.01};
-constexpr double kThudLevel[kKnockBands] = {-28, -35, -43, -58, -77}, kThudLength[kKnockBands] = {0.075, 0.05, 0.028, 0.018, 0.018};
+constexpr double kLiftLevel[kKnockBands] = {-39, -43, -58, -71, -88, -100}, kLiftLength[kKnockBands] = {0.03, 0.025, 0.018, 0.012, 0.01, 0.01};
+constexpr double kThudLevel[kKnockBands] = {-28, -35, -43, -58, -77, -90}, kThudLength[kKnockBands] = {0.075, 0.05, 0.028, 0.018, 0.018, 0.01};
 constexpr double kThudAfter = 0.055, kThudAfterMost = 0.09;          // seconds from the lift to the thud: no two alike
 constexpr double kCombRing = 0.25;                                   // seconds the full comb takes to fall 60 dB, at most:
 constexpr double kCombBack = 0.85;                                   // no more than this comes round again, or high keys would lose their blow
@@ -62,9 +62,10 @@ std::shared_ptr<const KnockNoise> makeNoise(double sampleRate) {
 
 double alongAnchors(const float* table, int key, std::size_t band) {   // table: [anchor * bands + band]
   const auto at = [&](std::size_t a) { return static_cast<double>(table[a * kKnockBands + band]); };
-  if (key <= kAnchors[1]) { const double a = std::clamp((key - kAnchors[0]) / (kAnchors[1] - kAnchors[0]), 0.0, 1.0); return at(0) * (1 - a) + at(1) * a; }
-  const double a = std::clamp((key - kAnchors[1]) / (kAnchors[2] - kAnchors[1]), 0.0, 1.0);
-  return at(1) * (1 - a) + at(2) * a;
+  std::size_t i = 0;
+  while (i + 2 < std::size(kAnchors) && key > kAnchors[i + 1]) i++;
+  const double a = std::clamp((key - kAnchors[i]) / (kAnchors[i + 1] - kAnchors[i]), 0.0, 1.0);
+  return at(i) * (1 - a) + at(i + 1) * a;
 }
 
 // Lengths go by ratio between the anchors: halfway from 40 ms to 4 is 13, not 22.

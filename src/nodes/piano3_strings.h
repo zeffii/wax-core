@@ -57,6 +57,7 @@ public:
     if (!ready(settings)) prepare(settings);
     count_ = prepared_;
     hammerSpeed_ = speedFor(velocity);
+    hammerFelt_ = of(kFeltStiffness) * std::exp2(settings_.hard * 3 + of(kTouch) * (velocity - 0.55));   // a hard blow packs the felt, and the note opens up
     hammerPlace_ = stringPlace_ = force_ = 0;
     hammerAge_ = 0;
     hammerOn_ = true;
@@ -274,7 +275,7 @@ private:
   }
 
   float hammerSample() {
-    const double step = 1 / (sampleRate_ * steps_), mass = of(kHammerMass), power = of(kFeltPower), felt = of(kFeltStiffness) * std::exp2(settings_.hard * 3);
+    const double step = 1 / (sampleRate_ * steps_), mass = of(kHammerMass), power = of(kFeltPower), felt = hammerFelt_;
     const std::size_t count = static_cast<std::size_t>(count_);
     float *re = re_.data(), *im = im_.data();
     const float *turnRe = fineRe_.data(), *turnIm = fineIm_.data(), *pushRe = pushRe_.data(), *pushIm = pushIm_.data(), *feltRe = feltRe_.data(), *feltIm = feltIm_.data();
@@ -338,7 +339,7 @@ private:
   struct Open { alignas(32) std::array<float, kMostOpen> re{}, im{}, turnRe{}, turnIm{}, moveRe{}, moveIm{}, out{}, grip{}; } open_;   // the open strings
   int openCount_ = 0;
   bool ringing_ = false;
-  double hammerSpeed_ = 0, hammerPlace_ = 0, stringPlace_ = 0, force_ = 0;
+  double hammerFelt_ = 0, hammerSpeed_ = 0, hammerPlace_ = 0, stringPlace_ = 0, force_ = 0;
   int hammerAge_ = 0;
   bool hammerOn_ = false;
 };
