@@ -412,10 +412,10 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
       }
       if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) step(-16, 0);   // sixteen rows, as the web (Shift: select)
       if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) step(16, 0);
-      // Delete, Backspace and > (Shift+.) clear the cell (or the selection); the cursor stays, as the web. (In a lane with a sample index
-      // column Shift+. steps the sample index instead, see above.)
-      const bool shiftPeriodClears = io.KeyShift && !ctrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Period) && !(session->screen == Screen::Pattern && editor.hasSampleIndexColumn());
-      if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace) || shiftPeriodClears) {
+      // Delete, Backspace, . (the . > key alone) and > (Shift+.) clear the cell (or the selection); the cursor stays, as the web. (In a lane
+      // with a sample index column Shift+. steps the sample index instead, see above.)
+      const bool periodClears = !ctrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Period) && (!io.KeyShift || !(session->screen == Screen::Pattern && editor.hasSampleIndexColumn()));
+      if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace) || periodClears) {
         if (editor.selection().active) edited |= editor.blankSelection();
         else edited |= editor.clearCell(false);
       }
