@@ -17,6 +17,9 @@ void setTheme(int index);
 bool setThemeByName(const char* name);
 // True when the current theme has a light background.
 bool themeIsLight();
+// The caret on a note: a yellowish green, the same in every theme (a darker one on the light themes), so it stands apart from the accent
+// colours, slate's teal too.
+inline ImU32 noteCaretColour() { return themeIsLight() ? IM_COL32(20, 125, 20, 255) : IM_COL32(125, 240, 50, 255); }
 
 // The colours of the theme, for the views.
 inline ImU32 kBg, kText, kPanel, kField, kLine, kSoft, kDimText, kAccent, kWarm, kHiFg;

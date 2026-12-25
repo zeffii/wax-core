@@ -266,10 +266,13 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
           if (here && cursor.character >= 0) {   // the character the cursor is on is marked
             const ImVec2 at = ImGui::GetCursorScreenPos();
             const ImVec2 from(at.x + charWidth * static_cast<float>(cursor.character), at.y - 1), to(at.x + charWidth * static_cast<float>(cursor.character + 1), at.y + ImGui::GetTextLineHeight() + 1);
-            // on the two characters of a Cmd cell's command (the CC of CCxxyy) the outline is warm, so the caret is easy to tell there
-            const bool onCommand = cursor.character < 2 && lane.blanks && static_cast<std::size_t>(c) < lane.blanks->size() && (*lane.blanks)[static_cast<std::size_t>(c)] == "......";
-            ImGui::GetWindowDrawList()->AddRectFilled(from, to, onCommand ? withAlpha(kWarm, 70) : accentAlpha(70));   // a light tint, and a thin outline, one character wide
-            ImGui::GetWindowDrawList()->AddRect(from, to, onCommand ? withAlpha(kWarm, 240) : accentAlpha(230), 0.0f, 0, std::max(1.0f, ImGui::GetStyle().FontScaleDpi));
+            // the outline tells what the caret is on: green on a note (also over the piano roll), warm on the two characters of a Cmd cell's
+            // command (the CC of CCxxyy), the accent colour elsewhere
+            const std::string blank = lane.blanks && static_cast<std::size_t>(c) < lane.blanks->size() ? (*lane.blanks)[static_cast<std::size_t>(c)] : std::string();
+            const bool onNote = blank == "...", onCommand = cursor.character < 2 && blank == "......";
+            const ImU32 caret = onNote ? noteCaretColour() : onCommand ? kWarm : kAccent;
+            ImGui::GetWindowDrawList()->AddRectFilled(from, to, withAlpha(caret, 70));   // a light tint, and a thin outline, one character wide
+            ImGui::GetWindowDrawList()->AddRect(from, to, withAlpha(caret, onNote ? 255 : 235), 0.0f, 0, std::max(1.0f, ImGui::GetStyle().FontScaleDpi));
           }
           if (here) {
             ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, kCursorCell);
