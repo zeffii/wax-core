@@ -1575,6 +1575,16 @@ SetParam::SetParam(std::string instrument, std::string node, std::string param, 
   enginePath(instrument_, node_);
 }
 
+// The song's tempo lives on the master's tempo node; the song keeps a copy (ticks per beat for the highlighted rows, bpm for times), kept in
+// step here so a change shows at once.
+static void songFollowsTempo(Project& project, const std::string& instrument, const GraphNode& node, const std::string& param) {
+  if (instrument != "master" || node.type != "tempo") return;
+  const double fallback = param == "tpb" ? project.song.ticksPerBeat : project.song.bpm;
+  const double value = node.params.is_object() && node.params.contains(param) && node.params[param].is_number() ? node.params[param].get<double>() : fallback;
+  if (param == "tpb") project.song.ticksPerBeat = std::max(1, static_cast<int>(std::lround(value)));
+  if (param == "bpm") project.song.bpm = value;
+}
+
 void SetParam::apply(Project& project) {
   GraphNode& node = findGraphNode(project, instrument_, node_);
   if (!node.params.is_object()) node.params = Json::object();
@@ -1584,12 +1594,14 @@ void SetParam::apply(Project& project) {
     captured_ = true;
   }
   node.params[param_] = value_;
+  songFollowsTempo(project, instrument_, node, param_);
 }
 
 void SetParam::revert(Project& project) {
   GraphNode& node = findGraphNode(project, instrument_, node_);
   if (had_) node.params[param_] = before_;
   else node.params.erase(param_);
+  songFollowsTempo(project, instrument_, node, param_);
 }
 
 bool SetParam::absorb(const Edit& next) {
