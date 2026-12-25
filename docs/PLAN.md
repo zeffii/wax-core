@@ -374,6 +374,13 @@ Gaps against the web's graph rail:
 
 - Multi-track IT3 (wanted eventually, parked 2026-12-01): a Tracks setting adds internal lanes to one IT channel, each its own note/Ins/Vol/Off and its own Cmd (agreed 2026-12-01), the cells grouped per track (`C-5 01 40 0000 010404 · D-5 ...`). Needs the pattern format to group cells per track; to be agreed before any code.
 
+- Node strip as a rack (2026-12-25; design "A: flat panels"): one unit per node in signal order (`signalOrder`), now also for nodes that only have
+  parameters. `app/rack_layout` decides which control a parameter gets (dial, toggle, wave shapes, list) and where it sits, with named groups for
+  cardinal and twin (a new big node: add it to `groupTable`); `app/rack_controls` only draws; `app/rack_params` is the mouse. The tooltip, the
+  right-click menu and the value mapping are shared with the parameter windows (`paramTooltip`, `paramMenu`, `paramToUnit` in param_panel), which keep
+  their bars. `app/rack_pictures`: small pictures for saturator, compressor, delay, hall, chorus. The header's light is the effect's bypass; the
+  arrow folds a unit (kept while the program runs, not saved). The strip's usual height is 252 (three rows); a taller strip gets more rows.
+  Ctrl+Z / Ctrl+Y now also send parameters and drawings to the engine (before, an undone parameter kept sounding until the next edit).
 - Param view markers (2026-12-02): native now draws the web's song-tick lines on time/rate sliders (beat stronger, the one under the value lit, drag snaps, Alt frees; settings tickLines/tickSnap), the value in ticks, the Cmd id (blue stripe on the name), the exposed dot and the pattern hex. Log sliders now start at max/min >= 50 as on the web (was 100).
 
 ## Chord progression builder (native only, Ctrl+Alt+P)

@@ -28,6 +28,7 @@ The old `--it`, `--xm` and `--samples` still work. The exit code is the number o
 | nodes | tests/nodes_tests.cpp | things inside single nodes (the built-in rooms) and native-only additions |
 | piano3 | tests/piano3_tests.cpp | Piano 3 (native only): the convolutions, the knock, its damping, low cut and how it closes in, comb and room, brightness, overtones, open strings, keys coming up, dampers and pedal, evenness |
 | orrery | tests/orrery_tests.cpp | the orrery synth (native only): phase resets, clicks, mono, aliasing |
+| rack | tests/rack_tests.cpp | the node strip's layout: every parameter of every node once, which control it gets, the units in signal order |
 | render-* | tests/render_tests.cpp | each song in tests/songs rendered and compared with what the web app made of it; grouped by what it exercises (synths, effects, spectral, reverb, control, genexpr, samplers, channels, songs) |
 | threads | tests/render_tests.cpp | the same song on one thread and on four |
 

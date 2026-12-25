@@ -8,7 +8,10 @@
 #include "app/envelope_window.h"
 #include "app/node_envelope.h"
 #include "app/node_pictures.h"
+#include "app/cardinal_picture.h"
 #include "app/picture_slot.h"
+#include "app/rack_controls.h"
+#include "app/rack_pictures.h"
 #include "app/theme.h"
 #include "app/widgets.h"
 #include "core/node_registry.h"
@@ -20,22 +23,20 @@ namespace {
 
 constexpr float kGripHeight = 6;                         // points
 constexpr float kHideBelow = 20, kMinShown = 60;         // web pixels: under the first the strip hides; the strip is never shorter than the second
-constexpr float kDefaultHeight = 170, kTallHeight = 380;  // web pixels: the strip's usual height, and what a double-click on the grip opens it to from there
-constexpr float kBarsWidth = 168, kBarNameWidth = 64;    // the parameter bars (web pixels)
+constexpr float kDefaultHeight = Settings::kStripHeight, kTallHeight = 414;  // web pixels: the strip's usual height, and what a double-click on the grip opens it to from there
+constexpr float kHeaderHeight = 22, kSectionTitle = 15;  // a unit's header, and the line of the group names over its controls
+constexpr float kSpineWidth = 28;                        // a folded unit
+constexpr float kUnitGap = 6, kPadding = 7;              // between units, and inside one
+constexpr float kFontScale = 0.76f;                      // the rack's text against the normal size
 constexpr float kDrawingWidth = 200;                     // one drawing's canvas
 constexpr float kHitCellWidth = 330;                     // a cell of the drawn-hit grid (a drawing or a hit)
 constexpr float kButtonsWidth = 120;
-constexpr float kGap = 10;                               // between the columns of a node, and (twice) between nodes
+constexpr float kGap = 10;                               // between the columns of a unit
 constexpr float kSmallestPicture = 0.3f;                 // a picture is never drawn smaller than this part of its size
 
 struct Layout {
   float scale = 1;
-  float contentHeight = 0;   // under the node names
-};
-
-// One column's rectangle: x is where it starts (the cursor moves on by the width and a gap).
-struct Column {
-  ImVec2 min, max;
+  float contentHeight = 0;   // under the headers, inside the padding
 };
 
 const GraphNode* findNode(const Instrument& instrument, const std::string& id) {
@@ -80,12 +81,101 @@ float drawPictureColumn(ImDrawList* dl, PictureSize size, ImVec2 at, const Layou
   const float fit = std::clamp(layout.contentHeight / (size.h * layout.scale), kSmallestPicture, 1.0f);
   const float shown = layout.scale * fit;
   const ImVec2 lo = at, hi(at.x + size.w * shown, at.y + layout.contentHeight);
+  dl->AddRectFilled(lo, hi, rackColours().well, 3 * layout.scale);
   dl->PushClipRect(lo, hi, true);
   pictureSlot() = {true, lo};
   draw(shown, lo, hi);
   pictureSlot() = {};
   dl->PopClipRect();
   return size.w * shown;
+}
+
+bool showsInStrip(const GraphNode& node) {
+  const NodeType* type = builtinNodes().find(node.type);
+  return type && node.type != "out" && (!type->params.empty() || hasStripUi(node.type));
+}
+
+// What a unit's header asks for.
+struct HeaderClick { bool fold = false, light = false, pick = false; };
+
+// The header: the light (effects only: it is their bypass), the node's name (click to pick it) and type, and the fold arrow.
+HeaderClick drawHeader(const GraphNode& node, bool hasLight, bool on, bool picked, ImVec2 min, float width, float scale) {
+  HeaderClick click;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float height = kHeaderHeight * scale, middle = min.y + height / 2, textY = std::floor(middle - ImGui::GetTextLineHeight() / 2);
+  float x = min.x + 8 * scale;
+  if (hasLight) {
+    ImGui::SetCursorScreenPos(ImVec2(min.x + 2 * scale, min.y));
+    ImGui::InvisibleButton("##light", ImVec2(20 * scale, height));
+    click.light = ImGui::IsItemClicked();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", on ? "Bypass" : "Switch on");
+    drawRackLight(dl, ImVec2(min.x + 12.5f * scale, middle), on, scale);
+    x = min.x + 24 * scale;
+  }
+  const float arrowW = 22 * scale;
+  ImGui::SetCursorScreenPos(ImVec2(x, min.y));
+  ImGui::InvisibleButton("##pick", ImVec2(std::max(1.0f, min.x + width - arrowW - x), height));
+  click.pick = ImGui::IsItemClicked();
+  dl->PushClipRect(min, ImVec2(min.x + width - arrowW, min.y + height), true);
+  dl->AddText(ImVec2(x, textY), picked ? kAccent : on ? kText : kDimText, node.id.c_str());
+  if (node.id != node.type) dl->AddText(ImVec2(x + ImGui::CalcTextSize(node.id.c_str()).x + 8 * scale, textY), on ? kSoft : kDimText, node.type.c_str());
+  dl->PopClipRect();
+  ImGui::SetCursorScreenPos(ImVec2(min.x + width - arrowW, min.y));
+  ImGui::InvisibleButton("##fold", ImVec2(arrowW, height));
+  click.fold = ImGui::IsItemClicked();
+  const float ax = min.x + width - arrowW / 2;
+  const ImVec2 arrow[3] = {{ax + 2 * scale, middle - 4 * scale}, {ax - 2 * scale, middle}, {ax + 2 * scale, middle + 4 * scale}};
+  dl->AddPolyline(arrow, 3, ImGui::IsItemHovered() ? kText : kSoft, 0, std::max(1.0f, 1.4f * scale));
+  return click;
+}
+
+// A folded unit: its light and its name up the spine. True when clicked (it opens again).
+HeaderClick drawSpine(const GraphNode& node, bool hasLight, bool on, bool picked, ImVec2 min, ImVec2 max, float scale) {
+  HeaderClick click;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  drawRackPlate(dl, min, max, 0, scale);
+  const float lightH = hasLight ? 22 * scale : 0;
+  if (hasLight) {
+    ImGui::SetCursorScreenPos(min);
+    ImGui::InvisibleButton("##light", ImVec2(max.x - min.x, lightH));
+    click.light = ImGui::IsItemClicked();
+    drawRackLight(dl, ImVec2((min.x + max.x) / 2, min.y + 12 * scale), on, scale);
+  }
+  ImGui::SetCursorScreenPos(ImVec2(min.x, min.y + lightH));
+  ImGui::InvisibleButton("##fold", ImVec2(max.x - min.x, max.y - min.y - lightH));
+  click.fold = ImGui::IsItemClicked();
+  const ImVec2 foot((min.x + max.x) / 2, max.y - 10 * scale);
+  dl->PushClipRect(ImVec2(min.x, min.y + lightH), max, true);
+  const float up = drawTextUpwards(dl, foot, node.id, picked ? kAccent : on ? kText : kDimText);
+  if (node.id != node.type) drawTextUpwards(dl, ImVec2(foot.x, foot.y - up - 8 * scale), node.type, on ? kSoft : kDimText);
+  dl->PopClipRect();
+  return click;
+}
+
+// The parameters: the sections of rack_layout side by side, from `at`. Returns the width used.
+float drawControls(NodeStripState& state, NodeStripResult& result, Document& doc, const Engine& engine, const std::string& instrumentId, const GraphNode& node,
+                   const NodeType& type, ImVec2 at, const Layout& layout, bool off) {
+  const float scale = layout.scale;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const int rows = static_cast<int>((layout.contentHeight - kSectionTitle * scale + 4 * scale) / (kRackRow * scale));
+  const std::vector<RackSection> sections = layoutRack(type, rows);
+  float x = at.x;
+  bool first = true;
+  for (const RackSection& section : sections) {
+    if (!first) {   // a groove between two groups
+      dl->AddLine(ImVec2(std::floor(x) + 0.5f, at.y + 2 * scale), ImVec2(std::floor(x) + 0.5f, at.y + layout.contentHeight), rackColours().edge, 1);
+      x += 6 * scale;
+    }
+    first = false;
+    const float cellW = rackCellWidth(section, scale);
+    if (!section.title.empty()) dl->AddText(ImVec2(std::floor(x + 2 * scale), at.y - 2 * scale), off ? kDimText : kText, section.title.c_str());
+    for (const RackCell& cell : section.cells) {
+      const ImVec2 corner(x + cell.column * cellW, at.y + (kSectionTitle + static_cast<float>(cell.row) * kRackRow) * scale);
+      if (drawRackParam(state.dial, doc, engine, instrumentId, node, cell, corner, cellW * static_cast<float>(cell.span), off)) result.paramsChanged = true;
+    }
+    x += cellW * static_cast<float>(section.columns) + 6 * scale;
+  }
+  return x - at.x;
 }
 
 }  // namespace
@@ -95,10 +185,9 @@ bool hasStripUi(const std::string& nodeType) {
 }
 
 float nodeStripHeight(const Document& doc, const std::string& instrumentId, float areaHeight) {
-  const NodeRegistry& types = builtinNodes();
   for (const Instrument& instrument : doc.project().instruments) {
     if (instrument.id != instrumentId) continue;
-    const bool any = std::any_of(instrument.graph.nodes.begin(), instrument.graph.nodes.end(), [&](const GraphNode& n) { return types.find(n.type) && hasStripUi(n.type); });
+    const bool any = std::any_of(instrument.graph.nodes.begin(), instrument.graph.nodes.end(), showsInStrip);
     if (!any) return 0;
     const float scale = ImGui::GetStyle().FontScaleDpi;
     return settings().stripShown ? std::min(settings().stripHeight * scale, areaHeight * 0.9f) : kGripHeight * scale;
@@ -114,7 +203,7 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
   if (!instrument) return result;
   const NodeRegistry& types = builtinNodes();
   std::vector<const GraphNode*> shown;
-  for (const GraphNode& node : instrument->graph.nodes) if (types.find(node.type) && hasStripUi(node.type)) shown.push_back(&node);
+  for (const GraphNode* node : signalOrder(instrument->graph)) if (showsInStrip(*node)) shown.push_back(node);
   state.response.list.clear();
   if (shown.empty()) return result;
 
@@ -137,11 +226,11 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
   drawGrip(state, ImGui::GetWindowPos(), width, scale);
   if (!cfg.stripShown) { ImGui::End(); return result; }
 
-  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);   // the same small face as the parameter panel
-  const float nameHeight = ImGui::GetTextLineHeight() + 3 * scale;
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kFontScale);
   Layout layout;
   layout.scale = scale;
-  layout.contentHeight = height - grip - nameHeight - 4 * scale - ImGui::GetStyle().ScrollbarSize;   // (the strip's own scrollbar runs along the bottom)
+  const float unitHeight = height - grip - 6 * scale - ImGui::GetStyle().ScrollbarSize - 4 * scale;   // (the strip's own scrollbar runs along the bottom)
+  layout.contentHeight = unitHeight - (kHeaderHeight + 2 * kPadding) * scale;
   const PictureTiming timing{60000.0 / (std::max(1.0, doc.project().song.bpm) * std::max(1, doc.project().song.ticksPerBeat)), std::max(1, doc.project().song.ticksPerBeat), &doc.project(), instrumentId, doc.revision(), probeOf};
 
   ImGui::SetCursorScreenPos(ImVec2(areaMin.x, areaMax.y - height + grip));
@@ -155,33 +244,31 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
 
   for (const GraphNode* node : shown) {
     const NodeType& type = *types.find(node->type);
-    const float groupStart = x;
-    const float top = origin.y + nameHeight;
     ImGui::PushID(node->id.c_str());
-
-    // the node's name (click to pick it), and a thin line before it
-    const bool isPicked = panel.node == node->id;
-    const std::string title = node->id + "  " + node->type;
-    ImGui::SetCursorScreenPos(ImVec2(origin.x + x + 6 * scale, origin.y));
-    const ImVec2 titleSize = ImGui::CalcTextSize(title.c_str());
-    ImGui::InvisibleButton("##pick", ImVec2(titleSize.x, nameHeight - scale));
-    if (ImGui::IsItemClicked()) panel.node = node->id;
-    dl->AddText(ImVec2(origin.x + x + 6 * scale, origin.y + 1.5f * scale), isPicked ? kAccent : kText, node->id.c_str());
-    dl->AddText(ImVec2(origin.x + x + 6 * scale + ImGui::CalcTextSize((node->id + "  ").c_str()).x, origin.y + 1.5f * scale), kDimText, node->type.c_str());
-    x += 6 * scale;
-
-    // the parameter bars: all of them, the column scrolls
-    if (!type.params.empty()) {
-      const float barsWidth = kBarsWidth * scale;
-      ImGui::SetCursorScreenPos(ImVec2(origin.x + x, top));
-      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-      ImGui::BeginChild("##bars", ImVec2(barsWidth, layout.contentHeight), false, ImGuiWindowFlags_NoNav);
-      ImGui::PopStyleVar();
-      for (const ParamSpec& spec : type.params)
-        if (drawParamBar(state.bars, doc, engine, instrumentId, *node, spec, barsWidth - 8 * scale, kBarNameWidth * scale)) result.paramsChanged = true;
-      ImGui::EndChild();
-      x += barsWidth + kGap * scale;
+    const std::string foldKey = instrumentId + "/" + node->id;
+    const bool isPicked = panel.node == node->id, hasLight = type.paramIndex("bypass") >= 0;
+    const auto bypass = std::find_if(type.params.begin(), type.params.end(), [](const ParamSpec& spec) { return spec.name == "bypass"; });
+    const bool on = !hasLight || liveParam(engine, instrumentId, *node, *bypass) < 0.5;
+    const ImVec2 unitMin(std::floor(origin.x + x), origin.y + 6 * scale);
+    const auto act = [&](const HeaderClick& click) {
+      if (click.pick) panel.node = node->id;
+      if (click.light) { doc.apply(std::make_unique<SetParam>(instrumentId, node->id, "bypass", on ? 1 : 0)); result.paramsChanged = true; }
+      if (click.fold && !state.folded.erase(foldKey)) state.folded.insert(foldKey);
+    };
+    if (state.folded.count(foldKey)) {
+      act(drawSpine(*node, hasLight, on, isPicked, unitMin, ImVec2(unitMin.x + kSpineWidth * scale, unitMin.y + unitHeight), scale));
+      x += (kSpineWidth + kUnitGap) * scale;
+      ImGui::PopID();
+      continue;
     }
+
+    // the unit's width is only known once its contents are drawn: they go on a layer above, the plate goes under them afterwards
+    ImDrawListSplitter layers;
+    layers.Split(dl, 2);
+    layers.SetCurrentChannel(dl, 1);
+    const float unitStart = x;
+    const float top = unitMin.y + (kHeaderHeight + kPadding) * scale;
+    x += kPadding * scale;
 
     // the pictures
     if (hasResponse(node->type)) {
@@ -189,16 +276,29 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
              drawNodeResponse(dl, font, *node, type, lo, lo, lo, hi, shownScale, state.response);
            }) + kGap * scale;
     }
-    if (hasPicture(node->type) && !hasDrawnHitGrid(node->type)) {
+    if (const float pictureW = rackPictureWidth(node->type) * scale; pictureW > 0) {
+      const ImVec2 lo(origin.x + x, top), hi(lo.x + pictureW, top + layout.contentHeight);
+      dl->AddRectFilled(lo, hi, rackColours().well, 3 * scale);
+      drawRackPicture(dl, *node, type, lo, hi, scale);
+      x += pictureW + kGap * scale;
+    }
+    if (node->type == "cardinal" && layout.contentHeight < kCardinalHeight * 0.8f * scale) {   // too low for its four panels: the two that say most
+      x += drawPictureColumn(dl, {kCardinalWidth, kCardinalShortHeight}, ImVec2(origin.x + x, top), layout, [&](float shownScale, ImVec2 lo, ImVec2) {
+             drawCardinalShort(dl, font, *node, type, lo, shownScale, state.response);
+           }) + kGap * scale;
+    } else if (hasPicture(node->type) && !hasDrawnHitGrid(node->type)) {
       x += drawPictureColumn(dl, pictureSize(node->type), ImVec2(origin.x + x, top), layout, [&](float shownScale, ImVec2 lo, ImVec2 hi) {
              drawNodePicture(dl, font, *node, type, lo, lo, lo, hi, shownScale, timing, state.response);
            }) + kGap * scale;
     }
-    if (hasEnvelopes(node->type)) {
+    if (hasEnvelopes(node->type) && node->type != "cardinal") {   // (cardinal's own picture has them)
       x += drawPictureColumn(dl, kEnvelopeSize, ImVec2(origin.x + x, top), layout, [&](float shownScale, ImVec2 lo, ImVec2 hi) {
              drawNodeEnvelopes(dl, font, *node, type, lo, lo, lo, hi, shownScale);
            }) + kGap * scale;
     }
+
+    // the parameters
+    if (!type.params.empty()) x += drawControls(state, result, doc, engine, instrumentId, *node, type, ImVec2(origin.x + x, top), layout, !on);
 
     // the drawings: one canvas each, edited here; the tools (point types, shapes, snap) are in the window
     const auto drawingCanvas = [&](const DrawingInfo& info, ImVec2 at, ImVec2 size) {
@@ -248,12 +348,18 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
       ImGui::EndGroup();
       x += kButtonsWidth * scale;
     }
+    const float unitWidth = std::max(std::ceil((x - unitStart) + 2 * scale), 120 * scale);
+    act(drawHeader(*node, hasLight, on, isPicked, unitMin, unitWidth, scale));
+    layers.SetCurrentChannel(dl, 0);
+    drawRackPlate(dl, unitMin, ImVec2(unitMin.x + unitWidth, unitMin.y + unitHeight), kHeaderHeight * scale, scale);
+    layers.Merge(dl);
     ImGui::PopID();
-    dl->AddLine(ImVec2(origin.x + groupStart, origin.y + 2 * scale), ImVec2(origin.x + groupStart, origin.y + height - grip - 2 * scale), lineAlpha(90), 1.0f);
-    x += kGap * scale;
+    x = unitStart + unitWidth + kUnitGap * scale;
   }
   ImGui::SetCursorScreenPos(ImVec2(origin.x + x, origin.y));
   ImGui::Dummy(ImVec2(1, 1));
+
+  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::GetIO().MouseWheel != 0) ImGui::SetScrollX(ImGui::GetScrollX() - ImGui::GetIO().MouseWheel * 80 * scale);   // the wheel moves along the rack
 
   // the pictures' handles (a dot of the response, the room's source...): pressed, one is dragged as one undo step
   const ImGuiIO& io = ImGui::GetIO();

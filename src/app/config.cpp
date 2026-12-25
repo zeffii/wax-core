@@ -66,6 +66,7 @@ void loadSettings() {
   s.windowX = data.value("windowX", s.windowX);
   s.windowY = data.value("windowY", s.windowY);
   s.stripHeight = std::clamp(data.value("stripHeight", s.stripHeight), 60.0f, 2000.0f);
+  if (s.stripHeight == 170.0f) s.stripHeight = Settings::kStripHeight;   // (the usual height before the strip was a rack: never changed by hand, so it follows)
   s.stripShown = data.value("stripShown", s.stripShown);
   s.mixerHeight = std::clamp(data.value("mixerHeight", s.mixerHeight), 60.0f, 2000.0f);
   s.patternText = std::clamp(data.value("patternText", s.patternText), 0.6f, 2.0f);

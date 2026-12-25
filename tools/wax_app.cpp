@@ -295,6 +295,8 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   KeyboardEnv keyboard{octave, follow, playFromRequest, selectedLane, held, requestSave, playing};
   const bool edited = handleKeyboard(session, keyboard);
   if (edited) {
+    syncParams(doc, player.engine());   // (an undo or redo may have put a parameter or a drawing back: the engine has to hear of it)
+    syncData(doc, player.engine());
     const std::vector<std::string> problems = syncLanes(doc, player.engine());
     session->editStatus = problems.empty() ? std::string() : problems.front();
   }

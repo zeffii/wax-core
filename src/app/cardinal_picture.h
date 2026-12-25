@@ -19,6 +19,10 @@ namespace wax::app {
 
 inline constexpr float kCardinalWidth = 360, kCardinalHeight = 362;
 
+// The filter and the envelopes alone, for a rack unit too low to read all four.
+inline constexpr float kCardinalShortHeight = 196;
+void drawCardinalShort(ImDrawList* dl, ImFont* font, const GraphNode& node, const NodeType& type, ImVec2 origin, float scale, ResponseHandles& handles);
+
 void drawCardinal(ImDrawList* dl, ImFont* font, const GraphNode& node, const NodeType& type, ImVec2 origin, float scale, ResponseHandles& handles);
 
 // The parameter changes dragging a "@card" handle to `at` makes.

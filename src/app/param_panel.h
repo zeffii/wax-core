@@ -57,6 +57,32 @@ struct ParamPanelState {
 bool hasEditorWindow(const std::string& nodeType);
 void drawEditorButtons(ParamPanelState& state, const GraphNode& picked);
 
+// ---- what every view of a parameter shares (the bars here, the dials of the node strip) ----
+
+// Where a value sits along its control, 0 to 1, and back. A range that spans a factor of 50 or more moves by ratio.
+bool isLogParam(const ParamSpec& spec);
+double paramToUnit(const ParamSpec& spec, double value);
+double paramFromUnit(const ParamSpec& spec, double unit);
+
+// The value the engine has now (a pattern may have moved it), else the graph's.
+double liveParam(const Engine& engine, const std::string& graphId, const GraphNode& node, const ParamSpec& spec);
+
+// What else has to do with a parameter: the pattern column it is, the Cmd column command that writes it, and whether it has a port.
+struct ParamLinks {
+  const Exposed* exposed = nullptr;
+  const Command* command = nullptr;
+  bool port = false;
+};
+ParamLinks paramLinks(const Instrument& instrument, const GraphNode& node, const std::string& param);
+
+// The hint shown over a parameter's name. `unitsFrom`: the port whose units it is in (a range node's lo and hi), if any.
+void paramTooltip(const std::string& nodeType, const ParamSpec& spec, const PortTarget* unitsFrom = nullptr);
+
+// The right-click menu of the last item: type a value, reset, pattern column and its width, port. True when something changed.
+// (`shownText` is the value as the control shows it. ImGui::OpenPopup("rowmenu") opens it from the keyboard.)
+bool paramMenu(Document& doc, const std::string& graphId, const GraphNode& node, const ParamSpec& spec, const ParamLinks& links, const std::string& shownText,
+               const PortTarget* unitsFrom = nullptr);
+
 // One parameter's name and bar at the cursor (the row of the panel), `total` wide with the name `nameW` of it. Returns true when the value changed.
 bool drawParamBar(ParamPanelState& state, Document& doc, const Engine& engine, const std::string& instrumentId, const GraphNode& node, const ParamSpec& spec, float total, float nameW);
 

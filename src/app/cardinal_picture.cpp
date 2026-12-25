@@ -173,6 +173,14 @@ void drawCardinal(ImDrawList* dl, ImFont* font, const GraphNode& node, const Nod
   drawLfos(canvas, v, node, handles);
 }
 
+void drawCardinalShort(ImDrawList* dl, ImFont* font, const GraphNode& node, const NodeType& type, ImVec2 origin, float scale, ResponseHandles& handles) {
+  static_assert(kCardinalShortHeight == kFilterH + kEnvH);
+  const Canvas canvas{dl, font, ImVec2(origin.x, origin.y - kFilterY * scale), scale};   // (the two panels sit one above the other in the whole picture)
+  const Values v{node, type};
+  drawFilter(canvas, v, node, handles);
+  drawEnvelopes(canvas, v);
+}
+
 std::vector<std::pair<std::string, double>> dragCardinalHandle(const ResponseHandles::Handle& handle, const GraphNode& node, const NodeType& type, ImVec2 at) {
   if (handle.param != "@card.e2") return {};
   const double fx = std::clamp(static_cast<double>((at.x - handle.gx) / handle.gw), 0.0, 1.0), hz = std::exp(std::log(20.0) + fx * (std::log(20000.0) - std::log(20.0)));

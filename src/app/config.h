@@ -20,7 +20,8 @@ struct Settings {
   int windowWidth = 1280, windowHeight = 800;   // the window's size when it was last closed or resized (not while it is maximised)
   bool windowMaximised = false;
   int windowX = -100000, windowY = -100000;   // where its top left corner was (-100000: not known); a screen no longer there is not used
-  float stripHeight = 170.0f;   // the node strip at the bottom of the graph (web pixels; its grip changes it, pulled under 20 it hides)
+  static constexpr float kStripHeight = 252.0f;   // the node strip's usual height: three rows of controls
+  float stripHeight = kStripHeight;   // the node strip at the bottom of the graph (web pixels; its grip changes it, pulled under 20 it hides)
   bool stripShown = true;
   float mixerHeight = 178.0f;   // the mixer's height in web pixels (the grip on its top edge changes it; pulled under 20 it hides)
   bool insertCut = false;   // Insert silence cuts a pattern that runs across the cursor row (off: it stays whole)

@@ -39,22 +39,27 @@ const Instrument* findInstrument(const Project& project, const std::string& id) 
 
 ImVec4 colour(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
 
-bool isLog(const ParamSpec& spec) { return spec.min > 0 && spec.max / spec.min >= 50; }
+bool isLog(const ParamSpec& spec) { return isLogParam(spec); }
 
-double toPos(const ParamSpec& spec, double value) {
+double toPos(const ParamSpec& spec, double value) { return paramToUnit(spec, value); }
+double fromPos(const ParamSpec& spec, double p) { return paramFromUnit(spec, p); }
+
+}  // namespace
+
+bool isLogParam(const ParamSpec& spec) { return spec.min > 0 && spec.max / spec.min >= 50; }
+
+double paramToUnit(const ParamSpec& spec, double value) {
   if (spec.max <= spec.min) return 0;
-  const double p = isLog(spec) ? (std::log(std::max(value, spec.min)) - std::log(spec.min)) / (std::log(spec.max) - std::log(spec.min))
-                               : (value - spec.min) / (spec.max - spec.min);
+  const double p = isLogParam(spec) ? (std::log(std::max(value, spec.min)) - std::log(spec.min)) / (std::log(spec.max) - std::log(spec.min))
+                                    : (value - spec.min) / (spec.max - spec.min);
   return std::clamp(p, 0.0, 1.0);
 }
 
-double fromPos(const ParamSpec& spec, double p) {
+double paramFromUnit(const ParamSpec& spec, double p) {
   p = std::clamp(p, 0.0, 1.0);
-  const double v = isLog(spec) ? std::exp(std::log(spec.min) + p * (std::log(spec.max) - std::log(spec.min))) : spec.min + p * (spec.max - spec.min);
+  const double v = isLogParam(spec) ? std::exp(std::log(spec.min) + p * (std::log(spec.max) - std::log(spec.min))) : spec.min + p * (spec.max - spec.min);
   return spec.isInt ? std::round(v) : v;
 }
-
-}  // namespace
 
 // The hex a parameter's pattern cell holds for a value, `digits` wide.
 std::string cellHex(const ParamSpec& spec, bool log, double value, int digits) {
@@ -117,6 +122,75 @@ std::string engineAddress(const std::string& graphId, const std::string& node, c
   return graphId.substr(0, slash) + "." + graphId.substr(slash + 1) + "/" + node + "." + param;
 }
 
+double liveParam(const Engine& engine, const std::string& graphId, const GraphNode& node, const ParamSpec& spec) {
+  const std::string address = engineAddress(graphId, node.id, spec.name);
+  return engine.registry().slotOf(address) >= 0 ? engine.registry().get(address) : node.param(spec.name, spec.def);
+}
+
+ParamLinks paramLinks(const Instrument& instrument, const GraphNode& node, const std::string& param) {
+  ParamLinks links;
+  for (const Exposed& e : instrument.exposed) if (e.node == node.id && e.param == param) links.exposed = &e;
+  links.port = std::find(node.ports.begin(), node.ports.end(), param) != node.ports.end();
+  for (const Command& c : instrument.commands) if (c.node == node.id && c.param == param) { links.command = &c; break; }
+  return links;
+}
+
+void paramTooltip(const std::string& nodeType, const ParamSpec& spec, const PortTarget* unitsFrom) {
+  const float scale = ImGui::GetStyle().FontScaleDpi;
+  const std::string hint = paramHint(nodeType, spec.name);
+  char facts[96];
+  std::snprintf(facts, sizeof facts, "range %g to %g, default %g%s", spec.min, spec.max, spec.def, spec.isInt ? ", whole numbers" : "");
+  ImGui::BeginTooltip();
+  ImGui::PushTextWrapPos(300 * scale);
+  ImGui::TextUnformatted(spec.name.c_str());
+  if (!hint.empty()) ImGui::TextUnformatted(hint.c_str());
+  if (unitsFrom) ImGui::Text("Now in the units of %s.%s.", unitsFrom->node.c_str(), unitsFrom->param.c_str());
+  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "%s", facts);
+  ImGui::PopTextWrapPos();
+  ImGui::EndTooltip();
+}
+
+bool paramMenu(Document& doc, const std::string& graphId, const GraphNode& node, const ParamSpec& spec, const ParamLinks& links,
+               const std::string& shownText, const PortTarget* unitsFrom) {
+  const float scale = ImGui::GetStyle().FontScaleDpi;
+  bool changed = false;
+  const auto readTyped = [&](const char* typedText, double& out) {
+    if (!unitsFrom) return parseValue(node.type, spec, typedText, out);
+    ParamSpec as = spec;
+    as.name = unitsFrom->param;
+    return parseValue(unitsFrom->type, as, typedText, out);
+  };
+  if (ImGui::BeginPopupContextItem("rowmenu")) {
+    static char text[64];
+    if (ImGui::IsWindowAppearing()) {
+      std::snprintf(text, sizeof text, "%s", shownText.c_str());
+      ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth(120 * scale);
+    const bool entered = ImGui::InputText("##type", text, sizeof text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    if (entered) {
+      double typed = 0;
+      if (readTyped(text, typed)) { doc.apply(std::make_unique<SetParam>(graphId, node.id, spec.name, typed)); changed = true; }
+      ImGui::CloseCurrentPopup();
+    }
+    if (textButton("reset")) { doc.apply(std::make_unique<SetParam>(graphId, node.id, spec.name, spec.def)); changed = true; ImGui::CloseCurrentPopup(); }
+    ImGui::Separator();
+    if (textButton(links.exposed ? "Remove pattern column" : "Expose as pattern column")) {
+      doc.apply(std::make_unique<SetExposed>(graphId, node.id, spec.name, links.exposed == nullptr)); changed = true; ImGui::CloseCurrentPopup();
+    } else if (links.exposed) {   // the column's width: one, two or four hex digits
+      for (const auto& [widthName, bits] : {std::pair<const char*, int>{"1hex", 4}, {"2hex", 8}, {"4hex", 16}}) {
+        const std::string widthText = std::string(links.exposed->bits == bits ? "\xe2\x97\x8f " : "\xe2\x97\x8b ") + "width " + widthName;
+        if (textButton(widthText.c_str())) { doc.apply(std::make_unique<SetExposedBits>(graphId, node.id, spec.name, bits)); changed = true; ImGui::CloseCurrentPopup(); break; }
+      }
+    }
+    if (textButton(links.port ? "Remove the port" : "Add a port (wire a node in)")) {
+      doc.apply(std::make_unique<SetPort>(graphId, node.id, spec.name, !links.port)); changed = true; ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+  return changed;
+}
+
 bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const Instrument* instrument, const std::string& instrumentId,
              const GraphNode* picked, const ParamSpec& spec, const std::string& label, bool dim, float total, float nameW, const RowKeys* keys = nullptr, bool marked = false,
              const PortTarget* unitsFrom = nullptr) {
@@ -131,15 +205,8 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     as.name = unitsFrom->param;
     return displayValue(unitsFrom->type, as, v);
   };
-  const auto readTyped = [&](const char* typedText, double& out) {
-    if (!unitsFrom) return parseValue(picked->type, spec, typedText, out);
-    ParamSpec as = spec;
-    as.name = unitsFrom->param;
-    return parseValue(unitsFrom->type, as, typedText, out);
-  };
   {
-    const std::string address = engineAddress(instrumentId, picked->id, spec.name);
-    const double value = engine.registry().slotOf(address) >= 0 ? engine.registry().get(address) : picked->param(spec.name, spec.def);
+    const double value = liveParam(engine, instrumentId, *picked, spec);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     // a wide panel also has the row's buttons at its right: e (a pattern column or not), p (a port or not) and the column's width (1h, 2h, 4h)
     const float buttonW = 16 * scale;
@@ -151,11 +218,10 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     std::string name = label;
     const float gap = ImGui::CalcTextSize("M").x * 0.5f;   // the marker of the row the keys act on stands half a character clear of the name
     while (name.size() > 1 && ImGui::CalcTextSize(name.c_str()).x > nameW - 6 * scale - gap) name.pop_back();
-    const Exposed* shownAs = nullptr;   // the pattern column this parameter is, if any
-    for (const Exposed& e : instrument->exposed) if (e.node == picked->id && e.param == spec.name) shownAs = &e;
-    const bool hasPort = std::find(picked->ports.begin(), picked->ports.end(), spec.name) != picked->ports.end();
-    const Command* writtenBy = nullptr;   // the Cmd column command that writes it from a pattern, if any
-    for (const Command& c : instrument->commands) if (c.node == picked->id && c.param == spec.name) { writtenBy = &c; break; }
+    const ParamLinks links = paramLinks(*instrument, *picked, spec.name);
+    const Exposed* shownAs = links.exposed;     // the pattern column this parameter is, if any
+    const Command* writtenBy = links.command;   // the Cmd column command that writes it from a pattern, if any
+    const bool hasPort = links.port;
     if (writtenBy) {   // as the web: a blue stripe and tint on the name
       dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + nameW - 2 * scale, p.y + rowH - 1), withAlpha(kInfo, 41));
       dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + 5 * scale, p.y + rowH - 1), kInfo);
@@ -168,17 +234,7 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     dl->AddText(ImVec2(nameX, p.y + 1.5f * scale), kDimText, name.c_str());
 
     if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, ImVec2(p.x + nameW, p.y + rowH)) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {   // the web's "?" hint: on the name
-      const std::string hint = paramHint(picked->type, spec.name);
-      char facts[96];
-      std::snprintf(facts, sizeof facts, "range %g to %g, default %g%s", spec.min, spec.max, spec.def, spec.isInt ? ", whole numbers" : "");
-      ImGui::BeginTooltip();
-      ImGui::PushTextWrapPos(300 * scale);
-      ImGui::TextUnformatted(spec.name.c_str());
-      if (!hint.empty()) ImGui::TextUnformatted(hint.c_str());
-      if (unitsFrom) ImGui::Text("Now in the units of %s.%s.", unitsFrom->node.c_str(), unitsFrom->param.c_str());
-      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "%s", facts);
-      ImGui::PopTextWrapPos();
-      ImGui::EndTooltip();
+      paramTooltip(picked->type, spec, unitsFrom);
     }
     ImGui::PushID(picked->id.c_str());
     ImGui::PushID(spec.name.c_str());
@@ -258,34 +314,7 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     }
     if (keys && keys->menu) ImGui::OpenPopup("rowmenu");   // Enter on the chosen row
     if (marked) dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + 2 * scale, p.y + rowH - 1), kAccent);   // the row the keys act on
-    if (ImGui::BeginPopupContextItem("rowmenu")) {
-      static char text[64];
-      if (ImGui::IsWindowAppearing()) {
-        std::snprintf(text, sizeof text, "%s", valueText(shown).c_str());
-        ImGui::SetKeyboardFocusHere();
-      }
-      ImGui::SetNextItemWidth(120 * scale);
-      const bool entered = ImGui::InputText("##type", text, sizeof text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-      if (entered) {
-        double typed = 0;
-        if (readTyped(text, typed)) { doc.apply(std::make_unique<SetParam>(instrumentId, picked->id, spec.name, typed)); changed = true; }
-        ImGui::CloseCurrentPopup();
-      }
-      if (textButton("reset")) { doc.apply(std::make_unique<SetParam>(instrumentId, picked->id, spec.name, spec.def)); changed = true; ImGui::CloseCurrentPopup(); }
-      ImGui::Separator();
-      if (textButton(shownAs ? "Remove pattern column" : "Expose as pattern column")) {
-        doc.apply(std::make_unique<SetExposed>(instrumentId, picked->id, spec.name, shownAs == nullptr)); changed = true; ImGui::CloseCurrentPopup();
-      } else if (shownAs) {   // the column's width: one, two or four hex digits
-        for (const auto& [widthName, bits] : {std::pair<const char*, int>{"1hex", 4}, {"2hex", 8}, {"4hex", 16}}) {
-          const std::string widthText = std::string(shownAs->bits == bits ? "\xe2\x97\x8f " : "\xe2\x97\x8b ") + "width " + widthName;
-          if (textButton(widthText.c_str())) { doc.apply(std::make_unique<SetExposedBits>(instrumentId, picked->id, spec.name, bits)); changed = true; ImGui::CloseCurrentPopup(); break; }
-        }
-      }
-      if (textButton(hasPort ? "Remove the port" : "Add a port (wire a node in)")) {
-        doc.apply(std::make_unique<SetPort>(instrumentId, picked->id, spec.name, !hasPort)); changed = true; ImGui::CloseCurrentPopup();
-      }
-      ImGui::EndPopup();
-    }
+    if (paramMenu(doc, instrumentId, *picked, spec, links, valueText(shown), unitsFrom)) changed = true;
     if (buttons) {
       const bool column = shownAs != nullptr;
       const int bits = column ? shownAs->bits : 0;
