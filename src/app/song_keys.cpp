@@ -233,8 +233,20 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
         else { doc.apply(std::make_unique<SetLaneSequences>(state.waypoint, "restore waypoint")); edited = true; status = "Restored the waypoint."; }
       }
       if (ImGui::IsKeyPressed(ImGuiKey_K, false)) change("change the colour", "Pattern colour changed.", [&](Lane& l) { return seq::colourPattern(l, tick, io.KeyShift ? -1 : 1); });   // Shift+K steps back
-      if (pressed(ImGuiKey_Equal) || pressed(ImGuiKey_KeypadAdd)) change("extend", "Extended.", [&](Lane& l) { return seq::resizePlacement(l, context, tick, 16) != 0; });
-      if (pressed(ImGuiKey_Minus) || pressed(ImGuiKey_KeypadSubtract)) change("shrink", "Shrunk.", [&](Lane& l) { return seq::resizePlacement(l, context, tick, -16) != 0; });
+      // + / -: the placement under the cursor sixteen rows longer or shorter; with Shift the pattern itself, and every placement of it
+      const auto resizePattern = [&](Lane& l, int by) {
+        const Placement* p = seq::placementAt(l, tick);
+        const Pattern* pattern = p ? seq::patternOf(l, p->pattern) : nullptr;
+        return pattern && seq::setPatternLength(l, context, pattern->id, static_cast<int>(pattern->rows.size()) + by);
+      };
+      if (pressed(ImGuiKey_Equal) || pressed(ImGuiKey_KeypadAdd)) {
+        if (io.KeyShift) change("lengthen the pattern", "Pattern lengthened, with all its placements.", [&](Lane& l) { return resizePattern(l, 16); });
+        else change("extend", "Extended.", [&](Lane& l) { return seq::resizePlacement(l, context, tick, 16) != 0; });
+      }
+      if (pressed(ImGuiKey_Minus) || pressed(ImGuiKey_KeypadSubtract)) {
+        if (io.KeyShift) change("shorten the pattern", "Pattern shortened, with all its placements.", [&](Lane& l) { return resizePattern(l, -16); });
+        else change("shrink", "Shrunk.", [&](Lane& l) { return seq::resizePlacement(l, context, tick, -16) != 0; });
+      }
       const struct { ImGuiKey key; int by; } moves[] = {{ImGuiKey_Period, 1}, {ImGuiKey_Comma, -1}};   // . and , move the pattern a row; Shift: sixteen rows
       for (const auto& m : moves) {
         if (!pressed(m.key)) continue;

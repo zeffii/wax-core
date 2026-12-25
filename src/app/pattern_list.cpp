@@ -106,9 +106,20 @@ PatternListResult drawPatternList(PatternListState& state, const Lane* lane, flo
   ImGui::SameLine(0, 10 * scale);
   if (textButton("Clone") && !state.picked.empty()) result.clone = true;
   if (const Pattern* picked = find(lane, state.picked)) {   // the outlined pattern's name, editable
-    if (state.nameFor != picked->id) { std::snprintf(state.name, sizeof state.name, "%s", picked->name.c_str()); state.nameFor = picked->id; }
-    ImGui::SetNextItemWidth(-1);
+    const int rows = static_cast<int>(picked->rows.size());
+    if (state.nameFor != picked->id) { std::snprintf(state.name, sizeof state.name, "%s", picked->name.c_str()); state.nameFor = picked->id; state.length = rows; }
+    const float lengthWidth = ImGui::CalcTextSize("00000").x + ImGui::GetStyle().FramePadding.x * 2;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - lengthWidth - 6 * scale);
     if (ImGui::InputText("##patname", state.name, sizeof state.name, ImGuiInputTextFlags_EnterReturnsTrue) && state.name[0] && picked->name != state.name) result.rename = state.name;
+    // the length (rows): Enter sets it on the pattern and on every placement of it that plays it whole
+    ImGui::SameLine(0, 6 * scale);
+    ImGui::SetNextItemWidth(lengthWidth);
+    if (ImGui::InputInt("##patlength", &state.length, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue)) {
+      state.length = std::clamp(state.length, 1, 4096);
+      if (state.length != rows) result.length = state.length;
+    }
+    if (!ImGui::IsItemActive() && result.length == 0) state.length = rows;   // shows the pattern's length when not being typed in
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Length in rows: Enter sets it for the pattern and all its placements (Shift + / - in the sequence editor steps it by 16)");
   }
   ImGui::EndGroup();
   return result;

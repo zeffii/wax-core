@@ -12,6 +12,7 @@ struct PatternListState {
   std::string picked;      // the outlined pattern's id
   char name[32] = {0};     // the rename box
   std::string nameFor;     // the pattern that text belongs to
+  int length = 0;          // the length box (rows)
   bool scrollToPicked = false;   // the keys moved the outline: the list scrolls so it is in view (a click needs no scroll, the pattern is under the mouse)
 };
 
@@ -22,6 +23,7 @@ struct PatternListResult {
   std::string colourFor;   // the pattern whose colour was chosen in the swatch's popup ("" none)
   Json colour;             // its new colour: a preset number, "#rrggbb", or null for automatic
   std::string rename;      // a new name for the outlined pattern ("" none)
+  int length = 0;          // a new length (rows) for the outlined pattern and its placements (0 none)
 };
 
 // `lane` may be null (no lane). The list picks the first pattern when `picked` is not one of the lane's.

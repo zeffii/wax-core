@@ -184,6 +184,21 @@ int resizePlacement(Lane& lane, const Context& context, int tick, int delta) {
   return newLength;
 }
 
+bool setPatternLength(Lane& lane, const Context& context, const std::string& id, int length) {
+  Pattern* pattern = patternOf(lane, id);
+  if (!pattern || length < 1) return false;
+  const int before = static_cast<int>(pattern->rows.size());
+  if (length == before) return false;
+  if (length > before) pattern->rows.resize(static_cast<std::size_t>(length), context.blankRow);
+  else pattern->rows.resize(static_cast<std::size_t>(length));
+  for (Placement& placement : lane.placements) {
+    if (placement.pattern != id) continue;
+    const int wanted = placement.length >= before ? length : std::min(placement.length, length);   // whole stays whole; a cut keeps its cut
+    placement.length = std::max(1, std::min(wanted, context.length - placement.start));
+  }
+  return true;
+}
+
 std::optional<int> movePlacement(Lane& lane, const Context& context, int tick, int delta) {
   Placement* placement = mutablePlacementAt(lane, tick);
   if (!placement) return std::nullopt;

@@ -33,6 +33,10 @@ bool slicePlacement(Lane& lane, int tick);
 bool mergeRange(Lane& lane, const Context& context, int from, int to, bool fillEmpty);
 // The placement's length changed by `delta` ticks (clipped to the song; growing past the pattern adds empty rows). The new length, 0 if unchanged.
 int resizePlacement(Lane& lane, const Context& context, int tick, int delta);
+// The pattern itself made `length` rows long (at least 1; growing adds empty rows, shrinking drops the last ones), and its placements
+// with it: each that played the whole pattern plays the whole new length; one cut shorter keeps its length unless the pattern is now
+// shorter still. Placements stay inside the song. False when nothing changed.
+bool setPatternLength(Lane& lane, const Context& context, const std::string& pattern, int length);
 // The placement moved by `delta` ticks, not onto a tick where another starts. Its new start.
 std::optional<int> movePlacement(Lane& lane, const Context& context, int tick, int delta);
 // Every placement that starts in [from, to) goes (the patterns stay in the list). How many.

@@ -367,6 +367,17 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     bool listEdited = false;
     if (listed) editor.setLane(listed->id, player.engine().laneColumns(listed->id));
     if (listed2.create) listEdited |= editor.createPatternHere();
+    if (listed && listed2.length > 0) {   // the length box: the pattern and its placements
+      Lane copy = *listed;
+      seq::Context context;
+      context.length = doc.project().song.length;
+      context.blankRow = app::blankRowOf(player.engine(), copy.id);
+      if (seq::setPatternLength(copy, context, session->patternList.picked, listed2.length)) {
+        doc.apply(std::make_unique<SetLaneSequence>(copy, "pattern length"));
+        session->editStatus = "Pattern is " + std::to_string(listed2.length) + " rows, with all its placements.";
+        listEdited = true;
+      }
+    }
     if (listed && !listed2.rename.empty()) { doc.apply(std::make_unique<RenamePattern>(listed->id, session->patternList.picked, listed2.rename)); listEdited = true; }
     if (listed && !listed2.colourFor.empty()) {
       doc.apply(std::make_unique<SetPatternColor>(listed->id, listed2.colourFor, listed2.colour));

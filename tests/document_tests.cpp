@@ -732,6 +732,16 @@ WAX_TEST("document", testSequenceOps) {
   shifting.placements = {{"a", 16, 16}, {"a", 64, 16}};
   check(shiftPlacements(shifting, context, 40, -100) == -24 && shifting.placements[1].start == 40, "sequence: pulling up stops at the cursor row");
   check(shiftPlacements(shifting, context, 32, 16) == 16 && shifting.placements[1].start == 56, "sequence: pushing down");
+  {   // the pattern's own length: whole placements follow, a cut one keeps its cut until the pattern is shorter, all stay in the song
+    Lane sized;
+    sized.id = "z"; sized.patterns.push_back(a);
+    const int whole = static_cast<int>(a.rows.size());
+    sized.placements = {{"a", 0, whole}, {"a", 32, 4}, {"a", context.length - 8, 8}};
+    check(setPatternLength(sized, context, "a", whole + 16) && patternOf(sized, "a")->rows.size() == static_cast<std::size_t>(whole + 16), "sequence: pattern length grows the rows");
+    check(sized.placements[0].length == whole + 16 && sized.placements[1].length == 4 && sized.placements[2].length == 8, "sequence: whole placements follow, a cut keeps its cut, the song's end holds");
+    check(setPatternLength(sized, context, "a", 2) && sized.placements[0].length == 2 && sized.placements[1].length == 2, "sequence: shorter than a cut cuts it too");
+    check(!setPatternLength(sized, context, "a", 2) && !setPatternLength(sized, context, "a", 0), "sequence: no change, or no length, is refused");
+  }
   Lane merged;
   merged.id = "m"; merged.patterns.push_back(a);
   merged.placements = {{"a", 0, 16}};
