@@ -265,14 +265,22 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
             ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, accentAlpha(55));
           if (here && cursor.character >= 0) {   // the character the cursor is on is marked
             const ImVec2 at = ImGui::GetCursorScreenPos();
-            const ImVec2 from(at.x + charWidth * static_cast<float>(cursor.character), at.y - 1), to(at.x + charWidth * static_cast<float>(cursor.character + 1), at.y + ImGui::GetTextLineHeight() + 1);
+            // a hairline just outside the character, on whole pixels, so the letter inside stays readable
+            const float left = std::floor(at.x + charWidth * static_cast<float>(cursor.character)) - 1, right = std::ceil(at.x + charWidth * static_cast<float>(cursor.character + 1)) + 1;
+            const ImVec2 from(left, std::floor(at.y)), to(right, std::ceil(at.y + ImGui::GetTextLineHeight()) + 1);
             // the outline tells what the caret is on: green on a note (also over the piano roll), warm on the two characters of a Cmd cell's
             // command (the CC of CCxxyy), the accent colour elsewhere
             const std::string blank = lane.blanks && static_cast<std::size_t>(c) < lane.blanks->size() ? (*lane.blanks)[static_cast<std::size_t>(c)] : std::string();
             const bool onNote = blank == "...", onCommand = cursor.character < 2 && blank == "......";
             const ImU32 caret = onNote ? noteCaretColour() : onCommand ? kWarm : kAccent;
-            ImGui::GetWindowDrawList()->AddRectFilled(from, to, withAlpha(caret, 70));   // a light tint, and a thin outline, one character wide
-            ImGui::GetWindowDrawList()->AddRect(from, to, withAlpha(caret, onNote ? 255 : 235), 0.0f, 0, std::max(1.0f, ImGui::GetStyle().FontScaleDpi));
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImU32 edge = withAlpha(caret, 165);
+            dl->AddRectFilled(from, to, withAlpha(caret, 24));
+            // the four sides as filled strips: exactly one pixel at every display scale (AddRect smooths its line over two)
+            dl->AddRectFilled(from, ImVec2(to.x, from.y + 1), edge);
+            dl->AddRectFilled(ImVec2(from.x, to.y - 1), to, edge);
+            dl->AddRectFilled(ImVec2(from.x, from.y + 1), ImVec2(from.x + 1, to.y - 1), edge);
+            dl->AddRectFilled(ImVec2(to.x - 1, from.y + 1), ImVec2(to.x, to.y - 1), edge);
           }
           if (here) {
             ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, kCursorCell);
