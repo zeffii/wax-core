@@ -56,6 +56,14 @@ static void drawRollPart(const NoteRoll& roll, int tick, float left, float right
   }
 }
 
+// The rows between beats that get a faint tint: the beat split by its smallest prime factor (8 -> every 4, 12 -> every 6, 9 -> every 3),
+// left out when that would mark every other row or the beat can't be split (a prime). Zero when there is none.
+static int subBeatRows(int ticksPerBeat) {
+  for (int factor = 2; factor * factor <= ticksPerBeat; factor++)
+    if (ticksPerBeat % factor == 0) return ticksPerBeat / factor >= 3 ? ticksPerBeat / factor : 0;
+  return 0;
+}
+
 static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, int ticksPerBeat, int beatsPerBar, int playTick, bool follow, const CursorView& cursor) {
   PatternViewResult result;
   if (lanes.empty() || !lanes.front().rows || !lanes.front().labels) return result;
@@ -153,7 +161,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
     if (wanted > 0 && wanted < ImGui::GetScrollMaxY()) followScroll = wanted;
   }
 
-  const int beat = std::max(1, ticksPerBeat), bar = beat * std::max(1, beatsPerBar);
+  const int beat = std::max(1, ticksPerBeat), bar = beat * std::max(1, beatsPerBar), subBeat = subBeatRows(beat);
   ImGuiListClipper clipper;
   static bool pressedOnGrid = false;   // the left button went down on the grid and is still held
   if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) pressedOnGrid = false;
@@ -186,7 +194,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
     for (int tick = firstRow + clipper.DisplayStart; tick < firstRow + clipper.DisplayEnd; tick++) {
       const int shown = tick - firstRow;   // the number the row is shown with
       ImGui::TableNextRow();
-      const ImU32 tint = shown % bar == 0 ? kBarRow : shown % beat == 0 ? kBeatRow : 0;
+      const ImU32 tint = shown % bar == 0 ? kBarRow : shown % beat == 0 ? kBeatRow : subBeat && shown % subBeat == 0 ? kSubBeatRow : 0;
       ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, kSheet);   // the rows on the sheet's ground, apart from the window and the names above
       if (tint) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, tint);
       ImGui::TableSetColumnIndex(0);

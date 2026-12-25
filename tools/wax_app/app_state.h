@@ -236,8 +236,7 @@ struct Session {
   bool showBrowser = true;               // the browser down the left of every screen (Alt+B)
   float browserWidth = 260;              // in web pixels
   float browserOptions = 0;              // height of the options under the lists in web pixels (0: half the panel)
-  Screen browserScreen = Screen::Song;   // the screen the browser last matched its tab to
-  int browserTab = 0;                    // 0 Patterns, 1 Machines, 2 Samples
+  int browserTab = 0;                    // the browser's list: 0 Patterns, 1 Machines, 2 Samples (follows the screen)
   bool clonePatterns = true, cloneCurves = true;   // what Clone with machine brings along
   int addLaneFor = 0;                     // the machine chosen under "Add lane for"
   int selectedPreset = -1;                // the Instrument screen's preset list

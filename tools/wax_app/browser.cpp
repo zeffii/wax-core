@@ -4,7 +4,7 @@
 
 namespace wax::tool {
 
-// The browser down the left of every screen: the lists (Patterns, Machines, Samples) and the options under them.
+// The browser down the left of every screen: the list that goes with the screen (Patterns, Machines or Samples) and the options under it.
 void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& listed2, float railGap, float below) {
   Session* session = f.session;
   [[maybe_unused]] Player& player = f.player;
@@ -19,27 +19,11 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
   [[maybe_unused]] const bool mixerShown = f.mixerShown;
   [[maybe_unused]] bool& follow = f.follow;
   ImGui::BeginChild("browser", ImVec2(session->browserWidth * scale - railGap, below), false, ImGuiWindowFlags_NoNav);
-  {   // the tabs
-    const char* tabs[] = {"Patterns", "Machines", "Samples"};
-    ImDrawList* tabLines = ImGui::GetWindowDrawList();
-    const float left = ImGui::GetCursorScreenPos().x, right = left + ImGui::GetContentRegionAvail().x;
-    float baseline = 0;
-    for (int i = 0; i < 3; i++) {
-      if (i) ImGui::SameLine(0, 8 * scale);
-      if (app::textButton(tabs[i], session->browserTab == i)) session->browserTab = i;
-      const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-      baseline = hi.y + 1 * scale;
-      if (session->browserTab == i) tabLines->AddRectFilled(ImVec2(lo.x, baseline - 1 * scale), ImVec2(hi.x, baseline + 1 * scale), app::kAccent);   // the open tab: underlined
-    }
-    tabLines->AddLine(ImVec2(left, baseline + 1 * scale), ImVec2(right, baseline + 1 * scale), app::textAlpha(55));   // the line the tabs sit on
-    ImGui::Dummy(ImVec2(0, 3 * scale));
-  }
-  if (session->screen != session->browserScreen) {   // each screen shows the list that goes with it
-    session->browserScreen = session->screen;
-    if (session->screen == Screen::Instrument) session->browserTab = 1;
-    else if (session->screen == Screen::Sample) session->browserTab = 2;
-    else if (session->screen == Screen::Song || session->screen == Screen::Pattern) session->browserTab = 0;
-  }
+  // the list goes with the screen (the rail's icons pick the screen): patterns for the song and the patterns, machines for the instrument,
+  // samples for the sample screen; other screens keep the last one
+  if (session->screen == Screen::Instrument) session->browserTab = 1;
+  else if (session->screen == Screen::Sample) session->browserTab = 2;
+  else if (session->screen == Screen::Song || session->screen == Screen::Pattern) session->browserTab = 0;
   if (session->sampleView.loadSlot >= 0) session->browserTab = 2;   // a sample slot waits for a file: the Samples tab, with the keys
   const bool hasOptions = (session->screen == Screen::Song || session->screen == Screen::Pattern || session->screen == Screen::Instrument) && session->browserTab != 2;   // (the Samples tab takes the whole panel)
   const float panelH = ImGui::GetContentRegionAvail().y;

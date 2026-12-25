@@ -28,6 +28,7 @@ void applyColours() {
   kBg = pack(t.bg); kText = pack(t.fg); kPanel = pack(t.panel); kField = pack(t.field); kLine = pack(t.line);
   kSoft = pack(soft); kDimText = pack(dim); kAccent = pack(t.accent); kHiFg = pack(t.hiFg);
   kWarm = t.light ? IM_COL32(190, 110, 20, 255) : IM_COL32(226, 164, 74, 255);
+  kSubBeatRow = withAlpha(kText, 5);
   kBeatRow = withAlpha(kText, 10);
   kBarRow = withAlpha(kText, 22);
   kCursorCell = withAlpha(pack(t.hi), 90);
