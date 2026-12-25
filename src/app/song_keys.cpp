@@ -86,7 +86,9 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
   bool& editing = env.editing;
   const Song& song = doc.project().song;
   const ImGuiIO& io = ImGui::GetIO();
-  if (io.KeyCtrl || io.KeyAlt) return;
+  if (io.KeyCtrl) return;
+  const bool altMove = io.KeyAlt && !io.KeyShift && (ImGui::IsKeyPressed(ImGuiKey_Comma) || ImGui::IsKeyPressed(ImGuiKey_Period));   // Alt+, / Alt+.: the only Alt keys here (a 16-tick move)
+  if (io.KeyAlt && !altMove) return;
   if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { editing = false; state.selecting = false; return; }
   if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_V, false)) { settings().minimapOn = !settings().minimapOn; saveSettings(); status = settings().minimapOn ? "Pattern minimaps on." : "Pattern minimaps off."; }   // V: the pattern minimaps in the cells (as the web)
   if (!io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_H, false)) { settings().seqNames = !settings().seqNames; saveSettings(); status = settings().seqNames ? "Pattern names shown." : "Pattern names hidden."; }
@@ -247,10 +249,15 @@ void songCursorKeys(SongEdit& state, SongKeysEnv& env) {
         if (io.KeyShift) change("shorten the pattern", "Pattern shortened, with all its placements.", [&](Lane& l) { return resizePattern(l, -16); });
         else change("shrink", "Shrunk.", [&](Lane& l) { return seq::resizePlacement(l, context, tick, -16) != 0; });
       }
-      const struct { ImGuiKey key; int by; } moves[] = {{ImGuiKey_Period, 1}, {ImGuiKey_Comma, -1}};   // . and , move the pattern a row; Shift: sixteen rows
+      // > (Shift+.): the placement under the caret goes (the pattern stays in the list), nothing else moves; as > clears a cell in the pattern editor
+      if (io.KeyShift && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Period, false)) {
+        if (seq::placementAt(*current, tick)) change("remove the pattern", "Removed. The pattern stays in the list.", [&](Lane& l) { return seq::removePlacement(l, tick); });
+        else status = "No pattern here.";
+      }
+      const struct { ImGuiKey key; int by; } moves[] = {{ImGuiKey_Period, 1}, {ImGuiKey_Comma, -1}};   // . and , move the pattern a row; Alt: sixteen rows
       for (const auto& m : moves) {
-        if (!pressed(m.key)) continue;
-        const int delta = m.by * cell * (io.KeyShift ? 16 : 1);
+        if (io.KeyShift || !pressed(m.key)) continue;
+        const int delta = m.by * cell * (io.KeyAlt ? 16 : 1);
         int movedTo = -1;
         if (change("move", "Moved.", [&](Lane& l) { const std::optional<int> at = seq::movePlacement(l, context, tick, delta); if (at) movedTo = *at; return at.has_value(); })) editor.moveTo(movedTo, editor.cell());
       }
