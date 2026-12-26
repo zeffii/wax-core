@@ -180,7 +180,7 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
   for (int c = from; c <= to && c < static_cast<int>(columns.size()); c++) hasNotes |= columns[static_cast<std::size_t>(c)].kind == ColumnKind::Note;
   const char* up = hasNotes ? "Transpose up" : "Values up";
   const char* down = hasNotes ? "Transpose down" : "Values down";
-  const float width = app::menuWidth({{"Cut", "Ctrl+X"}, {"Paste", "Ctrl+V"}, {"Transpose down", "Shift+A"}, {"Values down", "Ctrl+,"}, {"Down an octave", "Ctrl+Shift+A"}, {"Interpolate...", "Ctrl+I"}, {"Chord palette...", "Alt+C"}, {"Chord progression...", "Ctrl+Alt+P"}, {"Machine help", "Ctrl+Alt+H"}});
+  const float width = app::menuWidth({{"Cut", "Ctrl+X"}, {"Paste", "Ctrl+V"}, {"Transpose down", "Shift+A"}, {"Values down", "Ctrl+,"}, {"Down an octave", "Ctrl+Shift+A"}, {"Interpolate...", "Ctrl+I"}, {"Chord palette...", "Ctrl+Alt+C"}, {"Chord pool...", "Alt+C"}, {"Chord progression...", "Ctrl+Alt+P"}, {"Machine help", "Ctrl+Alt+H"}});
   bool changed = false;
   const auto stub = [&](const char* what) { session->editStatus = std::string(what) + " is not in this app yet."; ImGui::CloseCurrentPopup(); };
   {   // the lane's machine, in the Instrument screen (as a mixer strip's goto does)
@@ -210,7 +210,8 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
     ImGui::CloseCurrentPopup();
   }
   if (app::menuRow("Randomize...", "Ctrl+R", width)) stub("Randomize");
-  if (hasNotes && app::menuRow("Chord palette...", "Alt+C", width)) stub("The chord palette");
+  if (hasNotes && app::menuRow("Chord pool...", "Alt+C", width)) stub("The chord pool");
+  if (app::menuRow("Chord palette...", "Ctrl+Alt+C", width)) { session->chordPalette.open = true; ImGui::CloseCurrentPopup(); }
   if (app::menuRow("Chord progression...", "Ctrl+Alt+P", width)) {
     app::showChordBuilder(session->chordBuilder, editor.lane(), editor.tick(), std::max(1, doc.project().song.beatsPerBar) * std::max(1, doc.project().song.ticksPerBeat));
     ImGui::CloseCurrentPopup();
@@ -515,6 +516,17 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     if (!problems.empty()) session->presetPopup.message = problems.front();
   }
   if (!session->presetPopup.message.empty()) session->editStatus = std::exchange(session->presetPopup.message, std::string());
+  {   // the Chord Palette (native only): Ctrl+Alt+C opens and closes it over the Pattern screen
+    app::ChordPalette& palette = session->chordPalette;
+    const bool here = session->screen == Screen::Pattern;
+    if (here && io.KeyCtrl && io.KeyAlt && !io.KeyShift && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_C, false)) palette.open = !palette.open;
+    if (app::drawChordPalette(palette, here, app::settings().patternAll && !session->solo.on, doc, editor, player)) {
+      std::vector<std::string> problems = syncGraphs(doc, player.engine());   // (the machine may have more voices)
+      for (const std::string& problem : syncLanes(doc, player.engine())) problems.push_back(problem);
+      if (!problems.empty()) palette.message = problems.front();
+    }
+    if (!palette.message.empty()) session->editStatus = std::exchange(palette.message, std::string());
+  }
   {   // the chord progression builder (native only): Ctrl+Alt+P opens it on the cursor's lane
     if (io.KeyCtrl && io.KeyAlt && !io.KeyShift && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_P, false)) {
       const Song& current = doc.project().song;

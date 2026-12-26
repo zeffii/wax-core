@@ -22,6 +22,8 @@ struct LiveCommand {
   enum Kind : int { None, Play, Stop, NoteOn, NoteOff, AllOff, Row, Panic } kind = None;
   int note = 0;
   double vel = 1;
+  static constexpr std::size_t kMachineName = 64;
+  char machine[kMachineName] = {};   // NoteOn: the machine to play it on (empty: the current one). Text of a fixed size, so the audio thread never allocates
 };
 
 // Many producers (the MIDI thread, the terminal) and one consumer (the audio callback). The callback never waits:
@@ -58,7 +60,7 @@ class Player {
 public:
   Player(const Project& project, double rate, int threads, std::string instrument, bool loop, bool delayComp = false)
       : engine_(project, rate, threads, delayComp), instrument_(std::move(instrument)), once_(!loop), rate_(rate) {
-    for (std::string& id : liveOn_) id.reserve(48);   // (so noting a machine on the audio thread never allocates)
+    for (std::string& id : liveOn_) id.reserve(LiveCommand::kMachineName);   // (so noting a machine on the audio thread never allocates)
   }
 
   LiveRing& ring() { return ring_; }
@@ -107,8 +109,11 @@ private:
         case LiveCommand::Stop: engine_.sequencer().stop(); engine_.runtime().note(instrument_, NoteEvent{NoteType::AllOff}); break;
         case LiveCommand::NoteOn: {
           NoteEvent e; e.type = NoteType::On; e.note = c.note; e.vel = c.vel;
-          if (c.note >= 0 && c.note < kLiveNotes) liveOn_[c.note] = instrument_;   // the release goes to the machine the note started on
-          engine_.runtime().note(instrument_, e);
+          if (c.note < 0 || c.note >= kLiveNotes) break;
+          std::string& on = liveOn_[c.note];   // the release goes to the machine the note started on
+          if (!on.empty() && on != (c.machine[0] ? c.machine : instrument_.c_str())) engine_.runtime().note(on, NoteEvent{NoteType::Off, c.note});   // (held on another machine: that one lets go)
+          if (c.machine[0]) on = c.machine; else on = instrument_;
+          engine_.runtime().note(on, e);
           break;
         }
         case LiveCommand::NoteOff: {

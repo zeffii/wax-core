@@ -288,7 +288,7 @@ sample, is greyed. Undo replaces the lane in the engine by an empty one (the idl
 - `wax-app --drag "x1,y1;x2,y2"` holds a mouse drag for screenshots (graph wiring and tile-onto-wire checks).
 
 ## Pattern editor right-click menu (gaps)
-The menu has the web's items. Interpolate (Ctrl+I) works as in the web. These are stubs that only say so in the status line: Randomize (Ctrl+R, with Alt+R to roll again), Chord palette (Alt+C), "What does XX do?" (command help), Machine help (Ctrl+Alt+H).
+The menu has the web's items. Interpolate (Ctrl+I) works as in the web. These are stubs that only say so in the status line: Randomize (Ctrl+R, with Alt+R to roll again), Chord pool (Alt+C, the web's tool that revoices the chord under the caret), "What does XX do?" (command help), Machine help (Ctrl+Alt+H).
 
 - Row remap: adding a note column now pads the placed patterns (SetNoteColumns). Exposing or removing parameters, and trigger columns, likely have the same gap (rows keep the old cell count); check and give them the same treatment.
 
@@ -382,6 +382,18 @@ Gaps against the web's graph rail:
   arrow folds a unit (kept while the program runs, not saved). The strip's usual height is 252 (three rows); a taller strip gets more rows.
   Ctrl+Z / Ctrl+Y now also send parameters and drawings to the engine (before, an undone parameter kept sounding until the next edit).
 - Param view markers (2026-12-02): native now draws the web's song-tick lines on time/rate sliders (beat stronger, the one under the value lit, drag snaps, Alt frees; settings tickLines/tickSnap), the value in ticks, the Cmd id (blue stripe on the name), the exposed dot and the pattern hex. Log sliders now start at max/min >= 50 as on the web (was 100).
+
+## Chord Palette (native only, Ctrl+Alt+C)
+
+A small window over the pattern grid with the song's own list of chords (`src/app/chord_palette.*`; the notes, the list and the pasted row are
+`src/edit/chord_ops.*`). Not the chord pool (Alt+C), which revoices the one chord under the caret.
+- Copy row: the notes on the caret's row, lowest first, each once. With all lanes side by side, the notes of every lane on that row, so a bass
+  note in its own lane comes along; a lane that only ever plays one pitch (a drum) is left out unless the caret is in it.
+- A line shows the notes, a dot per note over a line at every C, and the name when the notes are exactly a named chord. Pressing anywhere on the
+  line plays it, for as long as the mouse is held, on the lane chosen under "Play in" (`LiveCommand::machine`).
+- Paste, or a double-click: one note per note column at the caret, velocities kept; a machine with too few note columns gets more (and as many
+  voices) in the same undo step.
+- Saved as `song.chords`: a list of texts like `"A#1 F-3 G#3 C-4"`. The web app keeps the field (build 911) but does not show it.
 
 ## Chord progression builder (native only, Ctrl+Alt+P)
 

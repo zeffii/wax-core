@@ -219,6 +219,8 @@ std::string serializeProject(const Project& project) {
     // the loop as edited (set, switched off, or taken away)
     if (project.song.raw.is_object() && project.song.raw.contains("info") && project.song.raw["info"].is_string()) song["info"] = project.song.raw["info"];
     else song.erase("info");
+    if (project.song.raw.is_object() && project.song.raw.contains("chords")) song["chords"] = project.song.raw["chords"];   // the Chord Palette's list
+    else song.erase("chords");
     if (project.song.raw.is_object() && project.song.raw.contains("loop")) song["loop"] = project.song.raw["loop"];
     else song.erase("loop");
   }

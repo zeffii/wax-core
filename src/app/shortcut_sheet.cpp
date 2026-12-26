@@ -88,6 +88,7 @@ const std::vector<Shortcut>& patternShortcuts() {
       {"Shift+Q, Shift+A", "transpose the notes under the cursor or in the selection a semitone (Ctrl+Shift: an octave)"},
       {"Alt+Up, Alt+Down", "the tempo a bpm up or down (Shift: ten), on every screen"},
       {"Ctrl+Comma, Ctrl+Period", "move the hex values under the cursor or in the selection by one (Shift: a digit)"},
+      {"Ctrl+Alt+C", "the Chord Palette: the song's own list of chords, copied from rows, heard on any lane, pasted where the cursor is"},
       {"Ctrl+Alt+P", "the chord progression builder: sketch chords in time, keep the suggestions you like (native only)"},
       {"Alt+Enter", "solo-edit the pattern under the cursor (it alone can be changed); again leaves it"},
       {"Esc", "drops the selection; with none, leaves solo-edit if on; then back to the sequence (Song screen)"},

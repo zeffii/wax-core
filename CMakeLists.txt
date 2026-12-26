@@ -215,6 +215,7 @@ add_library(waxcore
   src/nodes/tap.cpp
   src/engine/takes.cpp
   src/edit/document.cpp
+  src/edit/chord_ops.cpp
   src/edit/presets.cpp
   src/project/save.cpp
   src/edit/spline_ops.cpp
@@ -268,7 +269,7 @@ target_link_libraries(wax-compare PRIVATE waxcore)
 # Tests: one plain program, run by `ctest`.
 enable_testing()
 add_executable(wax-tests tests/main.cpp tests/support.cpp
-  tests/core_tests.cpp tests/document_tests.cpp tests/curves_tests.cpp tests/graph_tests.cpp tests/samples_tests.cpp tests/import_tests.cpp tests/nodes_tests.cpp tests/orrery_tests.cpp tests/rack_tests.cpp tests/piano3_tests.cpp tests/render_tests.cpp)
+  tests/core_tests.cpp tests/document_tests.cpp tests/curves_tests.cpp tests/graph_tests.cpp tests/samples_tests.cpp tests/import_tests.cpp tests/nodes_tests.cpp tests/orrery_tests.cpp tests/rack_tests.cpp tests/chord_palette_tests.cpp tests/piano3_tests.cpp tests/render_tests.cpp)
 target_include_directories(wax-tests PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(wax-tests PRIVATE waxcore)
 target_compile_definitions(wax-tests PRIVATE WAX_TEST_SONGS="${CMAKE_SOURCE_DIR}/tests/songs")
@@ -366,7 +367,7 @@ if(WAX_LIVE)
       third_party/imgui/imgui_widgets.cpp third_party/imgui/imgui_impl_sdl3.cpp third_party/imgui/imgui_impl_sdlrenderer3.cpp
       PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>")
     add_executable(wax-app tools/wax_app.cpp tools/wax_app/header.cpp tools/wax_app/keyboard.cpp tools/wax_app/browser.cpp tools/wax_app/song_screen.cpp tools/wax_app/pattern_screen.cpp tools/wax_app/instrument_screen.cpp tools/wax_app/info_screen.cpp tools/wax_app/config_screen.cpp src/app/theme.cpp src/app/fonts.cpp src/app/pattern_view.cpp src/app/widgets.cpp src/app/param_panel.cpp src/app/slider_ticks.cpp src/app/sequence_view.cpp src/app/song_overview.cpp src/app/minimap.cpp src/app/vector_window.cpp src/app/genexpr_window.cpp src/app/code_panel.cpp src/app/song_keys.cpp src/app/mixer_view.cpp src/app/envelope_editor.cpp src/app/envelope_window.cpp
-  src/app/dx_window.cpp src/app/gate_window.cpp src/app/matrix_window.cpp src/app/chord_window.cpp src/app/interpolate_window.cpp src/app/chord_builder.cpp src/app/itchan_window.cpp src/app/machine_help.cpp src/app/wavetable_window.cpp src/app/shape_window.cpp
+  src/app/dx_window.cpp src/app/gate_window.cpp src/app/matrix_window.cpp src/app/chord_window.cpp src/app/interpolate_window.cpp src/app/chord_builder.cpp src/app/chord_palette.cpp src/app/itchan_window.cpp src/app/machine_help.cpp src/app/wavetable_window.cpp src/app/shape_window.cpp
   src/app/graph_view.cpp src/app/pattern_backdrop.cpp src/app/master_waterfall.cpp src/app/sample_strip.cpp src/app/genexpr_highlight.cpp src/app/graph_toolbar.cpp src/app/toolbar.cpp src/app/pattern_toolbar.cpp src/app/sequence_toolbar.cpp
   src/app/node_look.cpp src/app/node_trail.cpp src/app/shortcut_sheet.cpp src/app/pattern_list.cpp src/app/curve_view.cpp src/app/sample_browser.cpp src/app/sample_view.cpp src/app/config.cpp src/app/file_association.cpp src/app/insert_menu.cpp src/app/song_presets.cpp src/app/preset_popup.cpp src/app/machine_tree.cpp src/app/icons.cpp src/app/node_help.cpp src/app/node_tooltip.cpp src/app/draw_stats.cpp src/app/node_envelope.cpp src/app/node_pictures.cpp src/app/node_response.cpp src/app/node_strip.cpp src/app/rack_controls.cpp src/app/rack_params.cpp src/app/rack_pictures.cpp src/app/pogue_picture.cpp src/app/offline_render.cpp src/app/cardinal_picture.cpp src/app/space_pictures.cpp src/app/dynamics_pictures.cpp src/app/meta_editor.cpp src/app/circuit_symbols.cpp src/app/bild_popup.cpp)
     target_include_directories(wax-app PRIVATE third_party/imgui third_party tools ${CMAKE_BINARY_DIR}/generated)
