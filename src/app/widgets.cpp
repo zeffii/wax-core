@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "app/config.h"
 #include "app/theme.h"
 
 namespace wax::app {
@@ -218,6 +219,21 @@ void helpMark(const char* text) {
   const ImVec2 q = ImGui::CalcTextSize("?");
   dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * 0.8f, ImVec2(centre.x - q.x * 0.4f, centre.y - q.y * 0.4f), ink, "?");
   if (hover) { ImGui::SetTooltip("%s", text); }
+}
+
+void setCodeTextSize(float size) {
+  size = std::clamp(size, 0.5f, 3.0f);
+  if (size == settings().codeText) return;
+  settings().codeText = size;
+  saveSettings();
+}
+
+void codeTextSizeKeys(bool hasKeyboard) {
+  const ImGuiIO& io = ImGui::GetIO();
+  if (!hasKeyboard || !io.KeyCtrl || io.KeyAlt) return;
+  if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) setCodeTextSize(settings().codeText + 0.1f);
+  if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) setCodeTextSize(settings().codeText - 0.1f);
+  if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) setCodeTextSize(1.0f);
 }
 
 }  // namespace wax::app

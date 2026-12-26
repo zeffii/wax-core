@@ -63,4 +63,8 @@ int spinBox(const char* id, const char* text, float width);
 // antialiased (its triangles then meet exactly); the curve's own line drawn over the top edge keeps that edge smooth.
 void addAreaFilled(ImDrawList* dl, const ImVec2* points, int count, ImU32 colour);
 
+// The code editors' text size (settings().codeText), kept in the preferences. The keys: Ctrl + / - / 0, while `hasKeyboard`.
+void setCodeTextSize(float size);
+void codeTextSizeKeys(bool hasKeyboard);
+
 }  // namespace wax::app

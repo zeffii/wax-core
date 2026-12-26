@@ -127,6 +127,11 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   // the box: the text typed in a transparent text box, drawn again coloured behind... over it
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const float boxHeight = std::max(120.0f * scale, ImGui::GetContentRegionAvail().y - 3.6f * ImGui::GetTextLineHeightWithSpacing());
+  codeTextSizeKeys(boxActive);
+  if (ImGuiIO& io = ImGui::GetIO(); io.KeyCtrl && io.MouseWheel != 0 && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {   // Ctrl+wheel, as over the grid
+    setCodeTextSize(settings().codeText * (io.MouseWheel > 0 ? 1.1f : 1.0f / 1.1f));
+    io.MouseWheel = 0;   // (the code does not scroll as well)
+  }
   ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.95f * settings().codeText);
   ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_InputTextCursor, kText);
@@ -221,7 +226,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
     const std::size_t n = r.value("tracks", Json::array()).size();
     ImGui::TextColored(dim, "%zu track%s", n, n == 1 ? "" : "s");
   } else ImGui::NewLine();
-  ImGui::TextColored(dim, "Ctrl+Enter apply   Tab, Esc grid");
+  ImGui::TextColored(dim, "Ctrl+Enter apply   Tab, Esc grid   Ctrl + - 0 text size");
   ImGui::SameLine();
   helpMark("One cycle is one bar. Each const that holds a pattern with a machine is a track: s(\"kick*4\") plays the machine kick, note(\"c2 eb2\").sound(\"bass\") notes on bass, "
            "chord(\"<F#3:m7 D3:maj7>\") chords. In the strings: ~ rest, [a b] one step, <a b> one per cycle, *2 /2, (3,8) Euclidean, ? sometimes, @2 wider, !2 twice, , layers. "
