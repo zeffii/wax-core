@@ -12,7 +12,7 @@ struct ParamNote { const char* type; const char* param; const char* text; };
 
 const std::vector<ParamNote> kParamNotes = {
   {"convolver", "room",
-   "0 uses the sample as the response. 1 to 4 are built-in rooms made from room physics (no recording): 1 studio (0.45 s), 2 chamber (1.1 s), 3 hall (2 s), 4 church (4.6 s). Size and decay shape them like any response."},
+   "0 uses the sample as the response. 1 to 5 are built-in rooms made from room physics (no recording): 1 studio (0.45 s), 2 chamber (1.1 s), 3 hall (2 s), 4 church (4.6 s), 5 the centre of Stonehenge (0.6 s). Size and decay shape them like any response."},
   {"piano", "realism",
    "0: every note takes a voice. 1: a key struck again while it still rings hits the same strings (one string, one voice), which also saves voices."},
   {"pianosim", "gain", "The overall level of the piano."},

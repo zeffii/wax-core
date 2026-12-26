@@ -14,7 +14,7 @@ using tests::check;
 
 // The built-in rooms ring for the time they are named for, are stereo with two different ears, and are the same every time.
 WAX_TEST("nodes", testRoomResponses) {
-  const double expected[wax::kRoomCount] = {0.45, 1.1, 2.0, 4.6};   // seconds, as in rooms.cpp
+  const double expected[wax::kRoomCount] = {0.45, 1.1, 2.0, 4.6, 0.6};   // seconds, as in rooms.cpp
   for (int room = 1; room <= wax::kRoomCount; room++) {
     const auto response = wax::makeRoom(room, 44100);
     check(response && !response->data.empty() && response->data.size() == response->right.size(), wax::roomName(room) + ": a stereo response");

@@ -207,7 +207,7 @@ add_library(waxcore
   src/nodes/vecpath.cpp
   src/nodes/compass.cpp
   src/nodes/convolver.cpp
-  src/nodes/rooms.cpp
+  src/nodes/rooms.cpp src/nodes/stonehenge.cpp
   src/nodes/add.cpp
   src/nodes/route.cpp
   src/nodes/amp.cpp

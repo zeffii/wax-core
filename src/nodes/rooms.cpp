@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "nodes/shared_dsp.h"
+#include "nodes/stonehenge.h"
 
 namespace wax {
 namespace {
@@ -22,7 +23,7 @@ struct Room {
 };
 
 // Shoebox rooms with real-world sizes and reverberation times (a treated studio, a chamber, a concert hall, a large church).
-constexpr std::array<Room, kRoomCount> kRooms = {{
+constexpr std::array<Room, kBoxRoomCount> kRooms = {{
   {"studio", 7.0, 5.5, 3.0, 0.45, 2.6},
   {"chamber", 12.0, 8.5, 5.0, 1.1, 4.0},
   {"hall", 36.0, 22.0, 15.0, 2.0, 7.5},
@@ -57,10 +58,14 @@ void addTap(std::vector<float>& h, double position, double height) {
 
 }  // namespace
 
-std::string roomName(int room) { return room >= 1 && room <= kRoomCount ? kRooms[static_cast<std::size_t>(room - 1)].name : std::string(); }
+std::string roomName(int room) {
+  if (room == kStonehengeRoom) return "stonehenge";
+  return room >= 1 && room <= kBoxRoomCount ? kRooms[static_cast<std::size_t>(room - 1)].name : std::string();
+}
 
 std::shared_ptr<const SampleMessage> makeRoom(int number, double sampleRate) {
   if (number < 1 || number > kRoomCount) return nullptr;
+  if (number == kStonehengeRoom) return makeStonehenge(sampleRate);
   const Room& room = kRooms[static_cast<std::size_t>(number - 1)];
   const double volume = room.length * room.width * room.height;
   const double surface = 2 * (room.length * room.width + room.length * room.height + room.width * room.height);

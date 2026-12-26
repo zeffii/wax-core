@@ -394,7 +394,7 @@ void registerConvolver(NodeRegistry& registry) {
   type.params = {
     {"sample", 0, 255, 0, true}, {"size", 0.25, 2, 1}, {"decay", 0.05, 10, 10}, {"predelay", 0, 500, 0}, {"lowcut", 20, 2000, 20}, {"highcut", 1000, 20000, 20000},
     {"width", 0, 1.5, 1}, {"level", -24, 12, 0}, {"mix", 0, 1, 0.3},
-    {"room", 0, kRoomCount, 0, true},   // 0: the sample is the response; 1 studio, 2 chamber, 3 hall, 4 church
+    {"room", 0, kRoomCount, 0, true},   // 0: the sample is the response; 1 studio, 2 chamber, 3 hall, 4 church, 5 stonehenge
   };
   type.create = [](const NodeContext& context) { return std::make_unique<Convolver>(context); };
   registry.add(std::move(type));
