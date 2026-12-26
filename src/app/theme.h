@@ -29,6 +29,12 @@ inline ImU32 kSheet;   // the grids' own ground (the sequence under the lane nam
 // light blue of the song-tick lines on time sliders
 inline const ImU32 kRec = IM_COL32(216, 50, 63, 255), kInfo = IM_COL32(74, 127, 208, 255), kTickLine = IM_COL32(159, 208, 255, 255);
 
+// The colour of a button that takes something away: red, or blue on a theme whose own ground is red ("red october"), where red would not stand out.
+inline ImU32 removeColour() {
+  const int r = kBg & 0xFF, g = (kBg >> 8) & 0xFF, b = (kBg >> 16) & 0xFF;
+  return r > 2 * (g > b ? g : b) ? kInfo : kRec;
+}
+
 inline ImU32 withAlpha(ImU32 c, int alpha) { return (c & 0x00FFFFFFu) | (static_cast<ImU32>(alpha < 0 ? 0 : alpha > 255 ? 255 : alpha) << 24); }
 inline ImU32 textAlpha(int a) { return withAlpha(kText, a); }
 inline ImU32 dimAlpha(int a) { return withAlpha(kDimText, a); }

@@ -61,15 +61,17 @@ ChordNotes chordUnderCaret(const Project& project, const CellEditor& editor, con
   return notes;
 }
 
-// A flat button of the footer; greyed and dead when `enabled` is false.
-bool flatButton(const char* label, bool enabled, bool quiet = false) {
+// A flat button of the footer, on `colour` when one is given; greyed and dead when `enabled` is false.
+bool flatButton(const char* label, bool enabled, ImU32 colour = 0) {
   const float scale = ImGui::GetStyle().FontScaleDpi, padX = 9 * scale, height = 22 * scale;
   const ImVec2 at = ImGui::GetCursorScreenPos(), text = ImGui::CalcTextSize(label), size(text.x + 2 * padX, height);
   const bool pressed = ImGui::InvisibleButton(label, size) && enabled;
   const bool lit = enabled && ImGui::IsItemHovered();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  if (!quiet || lit) dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), textAlpha(lit ? 34 : enabled ? 20 : 10), 3 * scale);
-  dl->AddText(ImVec2(at.x + padX, at.y + (height - text.y) / 2), enabled ? kText : textAlpha(80), label);
+  const bool coloured = colour != 0 && enabled;
+  const ImU32 fill = coloured ? withAlpha(colour, lit ? 255 : 205) : textAlpha(lit ? 34 : enabled ? 20 : 10);
+  dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), fill, 3 * scale);
+  dl->AddText(ImVec2(at.x + padX, at.y + (height - text.y) / 2), coloured ? IM_COL32_WHITE : enabled ? kText : textAlpha(80), label);
   return pressed;
 }
 
@@ -217,7 +219,7 @@ bool drawChordPalette(ChordPalette& palette, bool here, bool everyLane, Document
     ImGui::SameLine(0, 6 * scale);
     if (flatButton("Paste", any)) pasteOne = palette.picked;
     ImGui::SameLine(inner - pad - ImGui::CalcTextSize("Remove").x - 18 * scale);
-    if (flatButton("Remove", any, true)) {
+    if (flatButton("Remove", any, removeColour())) {
       chords.erase(chords.begin() + palette.picked);
       palette.picked = std::min(palette.picked, static_cast<int>(chords.size()) - 1);
       doc.apply(std::make_unique<SetSongChords>(chords, "Remove a chord from the palette"));
