@@ -115,6 +115,44 @@ WAX_TEST("graph", testRewire) {
   std::printf("ok: rewiring\n");
 }
 
+// A code lane's notes are let go when their clip ends, when the song loop jumps back inside it, and when its code is changed while they sound.
+WAX_TEST("graph", testCodeLaneLetsGo) {
+  const wax::Project original = wax::loadProject(std::string(WAX_TEST_SONGS) + "/codeclip.wax");   // one clip of four bars, each a pad chord, and then nothing
+  constexpr double kRate = 44100;
+  const double tickSeconds = 60 / (original.song.bpm * original.song.ticksPerBeat);
+  // The loudest sample in the tenth of a second after `tick` (counted from the start of playing).
+  const auto levelAt = [&](wax::Engine& engine, long& block, double tick) {
+    std::vector<float> l(wax::kEngineBlock), r(wax::kEngineBlock);
+    const long from = static_cast<long>(tick * tickSeconds * kRate / wax::kEngineBlock), to = from + static_cast<long>(0.1 * kRate / wax::kEngineBlock);
+    float most = 0;
+    for (; block < to; block++) {
+      engine.applySentLanes();
+      engine.sequencer().process(l.data(), r.data(), wax::kEngineBlock);
+      if (block >= from) for (const float x : l) most = std::max(most, std::abs(x));
+    }
+    return most;
+  };
+  {
+    wax::Engine engine(original, kRate);
+    long block = 0;
+    engine.sequencer().play(0);
+    const float during = levelAt(engine, block, 120), after = levelAt(engine, block, 128 + 5 / tickSeconds);
+    check(during > 0.001f && after < during * 0.001f, "the last chord of a clip is let go where the clip ends");
+  }
+  {
+    wax::Document doc(original);
+    wax::Engine engine(original, kRate);
+    long block = 0;
+    engine.sequencer().play(0);
+    const float before = levelAt(engine, block, 20);
+    doc.apply(std::make_unique<wax::SetClipCode>("code", "intro", "const pad = s(\"~\");"));
+    check(engine.sendLane(doc.project(), "code"), "the new code is sent");
+    const float after = levelAt(engine, block, 20 + 5 / tickSeconds);
+    check(before > 0.001f && after < before * 0.001f, "code without a note that is sounding lets it go");
+  }
+  std::printf("ok: a code lane lets go of its notes\n");
+}
+
 WAX_TEST("graph", testAddNode) {
   const wax::Project original = wax::loadProject(std::string(WAX_TEST_SONGS) + "/dvii.wax");
   wax::Document doc(original), reference(original);

@@ -93,6 +93,11 @@ private:
   static std::size_t liveStart(const codelane::Events& live, int tick);
   void playLive(LaneState& lane, double upTo);
   double liveSpan();
+  double elapsedInTick() const;
+  std::size_t liveCursor(const codelane::Events& live) const;
+  void letGo(const std::string& machine, int note, int count);
+  void handOverHeld(const LaneState& old, LaneState& fresh);
+  void leaveTick();
 
   double sampleRate_;
   GraphRuntime& runtime_;
@@ -110,6 +115,7 @@ private:
   std::atomic<float> startBpm_{120}, startSwing_{50}, startTpb_{4};
   std::vector<std::shared_ptr<LaneState>> lanes_;   // in the order they were first set
   int nextColumnKey_ = 0;
+  bool midSong_ = false;   // a tick has been played since the song was started, so the next one follows it
   int sounding_ = 0;       // the tick now sounding (fireTick has moved tick_ on to the next one)
   bool hasLive_ = false;   // some lane is a code lane
 

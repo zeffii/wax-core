@@ -76,6 +76,7 @@ struct Sequencer::LaneState {
   // a code lane: its clips as events, played between the ticks too (see playLive)
   std::shared_ptr<const codelane::Events> live;
   std::size_t cursor = 0;        // the next event
+  std::vector<std::uint8_t> held;   // how many of each note (target * 128 + note) it has started and not let go
   std::vector<int> liveKeys;     // a column key for each of its tracks (machines that keep a column on one voice)
 };
 
@@ -179,6 +180,7 @@ std::shared_ptr<void> Sequencer::buildLane(const PreparedLane& prepared) {
   if (prepared.live) {
     lane.live = prepared.live;
     lane.targets = lane.live->targets;
+    lane.held.assign(lane.targets.size() * 128, 0);
     int tracks = 1;
     for (const std::int16_t t : lane.live->track) tracks = std::max(tracks, t + 1);
     lane.liveKeys.assign(static_cast<std::size_t>(tracks), -1);
@@ -207,7 +209,8 @@ std::shared_ptr<void> Sequencer::installLane(std::shared_ptr<void> built) {
     }
     for (int& key : lane.columnKeys) if (key < 0) key = nextColumnKey_++;
     for (int& key : lane.liveKeys) if (key < 0) key = nextColumnKey_++;
-    if (lane.live) lane.cursor = liveStart(*lane.live, sounding_);   // (sent again while playing: carries on from the tick sounding)
+    if (lane.live) lane.cursor = liveCursor(*lane.live);
+    if (existing->live) handOverHeld(*existing, lane);
     std::shared_ptr<void> old = existing;
     existing = std::move(fresh);
     hasLive_ = std::any_of(lanes_.begin(), lanes_.end(), [](const auto& l) { return l->live != nullptr; });
@@ -215,7 +218,7 @@ std::shared_ptr<void> Sequencer::installLane(std::shared_ptr<void> built) {
   }
   for (int& key : lane.columnKeys) if (key < 0) key = nextColumnKey_++;
   for (int& key : lane.liveKeys) if (key < 0) key = nextColumnKey_++;
-  if (lane.live) lane.cursor = liveStart(*lane.live, sounding_);
+  if (lane.live) lane.cursor = liveCursor(*lane.live);
   lanes_.push_back(std::move(fresh));
   hasLive_ = std::any_of(lanes_.begin(), lanes_.end(), [](const auto& l) { return l->live != nullptr; });
   return nullptr;
@@ -230,6 +233,7 @@ void Sequencer::play(int from, bool once) {
   tick_ = from >= 0 && from < length_.load(std::memory_order_relaxed) ? from : 0;
   songPos_ = tick_;
   countdown_ = 0;
+  midSong_ = false;
   subIdx_ = 0;
   subLen_ = 0;
   subCountdown_ = 0;
@@ -309,6 +313,7 @@ void Sequencer::applyCurves(int span) {
 
 // Lets go of everything a lane is sounding, on every machine it plays.
 void Sequencer::allOff(LaneState& lane) {
+  std::fill(lane.held.begin(), lane.held.end(), std::uint8_t{0});
   NoteEvent all;
   all.type = NoteType::AllOff;
   if (lane.targets.empty()) runtime_.note(lane.instrument, all);
@@ -482,22 +487,76 @@ void Sequencer::playLive(LaneState& lane, double upTo) {
     const std::string& target = L.targets[static_cast<std::size_t>(L.target[k])];
     NoteEvent event;
     event.note = L.note[k];
+    std::uint8_t& held = lane.held[static_cast<std::size_t>(L.target[k]) * 128 + L.note[k]];
     if (type == 0) {
+      held++;
       event.type = NoteType::On;
       event.vel = L.vel[k];
       event.track = L.track[k];
       event.column = lane.liveKeys[static_cast<std::size_t>(std::max<int>(0, L.track[k]))];
     } else {
+      if (held > 0) held--;
       event.type = NoteType::Off;
     }
     runtime_.note(target, event);
   }
 }
 
+// Where in the tick now sounding the song is, 0 to 1.
+double Sequencer::elapsedInTick() const { return tickLen_ > 0 ? std::max(0.0, (tickLen_ - countdown_) / tickLen_) : 0; }
+
+// The first event of a code lane that is still to come (a lane sent again while it plays carries on from where the song is).
+std::size_t Sequencer::liveCursor(const codelane::Events& live) const {
+  std::size_t k = liveStart(live, sounding_);
+  if (playing_ && midSong_) { const double now = sounding_ + elapsedInTick(); while (k < live.at.size() && live.at[k] <= now + 1e-9) k++; }
+  return k;
+}
+
+void Sequencer::letGo(const std::string& machine, int note, int count) {
+  NoteEvent event;
+  event.type = NoteType::Off;
+  event.note = note;
+  for (int c = 0; c < count; c++) runtime_.note(machine, event);
+}
+
+// A code lane replaced while it plays: a note it is sounding stays when the new code lets go of it later on, and is let go now when it does not.
+void Sequencer::handOverHeld(const LaneState& old, LaneState& fresh) {
+  for (std::size_t i = 0; i < old.held.size(); i++) {
+    if (!old.held[i]) continue;
+    const std::string& machine = old.live->targets[i >> 7];
+    const int note = static_cast<int>(i & 127);
+    bool stays = false;
+    if (fresh.live) {
+      const codelane::Events& L = *fresh.live;
+      const auto found = std::find(L.targets.begin(), L.targets.end(), machine);
+      if (found != L.targets.end()) {
+        const std::size_t target = static_cast<std::size_t>(found - L.targets.begin());
+        std::size_t k = fresh.cursor;
+        while (k < L.at.size() && !(L.type[k] != 2 && static_cast<std::size_t>(L.target[k]) == target && L.note[k] == note)) k++;   // the next that happens to this note
+        stays = k < L.at.size() && L.type[k] == 1;
+        if (stays) fresh.held[target * 128 + static_cast<std::size_t>(note)] = old.held[i];
+      }
+    }
+    if (!stays) letGo(machine, note, old.held[i]);
+  }
+}
+
+// The song leaves the tick that was sounding: what the code lanes still had to play in it is played (an event in the tick's last
+// fraction of a sample, such as the notes let go at a clip's end), and when the song jumps, as at the end of the loop, what they hold is let go.
+void Sequencer::leaveTick() {
+  if (!midSong_) return;
+  for (auto& lane : lanes_) {
+    if (!lane->live) continue;
+    playLive(*lane, sounding_ + 1 - 2e-9);
+    if (tick_ == sounding_ + 1) continue;
+    for (std::size_t i = 0; i < lane->held.size(); i++) if (lane->held[i]) { letGo(lane->live->targets[i >> 7], static_cast<int>(i & 127), lane->held[i]); lane->held[i] = 0; }
+  }
+}
+
 // After a tick has started: what is due now is played, and the samples until the next event inside the tick are returned
 // (infinity: none).
 double Sequencer::liveSpan() {
-  const double elapsed = tickLen_ > 0 ? std::max(0.0, (tickLen_ - countdown_) / tickLen_) : 0;
+  const double elapsed = elapsedInTick();
   double next = std::numeric_limits<double>::infinity();
   for (auto& lane : lanes_) {
     if (!lane->live) continue;
@@ -510,10 +569,12 @@ double Sequencer::liveSpan() {
 
 void Sequencer::fireTick() {
   if (once_ && wrapped_) { stop(); return; }   // the last row has had its full length
+  leaveTick();
   if (tickLog_) tickLog_->push_back(samplesOut_);
   runtime_.clock().tickId++;   // nodes that count song ticks (the MOD channel) watch this
   for (auto& lane : lanes_) playRow(*lane);
   sounding_ = tick_;
+  midSong_ = true;
   for (auto& lane : lanes_) if (lane->live) lane->cursor = liveStart(*lane->live, tick_);   // (a jump or a loop: from this tick on)
   if (!nodeseq_.empty()) {   // the Node Sequencer's tick, after the patterns have written their parameters (a cell can start or stop a group)
     const Tempo now = tempo();
