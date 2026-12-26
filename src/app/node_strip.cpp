@@ -21,6 +21,16 @@ namespace wax::app {
 
 namespace {
 
+// The unit's preset menu: a right-click anywhere on it that nothing else answers (a dial has its own menu, a drawing its own).
+bool presetMenu(ParamPanelState& panel, Document& doc, const Engine& engine, const Instrument& instrument, const GraphNode& node, ImVec2 min, ImVec2 max) {
+  const bool answered = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+  if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !answered && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(min, max)) ImGui::OpenPopup("nodepresets");
+  if (!ImGui::BeginPopup("nodepresets")) return false;
+  const bool changed = drawNodePresetMenu(panel.presets, doc, engine, instrument, node);
+  ImGui::EndPopup();
+  return changed;
+}
+
 constexpr float kGripHeight = 6;                         // points
 constexpr float kHideBelow = 20, kMinShown = 60;         // web pixels: under the first the strip hides; the strip is never shorter than the second
 constexpr float kDefaultHeight = Settings::kStripHeight, kTallHeight = 414;  // web pixels: the strip's usual height, and what a double-click on the grip opens it to from there
@@ -255,8 +265,12 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
       if (click.light) { doc.apply(std::make_unique<SetParam>(instrumentId, node->id, "bypass", on ? 1 : 0)); result.paramsChanged = true; }
       if (click.fold && !state.folded.erase(foldKey)) state.folded.insert(foldKey);
     };
+    const auto presets = [&](ImVec2 max) {   // (a recalled preset can bring its drawings too)
+      if (presetMenu(panel, doc, engine, *instrument, *node, unitMin, max)) result.paramsChanged = result.dataChanged = true;
+    };
     if (state.folded.count(foldKey)) {
       act(drawSpine(*node, hasLight, on, isPicked, unitMin, ImVec2(unitMin.x + kSpineWidth * scale, unitMin.y + unitHeight), scale));
+      presets(ImVec2(unitMin.x + kSpineWidth * scale, unitMin.y + unitHeight));
       x += (kSpineWidth + kUnitGap) * scale;
       ImGui::PopID();
       continue;
@@ -353,6 +367,7 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
     layers.SetCurrentChannel(dl, 0);
     drawRackPlate(dl, unitMin, ImVec2(unitMin.x + unitWidth, unitMin.y + unitHeight), kHeaderHeight * scale, scale);
     layers.Merge(dl);
+    presets(ImVec2(unitMin.x + unitWidth, unitMin.y + unitHeight));
     ImGui::PopID();
     x = unitStart + unitWidth + kUnitGap * scale;
   }

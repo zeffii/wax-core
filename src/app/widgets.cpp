@@ -120,6 +120,19 @@ bool textButton(const char* label, bool on, bool strongIdle) {
   return ImGui::IsItemClicked();
 }
 
+bool flatButton(const char* label, bool enabled, ImU32 colour) {
+  const float scale = ImGui::GetStyle().FontScaleDpi, padX = 9 * scale, height = 22 * scale;
+  const ImVec2 at = ImGui::GetCursorScreenPos(), text = ImGui::CalcTextSize(label), size(text.x + 2 * padX, height);
+  const bool pressed = ImGui::InvisibleButton(label, size) && enabled;
+  const bool lit = enabled && ImGui::IsItemHovered();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const bool coloured = colour != 0 && enabled;
+  const ImU32 fill = coloured ? withAlpha(colour, lit ? 255 : 205) : textAlpha(lit ? 34 : enabled ? 20 : 10);
+  dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), fill, 3 * scale);
+  dl->AddText(ImVec2(at.x + padX, at.y + (height - text.y) / 2), coloured ? IM_COL32_WHITE : enabled ? kText : textAlpha(80), label);
+  return pressed;
+}
+
 bool menuRow(const char* label, const char* shortcut, float width, bool arrow) {
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const ImVec2 at = ImGui::GetCursorScreenPos();

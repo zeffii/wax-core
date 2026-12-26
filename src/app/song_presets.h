@@ -28,11 +28,17 @@ struct SongPresetRow {
   char name[40] = {0};
   std::string nameFor;                 // the row the name box was filled for
   bool armed = false;                  // the ✕ was pressed once: the next press removes
+  char menuName[40] = {0};             // the menu's name box, emptied each time it opens
   std::string status;                  // what the last action said (for the status line)
 };
 
 // The row of a node's song presets: one button per preset (click to recall it), a name box, Save new, Overwrite, Rename and ✕ (twice).
 // Returns true when the parameters or the list changed (the caller runs syncParams, syncGraphs and syncLanes).
 bool drawSongPresetRow(SongPresetRow& row, Document& doc, const Engine& engine, const Instrument& instrument, const GraphNode& node, float width);
+
+// The same presets as a menu (a right-click on a unit of the rack), drawn inside an open popup: click one to recall it, the menu stays open so
+// several can be tried; a name box and Add save the node as it is now; Overwrite and Remove work on the chosen one. Returns true as
+// drawSongPresetRow does.
+bool drawNodePresetMenu(SongPresetRow& row, Document& doc, const Engine& engine, const Instrument& instrument, const GraphNode& node);
 
 }  // namespace wax::app

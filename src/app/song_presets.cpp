@@ -1,5 +1,6 @@
 #include "app/song_presets.h"
 
+#include <algorithm>
 #include <optional>
 
 #include "app/insert_menu.h"
@@ -35,6 +36,22 @@ std::optional<double> liveValue(const Engine& engine, const std::string& address
   return registry.slotOf(address) >= 0 ? std::optional<double>(registry.get(address)) : std::nullopt;
 }
 
+// The presets of one node, in the order they were made.
+Json presetsOfNode(const Instrument& instrument, const std::string& node) {
+  Json mine = Json::array();
+  for (const Json& p : presetList(instrument)) if (presetScope(p) == node) mine.push_back(p);
+  return mine;
+}
+
+// The preset last chosen for the node ("instrument/node"), or -1 when there is none, or no more.
+int chosenPreset(SongPresetRow& row, const std::string& key, const Json& mine) {
+  const auto found = row.chosen.find(key);
+  if (found == row.chosen.end()) return -1;
+  for (const Json& p : mine) if (p.value("id", -1) == found->second) return found->second;
+  row.chosen.erase(found);
+  return -1;
+}
+
 }  // namespace
 
 int saveSongPreset(Document& doc, const Engine& engine, const std::string& instrumentId, const std::string& node, const std::string& name) {
@@ -51,12 +68,8 @@ bool drawSongPresetRow(SongPresetRow& row, Document& doc, const Engine& engine, 
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const std::string key = instrument.id + "/" + node.id;
   bool changed = false;
-  Json mine = Json::array();
-  for (const Json& p : presetList(instrument)) if (presetScope(p) == node.id) mine.push_back(p);
-  int chosen = row.chosen.count(key) ? row.chosen[key] : -1;
-  bool chosenExists = false;
-  for (const Json& p : mine) chosenExists |= p.value("id", -1) == chosen;
-  if (!chosenExists) { chosen = -1; row.chosen.erase(key); }
+  const Json mine = presetsOfNode(instrument, node.id);
+  const int chosen = chosenPreset(row, key, mine);
   if (row.nameFor != key) {   // another node's row: its own name box
     row.nameFor = key;
     row.name[0] = 0;
@@ -128,6 +141,73 @@ bool drawSongPresetRow(SongPresetRow& row, Document& doc, const Engine& engine, 
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the chosen preset (press twice); the others keep their numbers");
   } catch (const std::exception& e) { row.status = e.what(); }
   ImGui::PopID();
+  return changed;
+}
+
+bool drawNodePresetMenu(SongPresetRow& row, Document& doc, const Engine& engine, const Instrument& instrument, const GraphNode& node) {
+  const float scale = ImGui::GetStyle().FontScaleDpi, mark = 12 * scale;
+  const std::string key = instrument.id + "/" + node.id, title = node.id + " presets";
+  const Json mine = presetsOfNode(instrument, node.id);
+  const int chosen = chosenPreset(row, key, mine);
+  bool changed = false;
+  if (ImGui::IsWindowAppearing()) row.menuName[0] = 0;
+
+  float width = std::max(210 * scale, ImGui::CalcTextSize(title.c_str()).x + 30 * scale);
+  for (const Json& p : mine) width = std::max(width, mark + ImGui::CalcTextSize((p.value("name", std::string()) + "    2000").c_str()).x);
+  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "%s", title.c_str());
+  ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + width - ImGui::CalcTextSize("(?)").x);
+  helpMark("Presets of this node, kept in the song. Click one to recall it; the piano keys play on, so you can hear it.\n\n"
+           "Add saves the node as it is now. A pattern recalls a preset with its number in the Cmd column (Ctrl+P there lists them).");
+
+  // the list, its own scrollbar when it is long
+  if (mine.empty()) ImGui::TextUnformatted("none yet");
+  const float rowHeight = ImGui::GetTextLineHeight() + 2 * scale + ImGui::GetStyle().ItemSpacing.y;
+  const bool longList = mine.size() > 14;
+  if (longList) ImGui::BeginChild("list", ImVec2(width + ImGui::GetStyle().ScrollbarSize, 14 * rowHeight), false, ImGuiWindowFlags_NoNav);
+  for (const Json& p : mine) {
+    const int id = p.value("id", 0);
+    ImGui::PushID(id);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    if (id == chosen) ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(at.x + 3 * scale, at.y + scale + ImGui::GetTextLineHeight() / 2), 2.5f * scale, kAccent);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + mark);
+    if (menuRow(p.value("name", std::string()).c_str(), presetLabel(id).c_str(), width - mark)) {
+      row.chosen[key] = id;
+      doc.apply(std::make_unique<RecallPreset>(instrument.id, id), false);
+      row.status = "Recalled " + node.id + " preset " + presetLabel(id) + ".";
+      changed = true;
+    }
+    ImGui::PopID();
+  }
+  if (longList) ImGui::EndChild();
+  ImGui::Separator();
+
+  try {
+    const float addWidth = ImGui::CalcTextSize("Add").x + 18 * scale;
+    ImGui::SetNextItemWidth(width - addWidth - 6 * scale);
+    bool add = ImGui::InputTextWithHint("##name", "name for the current state", row.menuName, sizeof row.menuName, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine(0, 6 * scale);
+    add |= flatButton("Add");
+    if (add) {
+      const int id = saveSongPreset(doc, engine, instrument.id, node.id, row.menuName);
+      row.chosen[key] = id;
+      row.menuName[0] = 0;
+      row.status = "Saved " + node.id + " preset " + presetLabel(id) + ".";
+      changed = true;
+    }
+    const auto live = [&](const std::string& address) { return liveValue(engine, address); };
+    if (flatButton("Overwrite", chosen >= 0)) {
+      doc.apply(std::make_unique<SetPresets>(instrument.id, presetsWithValues(instrument, chosen, capturePreset(instrument, live, node.id), capturePresetData(instrument, node.id)), "Overwrite preset"));
+      row.status = "Preset " + presetLabel(chosen) + " now holds the current state.";
+      changed = true;
+    }
+    ImGui::SameLine(ImGui::GetStyle().WindowPadding.x + width - ImGui::CalcTextSize("Remove").x - 18 * scale);
+    if (flatButton("Remove", chosen >= 0, removeColour())) {
+      doc.apply(std::make_unique<SetPresets>(instrument.id, presetsWithout(instrument, chosen), "Remove preset"));
+      row.chosen.erase(key);
+      row.status = "Removed the preset; the others keep their numbers.";
+      changed = true;
+    }
+  } catch (const std::exception& e) { row.status = e.what(); }
   return changed;
 }
 

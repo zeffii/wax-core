@@ -383,6 +383,12 @@ Gaps against the web's graph rail:
   Ctrl+Z / Ctrl+Y now also send parameters and drawings to the engine (before, an undone parameter kept sounding until the next edit).
 - Param view markers (2026-12-02): native now draws the web's song-tick lines on time/rate sliders (beat stronger, the one under the value lit, drag snaps, Alt frees; settings tickLines/tickSnap), the value in ticks, the Cmd id (blue stripe on the name), the exposed dot and the pattern hex. Log sliders now start at max/min >= 50 as on the web (was 100).
 
+## Presets from the rack (native only)
+
+A right-click on a unit of the rack (its header, pictures, the free plate, or a folded spine; dials and drawings have right-clicks of their own)
+opens the node's song presets (`drawNodePresetMenu`, src/app/song_presets.cpp): click one to recall it (the menu stays open), Add saves the node as
+it is now, Overwrite and Remove work on the chosen one. The same list as the preset row of the parameter window and Ctrl+P (20xx), for every node.
+
 ## Chord Palette (native only, Ctrl+Alt+C)
 
 A small window over the pattern grid with the song's own list of chords (`src/app/chord_palette.*`; the notes, the list and the pasted row are

@@ -48,6 +48,9 @@ float menuWidth(std::initializer_list<std::pair<const char*, const char*>> rows)
 inline constexpr float kTickScale = 0.75f;
 bool checkbox(const char* label, bool* value);
 
+// A flat filled button, on `colour` when one is given; greyed and dead when `enabled` is false.
+bool flatButton(const char* label, bool enabled = true, ImU32 colour = 0);
+
 // A small circled question mark whose tooltip holds `text`: the UI carries no long descriptions, only these.
 void helpMark(const char* text);
 
