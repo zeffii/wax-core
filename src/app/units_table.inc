@@ -748,6 +748,7 @@ const ChoiceEntry kChoices[] = {
   {"noise", "free", {"off", "on"}},
   {"squelch", "wave", {"saw", "square"}},
   {"squelch", "sld", {"off", "on"}},
+  {"squelch", "mode", {"ladder plain", "ladder hot", "diode stock", "diode mod"}},
   {"tempo", "limit", {"off", "on"}},
   {"tape", "type", {"studio reel", "chrome cassette", "ferric cassette", "worn cassette", "dictaphone", "dubbed copy"}},
   {"duette", "vco1wave", {"saw", "triangle", "square"}},

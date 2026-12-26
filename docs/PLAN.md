@@ -393,8 +393,8 @@ bus-in, sidechain, ctrl, oscout, msg, glsl, tempo) have a tinted plate: orange, 
 ## Squelch panel (native only)
 
 The squelch node has a drawn front (`src/app/squelch_panel.*`) in place of dials: its author's own strokes, as fine lines on one flat grey, with the
-lettering (`squelch_panel_lines.inc`). Its three kinds of knob are their own strokes too, drawn turned, and used on this panel only. Slide, drive and
-release sit where the drawing has tempo, group and mode; RUN / STOP is the song's; DOWN and UP move the keys by an octave; the other buttons are
+lettering (`squelch_panel_lines.inc`). Its three kinds of knob are their own strokes too, drawn turned, and used on this panel only. Slide and drive
+sit where the drawing has tempo and group; MODE turns `mode` (web build 912: ladder plain and hot, diode stock and mod; tests/songs/squelchmodes); RUN / STOP is the song's; DOWN and UP move the keys by an octave; the other buttons are
 only drawn. In the rack it is the knobs alone; the keyboard joins when the strip is tall enough to show it at 0.6 of the drawing's size
 (`fitSquelchPanel`). The button by the name moves it to a window (always with the keyboard, any screen but Sample; the unit folds to its spine) and
 back; so do the window's X and a click on the spine. Knobs behave as the rack's dials do (`dragDial`), a pattern column's name is orange, and a

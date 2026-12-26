@@ -1783,6 +1783,7 @@ const ParamHint kParamHints[] = {
   {"squelch", "level", "Overall level."},
   {"squelch", "acc", "Written in the Acc column on a note's row: 1 accents that note, up to F for a stronger accent. Blank is no accent; it counts for that note only."},
   {"squelch", "sld", "Written in the Sld column on a note's row: 1 glides into this note from the one before without restarting the envelopes. Blank is no slide; it counts for that note only."},
+  {"squelch", "mode", "What is simulated. Ladder plain is the squelch as it always was; ladder hot drives that filter hard, every stage of it. Diode stock is the circuit these machines come from: it sings but does not whistle, keeps its bass and builds up over a run of accents. Diode mod is that circuit modified: it whistles, and accents reach further."},
   {"duette", "vco1wave", "Oscillator 1: saw, triangle or square."},
   {"duette", "vco1shape", "Oscillator 1 shape. Saw and triangle fold over on themselves for more harmonics; a square gets narrower."},
   {"duette", "vco2wave", "Oscillator 2: saw, triangle or noise."},

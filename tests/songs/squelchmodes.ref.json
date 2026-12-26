@@ -1,0 +1,17 @@
+{
+  "song": "squelchmodes",
+  "version": "0.912.0",
+  "sampleRate": 44100,
+  "frames": 946176,
+  "seconds": 21.455,
+  "peak": 0.540243,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "af3915de1fddbf7a4c306ac12385812f11bf22378f14590fb4be87caaeabc0a0",
+  "nodeTypes": [
+    "bus-in",
+    "out",
+    "squelch",
+    "tempo"
+  ]
+}

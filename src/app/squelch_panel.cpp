@@ -50,6 +50,10 @@ constexpr bool kBlack[kKeys] = {false, true, false, true, false, false, true, fa
 float whiteKeyX(int key) { int before = 0; for (int k = 0; k < key; k++) before += kBlack[k] ? 0 : 1; return 249 + kKeyStep * static_cast<float>(before); }   // its left edge
 float blackKeyX(int key) { return whiteKeyX(key) - 17; }
 
+// The four modes on the panel, plain to mod: the angle of each one's dot, and where its name is.
+struct ModePlace { float angle, x, y; };
+constexpr ModePlace kModes[4] = {{0.786f, 530, 244}, {0.27f, 537, 223}, {-0.253f, 537, 195}, {-0.776f, 530, 173}};
+
 // What the note lamps show: what the node says it is playing.
 struct Playing { int note = -1; bool accent = false, slide = false; };
 
@@ -77,15 +81,16 @@ public:
 
     const struct { const char* param; const char* label; } top[] = {{"tune", "TUNING"}, {"cutoff", "CUT OFF FREQ."}, {"res", "RESONANCE"}, {"envmod", "ENV MOD"}, {"decay", "DECAY"}, {"accent", "ACCENT"}};
     for (int i = 0; i < 6; i++) knob(top[i].param, top[i].label, 331 + 81.65f * static_cast<float>(i), 82, KnobShape::Small, 37, 9);
-    // the machine squelch is has no tempo, group or mode of its own: those three turn what it does have
+    // squelch has no tempo or pattern group: those two knobs turn what it does have
     knob("slide", "SLIDE", 167, 217, KnobShape::Round, 145, 12);
     knob("drive", "DRIVE", 330.5f, 217, KnobShape::Bar, 145, 12);
-    knob("rel", "RELEASE", 493.5f, 217, KnobShape::Bar, 145, 12);
+    modeKnob();
     knob("level", "VOLUME", 963.5f, 217, KnobShape::Round, 145, 12);
     letters(122, 263, "SHORT", 9, kLetters, true);
     letters(211, 263, "LONG", 9, kLetters, true);
     waveSwitch();
-    velocitySlider();
+    slider("vel", "VELOCITY", 661, 99);
+    slider("rel", "RELEASE", 768, 100);
     lampWithMenu("acc", "ACCENT", 672, now_.accent);
     lampWithMenu("sld", "SLIDE", 770, now_.slide);
     nameSlot();
@@ -215,7 +220,19 @@ private:
     const char* face = faceOf(param, label, value, over);
     ImGui::PopID();
     letters(x, labelY, face, over ? labelSize * 1.15f : labelSize, inkOf(param), true);
-    drawKnob(x, y, shape, kPi * (0.75f + 1.5f * static_cast<float>(paramToUnit(s, value))));
+    const bool steps = shape == KnobShape::Bar && s.isInt;   // (the mode: its places are the dots at its right)
+    drawKnob(x, y, shape, steps ? kModes[std::clamp(static_cast<int>(std::lround(value)), 0, 3)].angle : kPi * (0.75f + 1.5f * static_cast<float>(paramToUnit(s, value))));
+  }
+
+  // The mode: the knob points at one of four dots, and the names beside them can be clicked too.
+  void modeKnob() {
+    knob("mode", "MODE", 493.5f, 217, KnobShape::Bar, 145, 12);
+    for (int i = 0; i < 4; i++) {
+      ImGui::PushID(i);
+      if (pressable("mode", kModes[i].x, kModes[i].y, 48, 18)) set("mode", i, false);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", choicesOf(node_.type, "mode")[static_cast<std::size_t>(i)].c_str());
+      ImGui::PopID();
+    }
   }
 
   // A knob in its author's own strokes, turned so that its pointer is at `angle`; only the pointer is filled in.
@@ -249,26 +266,26 @@ private:
     fill(x + w / 2 - 1.5f, y + 2, 3, h - 4, kSolid);
   }
 
-  void velocitySlider() {
-    const ParamSpec& s = spec("vel");
-    constexpr float kFrom = 661, kTravel = 187;   // the grip is 20 wide
+  // A slider `width` long at `from`, its name and value over it. A double-click resets it.
+  void slider(const char* param, const char* label, float from, float width) {
+    constexpr float kGrip = 16;
+    const ParamSpec& s = spec(param);
     double value = liveParam(engine_, instrument_, node_, s);
-    ImGui::PushID("vel");
-    ImGui::SetCursorScreenPos(pos(kFrom, 212));
-    ImGui::InvisibleButton("slider", ImVec2((kTravel + 20) * size_, 32 * size_));
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { set("vel", s.def, false); value = s.def; ImGui::ClearActiveID(); }
+    ImGui::PushID(param);
+    pressable("slider", from, 212, width, 32);
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { set(param, s.def, false); value = s.def; ImGui::ClearActiveID(); }
     else if (ImGui::IsItemActive()) {
-      const double unit = std::clamp((ImGui::GetIO().MousePos.x - pos(kFrom + 10, 0).x) / (kTravel * size_), 0.0f, 1.0f), next = paramFromUnit(s, unit);
-      if (next != value) { set("vel", next, !ImGui::IsItemActivated() && state_.dial.changed); state_.dial.changed = true; value = next; }
+      const double unit = std::clamp((ImGui::GetIO().MousePos.x - pos(from + kGrip / 2, 0).x) / ((width - kGrip) * size_), 0.0f, 1.0f), exact = paramFromUnit(s, unit);
+      const double next = s.max <= 1 ? std::round(exact * 100) / 100 : exact;   // (hundredths are fine enough here, and short to read)
+      if (next != value) { set(param, next, !ImGui::IsItemActivated() && state_.dial.changed); state_.dial.changed = true; value = next; }
     }
     if (ImGui::IsItemDeactivated()) state_.dial.changed = false;
-    faceOf("vel", "", value, false);
+    faceOf(param, "", value, false);
     ImGui::PopID();
-    const float x = kFrom + kTravel * static_cast<float>(paramToUnit(s, value));
-    dl_->AddRect(pos(kFrom, 222), pos(kFrom + kTravel + 20, 238), kStroke);
-    grip(x, 217, 20, 26);
-    letters(kFrom, 209, "VELOCITY", 10, inkOf("vel"), false);
-    letters(kFrom + kTravel + 20 - widthOf(shown_.c_str(), 10), 209, shown_.c_str(), 10, kLetters, false);
+    dl_->AddRect(pos(from, 222), pos(from + width, 238), kStroke);
+    grip(from + (width - kGrip) * static_cast<float>(paramToUnit(s, value)), 217, kGrip, 26);
+    letters(from, 209, label, 9, inkOf(param), false);
+    letters(from + width - widthOf(shown_.c_str(), 9), 209, shown_.c_str(), 9, kLetters, false);
   }
 
   // The Acc and Sld columns: nothing to turn, but they have the menu of any parameter.
