@@ -57,3 +57,17 @@ WAX_TEST("rack", testUnitsFollowTheSound) {
   graph.connections.push_back({"reverb.out", "filter.@cutoff"});   // a loop
   check(app::signalOrder(graph).size() == 4, "a loop still gives every node once");
 }
+
+WAX_TEST("rack", testNodesWithoutSignal) {
+  Graph graph;
+  const auto add = [&](const char* id, const char* type) { GraphNode node; node.id = id; node.type = type; graph.nodes.push_back(node); };
+  add("synth", "cardinal"); add("lfo", "lfo"); add("chord", "chord");
+  add("fed", "filterpro"); add("after", "plate"); add("loose", "plate"); add("behind", "delay"); add("modonly", "filterpro"); add("byparam", "plate"); add("range", "range"); add("loopA", "plate"); add("loopB", "delay");
+  graph.connections = {{"synth.out", "fed.in"}, {"fed.out", "after.in"}, {"loose.out", "behind.in"}, {"lfo.out", "modonly.mod"}, {"lfo.out", "byparam.@mix"}, {"loopA.out", "loopB.in"}, {"loopB.out", "loopA.in"}};
+  check(app::nodesWithoutSignal(graph) == std::set<std::string>({"loose", "behind", "modonly", "byparam", "range", "loopA", "loopB"}), "the nodes nothing reaches, and those behind them, are found; synths and helpers never are");
+  graph.connections.push_back({"after.out", "loopA.in"});
+  graph.connections.push_back({"lfo.out", "range.in"});
+  check(app::nodesWithoutSignal(graph) == std::set<std::string>({"loose", "behind", "modonly", "byparam"}), "one wire brings a loop to life, and a control signal is enough for a control node");
+  check(app::isHelperNode("chord") && app::isHelperNode("listen") && !app::isHelperNode("cardinal") && !app::isHelperNode("plate"), "the helpers are told from the rest");
+  for (const char* type : {"arp", "chord", "listen", "notetrig", "nsgroups", "bus-in", "sidechain", "ctrl", "oscout", "msg", "glsl", "tempo"}) check(builtinNodes().find(type) != nullptr, std::string("a helper is a node that exists: ") + type);
+}

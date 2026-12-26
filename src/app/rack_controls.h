@@ -36,8 +36,10 @@ void drawWaveShape(ImDrawList* dl, ImVec2 centre, const std::string& name, ImU32
 // A list's box with the chosen name in it and an arrow at its right.
 void drawRackList(ImDrawList* dl, ImVec2 min, ImVec2 max, const std::string& name, const RackLook& look);
 
-// A unit's plate, `headerHeight` high at the top (0: none, a folded unit).
-void drawRackPlate(ImDrawList* dl, ImVec2 min, ImVec2 max, float headerHeight, float scale);
+// A unit's plate, its header `headerHeight` high at the top (0: none, a folded unit). A helper's (isHelperNode) is tinted.
+void drawRackPlate(ImDrawList* dl, ImVec2 min, ImVec2 max, float headerHeight, float scale, bool helper = false);
+// Laid over a unit no signal reaches: what is under it fades into the plate.
+void drawRackVeil(ImDrawList* dl, ImVec2 min, ImVec2 max, float scale);
 // The light in a unit's header: lit when the unit is on.
 void drawRackLight(ImDrawList* dl, ImVec2 centre, bool on, float scale);
 // Text that reads upwards, its start at `bottom` and its middle on bottom.x. Returns how far up it went.

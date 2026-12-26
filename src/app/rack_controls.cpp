@@ -12,6 +12,12 @@ namespace {
 constexpr float kPi = 3.14159265f;
 constexpr float kDialFrom = 0.75f * kPi, kDialSweep = 1.5f * kPi;   // from lower left round to lower right
 
+// The tint of a helper's plate: the orange the node bank gives the control nodes, or blue on a theme whose own ground is warm (red, amber).
+ImU32 helperTint() {
+  const int r = kBg & 0xFF, b = (kBg >> 16) & 0xFF;
+  return 2 * r > 3 * b ? kInfo : IM_COL32(239, 159, 39, 255);
+}
+
 ImU32 mixed(ImU32 a, ImU32 b, float t) {
   const ImVec4 x = ImGui::ColorConvertU32ToFloat4(a), y = ImGui::ColorConvertU32ToFloat4(b);
   return ImGui::ColorConvertFloat4ToU32(ImVec4(x.x + (y.x - x.x) * t, x.y + (y.y - x.y) * t, x.z + (y.z - x.z) * t, 1));
@@ -88,8 +94,12 @@ void drawRackList(ImDrawList* dl, ImVec2 min, ImVec2 max, const std::string& nam
   dl->AddPolyline(arrow, 3, kSoft, 0, std::max(1.0f, 1.3f * s));
 }
 
-void drawRackPlate(ImDrawList* dl, ImVec2 min, ImVec2 max, float headerHeight, float scale) {
-  const RackColours colours = rackColours();
+void drawRackPlate(ImDrawList* dl, ImVec2 min, ImVec2 max, float headerHeight, float scale, bool helper) {
+  RackColours colours = rackColours();
+  if (helper) {
+    colours.face = mixed(colours.face, helperTint(), 0.08f);
+    colours.header = mixed(colours.header, helperTint(), 0.18f);
+  }
   const float round = 5 * scale;
   dl->AddRectFilled(ImVec2(min.x, min.y + 1.5f * scale), ImVec2(max.x, max.y + 1.5f * scale), colours.edge, round);
   dl->AddRectFilled(min, max, colours.face, round);
@@ -99,6 +109,8 @@ void drawRackPlate(ImDrawList* dl, ImVec2 min, ImVec2 max, float headerHeight, f
   }
   dl->AddRectFilled(ImVec2(min.x + round, min.y), ImVec2(max.x - round, min.y + 1), colours.highlight);
 }
+
+void drawRackVeil(ImDrawList* dl, ImVec2 min, ImVec2 max, float scale) { dl->AddRectFilled(min, max, withAlpha(rackColours().face, 90), 5 * scale); }
 
 void drawRackLight(ImDrawList* dl, ImVec2 centre, bool on, float scale) {
   const RackColours colours = rackColours();

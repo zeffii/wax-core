@@ -2,6 +2,7 @@
 // list) and where it sits. Only the arrangement, no drawing: rack_controls.h draws, rack_params.h makes the controls work.
 #pragma once
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,5 +46,13 @@ std::vector<RackSection> layoutRack(const NodeType& type, int rows);
 // The nodes of a graph in the order the sound goes through them (a node comes after everything wired into it); nodes that do not depend on
 // each other, and those in a loop, stay in the graph's own order.
 std::vector<const GraphNode*> signalOrder(const Graph& graph);
+
+// The nodes that work on a signal and get none: nothing is wired into them, or only nodes that get none themselves. A pitch or modulation input
+// does not count (a synth plays without), and nor does the code node, which can make its own sound.
+std::set<std::string> nodesWithoutSignal(const Graph& graph);
+
+// Whether a node stands beside the signal's path: it deals in notes, in the sound or notes of other instruments, or in the world outside
+// (chord, arp, listen, bus-in...), not in the sound passing through.
+bool isHelperNode(const std::string& nodeType);
 
 }  // namespace wax::app

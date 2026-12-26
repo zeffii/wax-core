@@ -5,6 +5,7 @@
 // A thin grip on the strip's top edge sets its height (a taller strip fits more rows of controls); pulled all the way down it hides (the
 // grip stays; pull it up to bring the strip back). Clicking a node's name picks the node. The light switches an effect off (its bypass);
 // the arrow folds a unit to a narrow spine, and a click on the spine opens it again. The wheel moves along the rack.
+// A unit that works on a signal but gets none is greyed; the helpers (chord, listen, bus-in...) have a tinted plate.
 // A right-click on a unit (off its dials and drawings, which have menus of their own) opens the node's presets.
 #pragma once
 

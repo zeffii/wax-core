@@ -109,7 +109,7 @@ bool showsInStrip(const GraphNode& node) {
 struct HeaderClick { bool fold = false, light = false, pick = false; };
 
 // The header: the light (effects only: it is their bypass), the node's name (click to pick it) and type, and the fold arrow.
-HeaderClick drawHeader(const GraphNode& node, bool hasLight, bool on, bool picked, ImVec2 min, float width, float scale) {
+HeaderClick drawHeader(const GraphNode& node, bool hasLight, bool on, bool picked, bool silent, ImVec2 min, float width, float scale) {
   HeaderClick click;
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const float height = kHeaderHeight * scale, middle = min.y + height / 2, textY = std::floor(middle - ImGui::GetTextLineHeight() / 2);
@@ -126,6 +126,7 @@ HeaderClick drawHeader(const GraphNode& node, bool hasLight, bool on, bool picke
   ImGui::SetCursorScreenPos(ImVec2(x, min.y));
   ImGui::InvisibleButton("##pick", ImVec2(std::max(1.0f, min.x + width - arrowW - x), height));
   click.pick = ImGui::IsItemClicked();
+  if (silent && ImGui::IsItemHovered()) ImGui::SetTooltip("No signal reaches its input.");
   dl->PushClipRect(min, ImVec2(min.x + width - arrowW, min.y + height), true);
   dl->AddText(ImVec2(x, textY), picked ? kAccent : on ? kText : kDimText, node.id.c_str());
   if (node.id != node.type) dl->AddText(ImVec2(x + ImGui::CalcTextSize(node.id.c_str()).x + 8 * scale, textY), on ? kSoft : kDimText, node.type.c_str());
@@ -140,10 +141,10 @@ HeaderClick drawHeader(const GraphNode& node, bool hasLight, bool on, bool picke
 }
 
 // A folded unit: its light and its name up the spine. True when clicked (it opens again).
-HeaderClick drawSpine(const GraphNode& node, bool hasLight, bool on, bool picked, ImVec2 min, ImVec2 max, float scale) {
+HeaderClick drawSpine(const GraphNode& node, bool hasLight, bool on, bool picked, bool silent, ImVec2 min, ImVec2 max, float scale) {
   HeaderClick click;
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  drawRackPlate(dl, min, max, 0, scale);
+  drawRackPlate(dl, min, max, 0, scale, isHelperNode(node.type));
   const float lightH = hasLight ? 22 * scale : 0;
   if (hasLight) {
     ImGui::SetCursorScreenPos(min);
@@ -159,6 +160,7 @@ HeaderClick drawSpine(const GraphNode& node, bool hasLight, bool on, bool picked
   const float up = drawTextUpwards(dl, foot, node.id, picked ? kAccent : on ? kText : kDimText);
   if (node.id != node.type) drawTextUpwards(dl, ImVec2(foot.x, foot.y - up - 8 * scale), node.type, on ? kSoft : kDimText);
   dl->PopClipRect();
+  if (silent) drawRackVeil(dl, min, max, scale);
   return click;
 }
 
@@ -252,7 +254,9 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   float x = 0;   // how far along the strip, from `origin`
 
+  const std::set<std::string> withoutSignal = nodesWithoutSignal(instrument->graph);
   for (const GraphNode* node : shown) {
+    const bool silent = withoutSignal.count(node->id) > 0;
     const NodeType& type = *types.find(node->type);
     ImGui::PushID(node->id.c_str());
     const std::string foldKey = instrumentId + "/" + node->id;
@@ -269,7 +273,7 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
       if (presetMenu(panel, doc, engine, *instrument, *node, unitMin, max)) result.paramsChanged = result.dataChanged = true;
     };
     if (state.folded.count(foldKey)) {
-      act(drawSpine(*node, hasLight, on, isPicked, unitMin, ImVec2(unitMin.x + kSpineWidth * scale, unitMin.y + unitHeight), scale));
+      act(drawSpine(*node, hasLight, on, isPicked, silent, unitMin, ImVec2(unitMin.x + kSpineWidth * scale, unitMin.y + unitHeight), scale));
       presets(ImVec2(unitMin.x + kSpineWidth * scale, unitMin.y + unitHeight));
       x += (kSpineWidth + kUnitGap) * scale;
       ImGui::PopID();
@@ -312,7 +316,7 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
     }
 
     // the parameters
-    if (!type.params.empty()) x += drawControls(state, result, doc, engine, instrumentId, *node, type, ImVec2(origin.x + x, top), layout, !on);
+    if (!type.params.empty()) x += drawControls(state, result, doc, engine, instrumentId, *node, type, ImVec2(origin.x + x, top), layout, !on || silent);
 
     // the drawings: one canvas each, edited here; the tools (point types, shapes, snap) are in the window
     const auto drawingCanvas = [&](const DrawingInfo& info, ImVec2 at, ImVec2 size) {
@@ -329,6 +333,7 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
         doc.apply(std::make_unique<SetDrawing>(instrumentId, node->id, info.name, bezier::toJson(spline)), edit.fold);
         result.dataChanged = true;
       }
+      if (silent) drawRackVeil(ImGui::GetWindowDrawList(), at, ImVec2(at.x + size.x, at.y + size.y), 0);
       ImGui::EndChild();
       ImGui::PopID();
     };
@@ -363,9 +368,10 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
       x += kButtonsWidth * scale;
     }
     const float unitWidth = std::max(std::ceil((x - unitStart) + 2 * scale), 120 * scale);
-    act(drawHeader(*node, hasLight, on, isPicked, unitMin, unitWidth, scale));
+    act(drawHeader(*node, hasLight, on, isPicked, silent, unitMin, unitWidth, scale));
+    if (silent) drawRackVeil(dl, unitMin, ImVec2(unitMin.x + unitWidth, unitMin.y + unitHeight), scale);
     layers.SetCurrentChannel(dl, 0);
-    drawRackPlate(dl, unitMin, ImVec2(unitMin.x + unitWidth, unitMin.y + unitHeight), kHeaderHeight * scale, scale);
+    drawRackPlate(dl, unitMin, ImVec2(unitMin.x + unitWidth, unitMin.y + unitHeight), kHeaderHeight * scale, scale, isHelperNode(node->type));
     layers.Merge(dl);
     presets(ImVec2(unitMin.x + unitWidth, unitMin.y + unitHeight));
     ImGui::PopID();

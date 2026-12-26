@@ -5,6 +5,7 @@
 #include <set>
 
 #include "app/units.h"
+#include "core/node_registry.h"
 
 namespace wax::app {
 namespace {
@@ -145,6 +146,47 @@ std::vector<const GraphNode*> signalOrder(const Graph& graph) {
     for (auto& [id, waiting] : waitsFor) waiting.erase(placed->id);
   }
   return order;
+}
+
+namespace {
+
+// The inputs a node cannot do its work without: the sound it changes, or the control signal of a node like range ("in").
+bool needsPort(const NodeType& type, const std::string& port) {
+  if (type.type == "genexpr" || port == "mod" || std::find(type.inputs.begin(), type.inputs.end(), port) == type.inputs.end()) return false;   // (a wire can also end at a parameter, "@mix")
+  const auto kind = type.kinds.find(port);
+  const bool audio = kind == type.kinds.end() || kind->second == PortKind::Audio || kind->second == PortKind::Stereo;
+  return audio || port == "in";
+}
+
+}  // namespace
+
+std::set<std::string> nodesWithoutSignal(const Graph& graph) {
+  std::map<std::string, const NodeType*> types;
+  std::set<std::string> without;   // every node that needs a signal, until one is found to reach it
+  for (const GraphNode& node : graph.nodes) {
+    const NodeType* type = builtinNodes().find(node.type);
+    types[node.id] = type;
+    if (type && std::any_of(type->inputs.begin(), type->inputs.end(), [&](const std::string& port) { return needsPort(*type, port); })) without.insert(node.id);
+  }
+  for (bool found = true; found;) {
+    found = false;
+    for (const Connection& wire : graph.connections) {
+      const std::size_t fromDot = wire.from.rfind('.'), toDot = wire.to.rfind('.');
+      if (fromDot == std::string::npos || toDot == std::string::npos) continue;
+      const std::string from = wire.from.substr(0, fromDot), to = wire.to.substr(0, toDot);
+      if (!without.count(to) || !types.count(from) || without.count(from) || !needsPort(*types[to], wire.to.substr(toDot + 1))) continue;
+      without.erase(to);
+      found = true;
+    }
+  }
+  return without;
+}
+
+bool isHelperNode(const std::string& nodeType) {
+  static const std::set<std::string> helpers = {"arp", "chord", "listen", "notetrig", "nsgroups",   // notes
+                                                "bus-in", "sidechain",                              // the sound of other instruments
+                                                "ctrl", "oscout", "msg", "glsl", "tempo"};          // the pattern, the outside, the song
+  return helpers.count(nodeType) > 0;
 }
 
 }  // namespace wax::app

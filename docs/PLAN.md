@@ -383,6 +383,13 @@ Gaps against the web's graph rail:
   Ctrl+Z / Ctrl+Y now also send parameters and drawings to the engine (before, an undone parameter kept sounding until the next edit).
 - Param view markers (2026-12-02): native now draws the web's song-tick lines on time/rate sliders (beat stronger, the one under the value lit, drag snaps, Alt frees; settings tickLines/tickSnap), the value in ticks, the Cmd id (blue stripe on the name), the exposed dot and the pattern hex. Log sliders now start at max/min >= 50 as on the web (was 100).
 
+## Rack: nodes without a signal, and helpers (native only)
+
+A unit whose node works on a signal but gets none (nothing wired into it, or only nodes that get none themselves) is greyed, with a tooltip on its
+name; it can still be edited. Pitch and mod inputs do not count, nor does the code node. The helpers (arp, chord, listen, notetrig, nsgroups,
+bus-in, sidechain, ctrl, oscout, msg, glsl, tempo) have a tinted plate: orange, or blue on a warm theme. Rules: `nodesWithoutSignal` and
+`isHelperNode` in src/app/rack_layout.cpp (tests: rack).
+
 ## Presets from the rack (native only)
 
 A right-click on a unit of the rack (its header, pictures, the free plate, or a folded spine; dials and drawings have right-clicks of their own)
