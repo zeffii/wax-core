@@ -14,8 +14,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 #include "core/js_math.h"
+#include "core/probe.h"
 #include "nodes/all_nodes.h"
 #include "nodes/shared_dsp.h"
 
@@ -27,7 +30,8 @@ enum class Stage { Attack, Held, Release };
 
 class Squelch final : public Node {
 public:
-  explicit Squelch(const NodeContext& context) : sr_(context.sampleRate), clock_(context.clock) {
+  explicit Squelch(const NodeContext& context) : sr_(context.sampleRate), clock_(context.clock), lamps_(context.heads) {
+    held_.reserve(1);
     attackStep_ = 1 / (0.003 * sr_);
     heldCoef_ = js::exp(-1 / (0.02 * sr_));
     envSmooth_ = 1 - js::exp(-1 / (0.002 * sr_));
@@ -72,7 +76,10 @@ public:
       gate_ = true;
       active_ = true;
       pending_ = false;
+      slidNote_ = sliding;
+      accentLamp_ = accFlag;
     }
+    reportNote();
     if (!active_) {
       std::fill(outLeft, outLeft + n, 0.0f);
       std::fill(outRight, outRight + n, 0.0f);
@@ -140,6 +147,18 @@ public:
   }
 
 private:
+  // For the lamps of its panel: the note held, when it changes (and while somebody looks).
+  void reportNote() {
+    if (!lamps_ || !lamps_->watched()) { reported_ = -1; return; }
+    const int now = gate_ ? heldNote() * 4 + (accentLamp_ ? 1 : 0) + (slidNote_ ? 2 : 0) : -2;
+    if (now == reported_) return;
+    held_.clear();
+    if (gate_) held_.push_back({heldNote(), now & 3, 0, 1});
+    lamps_->publish(held_);
+    reported_ = now;
+  }
+  int heldNote() const { return static_cast<int>(target_); }
+
   void clearFilter() {
     s_[0] = s_[1] = s_[2] = s_[3] = 0;
     dc_ = dcx_ = 0;
@@ -157,6 +176,10 @@ private:
   double vca_ = 0, velocity_ = 1, env_ = 0, envS_ = 0;
   bool accNote_ = false;
   double accEnv_ = 0, accCap_ = 0, accNow_ = 0;
+  std::shared_ptr<PlayheadProbe> lamps_;
+  std::vector<PlayheadVoice> held_;
+  int reported_ = -1;           // what was last told (-1: nothing yet, -2: no note)
+  bool accentLamp_ = false, slidNote_ = false;
   std::int64_t lastS_ = -1, lastA_ = -1;   // how often the Sld and Acc columns had been written at the last block
   double s_[4] = {0, 0, 0, 0};             // the ladder's four stages
   double dc_ = 0, dcx_ = 0;

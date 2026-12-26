@@ -23,6 +23,11 @@ inline constexpr float kRackRow = 57;   // the height of one row of controls, in
 // How wide a cell must be for a section's names (screen pixels).
 float rackCellWidth(const RackSection& section, float scale);
 
+// The mouse on a dial that is the last item: whether it moved it, the value it gives, and whether that belongs to the drag's undo step. The
+// caller applies it and sets drag.changed while the item is active.
+struct DialMove { bool moved = false; double value = 0; bool fold = false; };
+DialMove dragDial(RackDrag& drag, const Document& doc, const GraphNode& node, const ParamSpec& spec, double value);
+
 // Draws the control in the cell at `at`, `width` wide (all the cells it spans). True when something changed.
 bool drawRackParam(RackDrag& drag, Document& doc, const Engine& engine, const std::string& instrumentId, const GraphNode& node, const RackCell& cell,
                    ImVec2 at, float width, bool off);

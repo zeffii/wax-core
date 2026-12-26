@@ -207,7 +207,7 @@ float nodeStripHeight(const Document& doc, const std::string& instrumentId, floa
   return 0;
 }
 
-NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Document& doc, const Engine& engine, const std::string& instrumentId, ImVec2 areaMin, ImVec2 areaMax,
+NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Document& doc, const Engine& engine, LiveRing& ring, bool songPlays, const std::string& instrumentId, ImVec2 areaMin, ImVec2 areaMax,
                               const std::function<std::shared_ptr<SpectrumProbe>(const std::string& instrument, const std::string& node)>& probeOf) {
   NodeStripResult result;
   const Instrument* instrument = nullptr;
@@ -264,15 +264,16 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
     const auto bypass = std::find_if(type.params.begin(), type.params.end(), [](const ParamSpec& spec) { return spec.name == "bypass"; });
     const bool on = !hasLight || liveParam(engine, instrumentId, *node, *bypass) < 0.5;
     const ImVec2 unitMin(std::floor(origin.x + x), origin.y + 6 * scale);
+    const bool ownPanel = node->type == "squelch", inWindow = ownPanel && state.squelch.inWindow.count(foldKey) > 0;
     const auto act = [&](const HeaderClick& click) {
       if (click.pick) panel.node = node->id;
       if (click.light) { doc.apply(std::make_unique<SetParam>(instrumentId, node->id, "bypass", on ? 1 : 0)); result.paramsChanged = true; }
-      if (click.fold && !state.folded.erase(foldKey)) state.folded.insert(foldKey);
+      if (click.fold && !state.squelch.inWindow.erase(foldKey) && !state.folded.erase(foldKey)) state.folded.insert(foldKey);   // (a panel in a window comes back)
     };
     const auto presets = [&](ImVec2 max) {   // (a recalled preset can bring its drawings too)
       if (presetMenu(panel, doc, engine, *instrument, *node, unitMin, max)) result.paramsChanged = result.dataChanged = true;
     };
-    if (state.folded.count(foldKey)) {
+    if (inWindow || state.folded.count(foldKey)) {
       act(drawSpine(*node, hasLight, on, isPicked, silent, unitMin, ImVec2(unitMin.x + kSpineWidth * scale, unitMin.y + unitHeight), scale));
       presets(ImVec2(unitMin.x + kSpineWidth * scale, unitMin.y + unitHeight));
       x += (kSpineWidth + kUnitGap) * scale;
@@ -287,6 +288,12 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
     const float unitStart = x;
     const float top = unitMin.y + (kHeaderHeight + kPadding) * scale;
     x += kPadding * scale;
+
+    if (ownPanel) {   // a drawn front in place of the dials
+      const SquelchPanelFit fit = fitSquelchPanel(layout.contentHeight, scale);
+      if (drawSquelchPanel(state.squelch, doc, engine, ring, songPlays, instrumentId, *node, ImVec2(origin.x + x, top), fit)) result.paramsChanged = true;
+      x += squelchPanelWidth(fit.size) + (kPadding - 2) * scale;
+    }
 
     // the pictures
     if (hasResponse(node->type)) {
@@ -316,7 +323,7 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
     }
 
     // the parameters
-    if (!type.params.empty()) x += drawControls(state, result, doc, engine, instrumentId, *node, type, ImVec2(origin.x + x, top), layout, !on || silent);
+    if (!type.params.empty() && !ownPanel) x += drawControls(state, result, doc, engine, instrumentId, *node, type, ImVec2(origin.x + x, top), layout, !on || silent);
 
     // the drawings: one canvas each, edited here; the tools (point types, shapes, snap) are in the window
     const auto drawingCanvas = [&](const DrawingInfo& info, ImVec2 at, ImVec2 size) {

@@ -26,6 +26,13 @@ struct LiveCommand {
   char machine[kMachineName] = {};   // NoteOn: the machine to play it on (empty: the current one). Text of a fixed size, so the audio thread never allocates
 };
 
+// A note on a machine named by its id, whichever is the current one.
+inline LiveCommand noteOnFor(const std::string& machine, int note, double vel) {
+  LiveCommand command{LiveCommand::NoteOn, note, vel};
+  if (machine.size() < LiveCommand::kMachineName) std::copy(machine.begin(), machine.end(), command.machine);   // (the rest of the array is zeros)
+  return command;
+}
+
 // Many producers (the MIDI thread, the terminal) and one consumer (the audio callback). The callback never waits:
 // only the producers take the little spin lock.
 class LiveRing {

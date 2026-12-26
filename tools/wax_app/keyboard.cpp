@@ -4,6 +4,11 @@
 
 namespace wax::tool {
 
+void pauseSong(Session* session) {
+  session->pausedAt = session->player->tick();
+  session->player->ring().push({LiveCommand::Stop, 0, 1});
+}
+
 KeyFocus keyFocusOf(const Session& session) {
   KeyFocus focus;
   focus.sequenceCaret = session.edit && session.screen == Screen::Song;
@@ -95,7 +100,7 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
     if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket, false)) octave = std::max(0, octave - 1);
     if (ImGui::IsKeyPressed(ImGuiKey_RightBracket, false)) octave = std::min(9, octave + 1);
     if (ImGui::IsKeyPressed(ImGuiKey_Pause, false)) {   // pause, or carry on from the pause
-      if (player.playing()) { session->pausedAt = player.tick(); player.ring().push({LiveCommand::Stop, 0, 1}); }
+      if (player.playing()) pauseSong(session);
       else if (session->pausedAt >= 0) { player.ring().push({LiveCommand::Play, session->pausedAt, 1}); session->pausedAt = -1; }
     }
     if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) { player.ring().push({LiveCommand::Play, std::max(0, session->pausedAt), 1}); session->pausedAt = -1; }

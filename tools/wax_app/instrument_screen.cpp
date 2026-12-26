@@ -96,7 +96,7 @@ void drawInstrumentScreen(FrameContext& f) {
   if (session->showKeys) { ImGui::SameLine(0, 8 * scale); app::drawShortcutSheet("instkeys", app::instrumentShortcuts(), 0, 0); }
   const bool panelChanged = app::drawParamPanel(session->panel, doc, player.engine(), laneInstrument, graphMin, graphMax);   // the parameters float over the graph
   const bool dockChanged = app::drawExposedDock(session->panel, doc, player.engine(), laneInstrument, graphMin, graphMax);   // the exposed ones at its left
-  const app::NodeStripResult stripResult = app::drawNodeStrip(session->strip, session->panel, doc, player.engine(), laneInstrument, graphMin, fullMax, session->graphView.probeOf);   // the node UIs along its bottom
+  const app::NodeStripResult stripResult = app::drawNodeStrip(session->strip, session->panel, doc, player.engine(), player.ring(), playing, laneInstrument, graphMin, fullMax, session->graphView.probeOf);   // the node UIs along its bottom
   if (stripResult.dataChanged) syncData(doc, player.engine());
   const bool pictureChanged = std::exchange(session->graphView.paramEdited, false);   // a dot dragged in a response picture
   if (panelChanged || dockChanged || pictureChanged || stripResult.paramsChanged) {

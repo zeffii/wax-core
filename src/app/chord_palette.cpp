@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <memory>
 
 #include "app/chord_fitness.h"
@@ -38,9 +37,7 @@ void sound(ChordPalette& palette, const Project& project, const ChordNotes& chor
   letGo(palette, ring);
   const Lane* lane = laneNamed(project, palette.lane);
   if (!lane) return;
-  LiveCommand command{LiveCommand::NoteOn, 0, 0.8};
-  if (lane->instrument.size() < LiveCommand::kMachineName) std::strcpy(command.machine, lane->instrument.c_str());
-  for (const int note : chord) { command.note = note; ring.push(command); }
+  for (const int note : chord) ring.push(noteOnFor(lane->instrument, note, 0.8));
   palette.sounding = chord;
   palette.soundedAt = ImGui::GetTime();
 }

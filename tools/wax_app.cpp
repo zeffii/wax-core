@@ -516,6 +516,16 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     if (!problems.empty()) session->presetPopup.message = problems.front();
   }
   if (!session->presetPopup.message.empty()) session->editStatus = std::exchange(session->presetPopup.message, std::string());
+  if (app::drawSquelchWindows(session->strip.squelch, doc, player.engine(), player.ring(), playing, session->screen != Screen::Sample)) {   // squelch panels taken out of the rack
+    syncParams(doc, player.engine());
+    std::vector<std::string> problems = syncGraphs(doc, player.engine());
+    for (const std::string& problem : syncLanes(doc, player.engine())) problems.push_back(problem);
+    if (!problems.empty()) session->editStatus = problems.front();
+  }
+  if (std::exchange(session->strip.squelch.runStop, false)) {   // a squelch panel's RUN / STOP: the song's
+    if (playing) pauseSong(session);
+    else { player.ring().push({LiveCommand::Play, std::max(0, session->pausedAt), 1}); session->pausedAt = -1; }
+  }
   {   // the Chord Palette (native only): Ctrl+Alt+C opens and closes it over the Pattern screen
     app::ChordPalette& palette = session->chordPalette;
     const bool here = session->screen == Screen::Pattern;

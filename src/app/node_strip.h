@@ -21,6 +21,7 @@
 #include "app/node_response.h"
 #include "app/param_panel.h"
 #include "app/rack_params.h"
+#include "app/squelch_panel.h"
 #include "core/probe.h"
 #include "edit/document.h"
 #include "engine/engine.h"
@@ -29,6 +30,7 @@ namespace wax::app {
 
 struct NodeStripState {
   RackDrag dial;                                 // the dial being dragged
+  SquelchPanelState squelch;                     // the squelch nodes' own panels, in the rack or in windows
   std::set<std::string> folded;                  // the units folded to a spine ("instrument/node"), while the program runs
   std::map<std::string, EnvelopeView> views;     // one per drawing ("node/drawing"): the chosen anchor, snap and so on
   ResponseHandles response;                      // what the mouse can take hold of in the pictures drawn this frame
@@ -51,7 +53,7 @@ bool hasStripUi(const std::string& nodeType);
 
 // Draws the strip over the bottom of the graph area `areaMin`..`areaMax`. `panel` is where the editor buttons leave their requests and which
 // node is picked; `probeOf` gives the live pictures their audio.
-NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Document& doc, const Engine& engine, const std::string& instrumentId, ImVec2 areaMin, ImVec2 areaMax,
+NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Document& doc, const Engine& engine, LiveRing& ring, bool songPlays, const std::string& instrumentId, ImVec2 areaMin, ImVec2 areaMax,
                               const std::function<std::shared_ptr<SpectrumProbe>(const std::string& instrument, const std::string& node)>& probeOf);
 
 }  // namespace wax::app

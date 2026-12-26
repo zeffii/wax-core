@@ -47,6 +47,7 @@ private:
 // Where each sounding voice of a sampler channel is in its sample, for the playheads of its window: the audio thread publishes now and then
 // (while someone is watching), the window thread reads. The same give-and-take as the spectrum probe.
 struct PlayheadVoice {
+  // (the squelch node reports the one note it holds: its number in `uid`, and in `slot` 1 for an accent, 2 for a slide)
   int uid = 0;        // a number for each note, so a playhead keeps its colour
   int slot = 0;       // the sample slot it plays
   double frame = 0;   // where it is, in frames of the bank sample

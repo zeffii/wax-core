@@ -30,6 +30,7 @@ The old `--it`, `--xm` and `--samples` still work. The exit code is the number o
 | orrery | tests/orrery_tests.cpp | the orrery synth (native only): phase resets, clicks, mono, aliasing |
 | rack | tests/rack_tests.cpp | the node strip's layout: every parameter of every node once, which control it gets, the units in signal order |
 | chordpalette | tests/chord_palette_tests.cpp | the song's list of chords: a row's notes, saving, pasting (more note columns, notes let go), hearing one on another machine |
+| squelchpanel | tests/squelch_panel_tests.cpp | what the squelch node tells its panel's lamps, and that being watched does not change its sound |
 | render-* | tests/render_tests.cpp | each song in tests/songs rendered and compared with what the web app made of it; grouped by what it exercises (synths, effects, spectral, reverb, control, genexpr, samplers, channels, songs) |
 | threads | tests/render_tests.cpp | the same song on one thread and on four |
 

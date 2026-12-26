@@ -39,6 +39,21 @@ double draggedValue(RackDrag& drag, const Document& doc, const GraphNode& node, 
 
 }  // namespace
 
+DialMove dragDial(RackDrag& drag, const Document& doc, const GraphNode& node, const ParamSpec& spec, double value) {
+  DialMove move;
+  move.value = value;
+  if (ImGui::IsItemActivated()) drag = {paramToUnit(spec, value), false};
+  if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+    move.value = spec.def;
+    drag = {paramToUnit(spec, spec.def), false};
+  } else if (ImGui::IsItemActive() && ImGui::GetIO().MouseDelta.y != 0) {
+    move.value = draggedValue(drag, doc, node, spec, ImGui::GetStyle().FontScaleDpi);
+    move.fold = drag.changed;
+  }
+  move.moved = move.value != value;
+  return move;
+}
+
 float rackCellWidth(const RackSection& section, float scale) {
   float width = kSmallestCell * scale;
   for (const RackCell& cell : section.cells) width = std::max(width, (ImGui::CalcTextSize(cell.label.c_str()).x + 6 * scale) / static_cast<float>(cell.span));
@@ -69,14 +84,9 @@ bool drawRackParam(RackDrag& drag, Document& doc, const Engine& engine, const st
 
   // ---- the control ----
   if (cell.control == RackControl::Dial) {
-    if (ImGui::IsItemActivated()) drag = {paramToUnit(spec, value), false};
-    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-      next = spec.def;
-      drag = {paramToUnit(spec, next), false};
-    } else if (active && ImGui::GetIO().MouseDelta.y != 0) {
-      next = draggedValue(drag, doc, node, spec, scale);
-      fold = drag.changed;
-    }
+    const DialMove move = dragDial(drag, doc, node, spec, value);
+    next = move.value;
+    fold = move.fold;
     drawRackDial(dl, ImVec2(middle, controlY), static_cast<float>(paramToUnit(spec, next)), isBipolar(spec), look);
   } else if (cell.control == RackControl::Toggle) {
     const bool on = value - spec.min >= 0.5;

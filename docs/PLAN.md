@@ -390,6 +390,17 @@ name; it can still be edited. Pitch and mod inputs do not count, nor does the co
 bus-in, sidechain, ctrl, oscout, msg, glsl, tempo) have a tinted plate: orange, or blue on a warm theme. Rules: `nodesWithoutSignal` and
 `isHelperNode` in src/app/rack_layout.cpp (tests: rack).
 
+## Squelch panel (native only)
+
+The squelch node has a drawn front (`src/app/squelch_panel.*`) in place of dials: its author's own strokes, as fine lines on one flat grey, with the
+lettering (`squelch_panel_lines.inc`). Its three kinds of knob are their own strokes too, drawn turned, and used on this panel only. Slide, drive and
+release sit where the drawing has tempo, group and mode; RUN / STOP is the song's; DOWN and UP move the keys by an octave; the other buttons are
+only drawn. In the rack it is the knobs alone; the keyboard joins when the strip is tall enough to show it at 0.6 of the drawing's size
+(`fitSquelchPanel`). The button by the name moves it to a window (always with the keyboard, any screen but Sample; the unit folds to its spine) and
+back; so do the window's X and a click on the spine. Knobs behave as the rack's dials do (`dragDial`), a pattern column's name is orange, and a
+knob under the mouse shows its value for its name. Keys play the machine (drag across them); lamps show the note held, its accent and slide, which the
+node reports through its PlayheadProbe while somebody looks. Acc and Sld have no knob: their lamps have the right-click menu.
+
 ## Presets from the rack (native only)
 
 A right-click on a unit of the rack (its header, pictures, the free plate, or a folded spine; dials and drawings have right-clicks of their own)
