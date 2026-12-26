@@ -1,6 +1,6 @@
 // The code lane editor beside the pattern grid (port of webtracker src/live/panel.js): while the caret is in a code lane it shows the
 // clip under the caret, each track in its own colour, and while the song plays the steps sounding now are lit. Ctrl+Enter applies
-// the code (one undo step), Esc goes back to the grid; a mistake marks its line and the last code that worked keeps playing.
+// the code (one undo step) and the caret stays, Tab or Esc goes back to the grid; a mistake marks its line and the last code that worked keeps playing.
 #pragma once
 
 #include <string>
@@ -19,7 +19,7 @@ struct CodePanel {
   Json result;                     // what the applied code makes (steps, tracks, error, problems)
   std::string resultFor;           // (the code and the parameters it was compiled with)
   bool wantFocus = false;          // Enter in the grid: the text box takes the keys
-  bool leave = false;              // Esc in the text box: the grid takes the keys again (the caller hands them over)
+  bool leave = false;              // Tab or Esc in the text box: the grid takes the keys again (the caller hands them over)
 };
 
 // Whether a lane of the project plays a code machine.

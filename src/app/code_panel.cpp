@@ -8,7 +8,7 @@
 #include "app/widgets.h"
 #include "app/config.h"
 #include "codelane/live_js.h"
-#include "imgui_internal.h"   // (ClearActiveID: Esc hands the keys back to the grid)
+#include "imgui_internal.h"   // (ClearActiveID: Tab and Esc hand the keys back to the grid)
 #include "edit/sequence_ops.h"
 
 namespace wax::app {
@@ -62,10 +62,19 @@ std::vector<Kind> classify(const std::string& code) {
   return kind;
 }
 
-// Tab types two spaces, as in the web app.
-int tabAsSpaces(ImGuiInputTextCallbackData* data) {
-  if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter && data->EventChar == '\t') { data->InsertChars(data->CursorPos, "  "); return 1; }
-  return 0;
+bool ctrlEnterPressed() {
+  const ImGuiIO& io = ImGui::GetIO();
+  return (io.KeyCtrl || io.KeySuper) && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
+}
+
+// The keys the panel handles itself type nothing: Tab leaves the box, Ctrl+Enter applies the code. (A tab in pasted text becomes a space.)
+int keepPanelKeysOut(ImGuiInputTextCallbackData* data) {
+  if (data->EventFlag != ImGuiInputTextFlags_CallbackCharFilter) return 0;
+  if (data->EventChar == '\t') {
+    if (ImGui::IsKeyPressed(ImGuiKey_Tab)) return 1;
+    data->EventChar = ' ';
+  }
+  return data->EventChar == '\n' && ctrlEnterPressed() ? 1 : 0;
 }
 
 void load(CodePanel& p, const std::string& code) {
@@ -122,8 +131,10 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_InputTextCursor, kText);
   if (p.wantFocus) { ImGui::SetKeyboardFocusHere(); p.wantFocus = false; }
-  const ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackCharFilter;
-  ImGui::InputTextMultiline("##clipcode", p.buffer.data(), p.buffer.size(), ImVec2(-1, boxHeight), flags, tabAsSpaces, nullptr);
+  // ImGui's box lets go of the keys on Ctrl+Enter unless that key is its new line, so it is made one (and the filter drops it): the caret stays in the code.
+  ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackCharFilter;
+  if (ctrlEnterPressed()) flags |= ImGuiInputTextFlags_CtrlEnterForNewLine;
+  ImGui::InputTextMultiline("##clipcode", p.buffer.data(), p.buffer.size(), ImVec2(-1, boxHeight), flags, keepPanelKeysOut, nullptr);
   ImGui::PopStyleColor(2);
   ImGuiWindow* box = ImGui::FindWindowByName((std::string(ImGui::GetCurrentWindow()->Name) + "/##clipcode_" + [] { char id[16]; std::snprintf(id, sizeof id, "%08X", ImGui::GetID("##clipcode")); return std::string(id); }()).c_str());
   const std::string now = p.buffer.data();
@@ -190,7 +201,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
       if (now != held) { doc.apply(std::make_unique<SetClipCode>(laneId, clip->id, now)); applied = true; }
       p.applied = now;
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { ImGui::ClearActiveID(); p.leave = true; }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || (!io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Tab, false))) { ImGui::ClearActiveID(); p.leave = true; }
   }
 
   // what the code makes: a mistake (the last code that worked keeps playing), the problems, or how many tracks
@@ -210,7 +221,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
     const std::size_t n = r.value("tracks", Json::array()).size();
     ImGui::TextColored(dim, "%zu track%s", n, n == 1 ? "" : "s");
   } else ImGui::NewLine();
-  ImGui::TextColored(dim, "Ctrl+Enter apply   Esc grid");
+  ImGui::TextColored(dim, "Ctrl+Enter apply   Tab, Esc grid");
   ImGui::SameLine();
   helpMark("One cycle is one bar. Each const that holds a pattern with a machine is a track: s(\"kick*4\") plays the machine kick, note(\"c2 eb2\").sound(\"bass\") notes on bass, "
            "chord(\"<F#3:m7 D3:maj7>\") chords. In the strings: ~ rest, [a b] one step, <a b> one per cycle, *2 /2, (3,8) Euclidean, ? sometimes, @2 wider, !2 twice, , layers. "
