@@ -385,7 +385,7 @@ export function chordNotes(token) {
 export const LIBRARY = {
   s: control('s', String), sound: control('s', String),
   note: control('note', P.toNote), n: control('note', P.toNote),
-  chord: control('notes', chordNotes),
+  chord: pat => P.asPattern(pat).fmap(v => ({ notes: chordNotes(v), chord: String(v) })),   // (its name goes along, for the timeline)
   seq: P.seq, fastcat: P.fastcat, cat: P.cat, slowcat: P.slowcat, stack: P.stack, timecat: P.timecat, silence: P.silence, pure: P.pure, mini: P.mini,
   sine: P.sine, cosine: P.cosine, saw: P.saw, isaw: P.isaw, tri: P.tri, square: P.square, rand: P.rand, ramp: P.ramp,
   fast: curried('fast'), slow: curried('slow'), early: curried('early'), late: curried('late'), degradeBy: curried('degradeBy'),
@@ -474,7 +474,8 @@ export function evaluate(code) {
 // `resolve(machine, name)` gives { slot, min, max } for a parameter ("cutoff" or "filt1.cutoff") of a machine, or throws;
 // `machines` is the set of machine ids there are. Returns { events, steps, problems } with events sorted by time:
 //   { at, type: 'on' | 'off' | 'param', machine, note, vel, track, slot, value }
-// and steps (for the editor): { track, at, end, locs } with `at` and `end` in ticks.
+// and steps (for the editor): { track, at, end, locs } with `at` and `end` in ticks, and for a step that plays also
+// { machine, notes, off, vel, chord } (`off`: when it is let go; `chord`: its name as written).
 export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit = 50000 }) {
   const events = [], steps = [], problems = [];
   const cycles = ticks / barTicks;
@@ -487,7 +488,8 @@ export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit =
       const v = h.value && typeof h.value === 'object' ? h.value : { s: String(h.value) };
       const at = h.whole[0] * barTicks, end = h.whole[1] * barTicks;
       if (at >= ticks) continue;
-      steps.push({ track: t, at, end, locs: h.locs });
+      const step = { track: t, at, end, locs: h.locs };
+      steps.push(step);
       const machine = v.s;
       if (!machine) { problem(track, 'plays no machine: add .sound("name of a machine")'); continue; }
       if (!machines.has(machine)) { problem(track, `"${machine}" is not a machine in this song`); continue; }
@@ -501,12 +503,14 @@ export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit =
         events.push({ at, type: 'param', machine, slot: target.slot, value: clamp(Number(value), target.min, target.max), track: t });
       }
       const notes = Array.isArray(v.notes) ? v.notes : [v.note ?? 60];
-      const vel = Math.max(0, Math.min(1, (v.velocity ?? 1) * (v.gain ?? 1)));
+      const vel = Math.max(0, Ma)js",
+R"js(th.min(1, (v.velocity ?? 1) * (v.gain ?? 1)));
       const length = Math.max(0.05, (end - at) * (v.gate ?? 1));
+      Object.assign(step, { machine, notes: [], off: Math.min(ticks, at + length), vel, ...(v.chord ? { chord: v.chord } : {}) });
       for (const n0 of notes) {
         const note = Math.round(Number(n0) + Number(v.transpose ?? 0));
-        if (!Number.isFinite(note)js",
-R"js() || note < 0 || note > 127) { problem(track, `note ${n0} is out of range`); continue; }
+        if (!Number.isFinite(note) || note < 0 || note > 127) { problem(track, `note ${n0} is out of range`); continue; }
+        step.notes.push(note);
         events.push({ at, type: 'on', machine, note, vel, track: t });
         events.push({ at: Math.min(ticks, at + length), type: 'off', machine, note, track: t });
       }
@@ -636,7 +640,64 @@ export function livePayload(lane, { songLength, barTicks, instruments, resolve, 
   return out;
 }
 )js", nullptr};
-const char* const kLiveModule3[] = {R"js(// Chords for the script engine: chord names to notes, roman numerals to chord names, the circle of fifths, and a small
+const char* const kLiveModule3[] = {R"js(// What a clip of code plays, laid out as a timeline: a row for each track (one per machine when a track plays several), a block for
+// each note, as long as the note is held. The notes of a chord share the chord's own colour, in every track that plays that chord
+// (an arpeggio too); everything else has its track's colour, the one its code has in the editor.
+//
+// Pure functions, no page: the web app draws the result on a canvas (timelineview.js), the native app with its own drawing.
+
+export const TRACK_HEX = ['#e8c547', '#8fd14f', '#3fc9b0', '#4aa8f0', '#9b8cf2', '#e070c8', '#f06a6a', '#f0a050'];   // (index.html's .lv-t0 to .lv-t7)
+
+// The nth chord's colour: each a golden angle round the colour wheel from the last, so neighbours in a progression look different.
+export function chordHex(n) {
+  const h = (205 + n * 137.5) % 360, s = 0.62, l = 0.64, a = s * Math.min(l, 1 - l);
+  const channel = k => { const x = (k + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(x - 3, 9 - x, 1)))).toString(16).padStart(2, '0'); };
+  return `#${channel(0)}${channel(8)}${channel(4)}`;
+}
+
+// steps, tracks: what compileClip gives. Returns { rows }, a row being
+//   { label, track, muted, lo, hi, chords, blocks: [{ at, end, notes, vel, colour, chord }] }
+// with `at` and `end` in ticks from the clip's start, lo and hi the row's lowest and highest note, `chords` whether it plays whole chords.
+export function timeline({ steps = [], tracks = [] }) {
+  const colourOf = new Map();   // a chord as it is written -> its colour
+  const chordColour = name => { if (!colourOf.has(name)) colourOf.set(name, chordHex(colourOf.size)); return colourOf.get(name); };
+  const rows = [];
+  tracks.forEach((track, t) => {
+    const played = steps.filter(s => s.track === t && s.notes?.length);
+    const machines = [...new Set(played.map(s => s.machine))];
+    if (!machines.length) { if (track.muted) rows.push({ label: track.name, track: t, muted: true, lo: 0, hi: 0, chords: false, blocks: [] }); return; }
+    for (const machine of machines) {
+      const blocks = played.filter(s => s.machine === machine)
+        .map(s => ({ at: s.at, end: s.off, notes: s.notes, vel: s.vel, colour: s.chord ? chordColour(s.chord) : TRACK_HEX[t % TRACK_HEX.length], chord: s.chord ?? '' }));
+      const notes = blocks.flatMap(b => b.notes);
+      rows.push({
+        label: machines.length > 1 ? `${track.name} ${machine}` : track.name, track: t, muted: false,
+        lo: notes.reduce((a, b) => Math.min(a, b)), hi: notes.reduce((a, b) => Math.max(a, b)),
+        chords: blocks.some(b => b.chord && b.notes.length > 1), blocks,
+      });
+    }
+  });
+  return { rows };
+}
+
+// How tall each row is, to fit `room` pixels: a row with one pitch is one line, a row with several is three (and a line more for the chords' names).
+export function rowHeights(rows, room, line = 16) {
+  const lines = rows.map(r => (r.lo === r.hi ? 1 : 3) + (r.chords ? 0.7 : 0));
+  const unit = Math.min(line, room / Math.max(1, lines.reduce((a, b) => a + b, 0)));
+  return lines.map(n => n * unit);
+}
+
+const NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
+const noteName = n => `${NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
+
+// What a block is, in a line: "pad  C3:m9  C-3 D#3 G-3   bar 0, beat 1   4 beats"
+export function describe(row, block, { barTicks, beatTicks }) {
+  const beat = block.at % barTicks / beatTicks + 1, long = (block.end - block.at) / beatTicks, tidy = x => String(Math.round(x * 100) / 100);
+  const pitch = row.lo === row.hi ? '' : `  ${block.notes.map(noteName).join(' ')}`;
+  return `${row.label}${block.chord ? `  ${block.chord}` : ''}${pitch}   bar ${Math.floor(block.at / barTicks)}, beat ${tidy(beat)}   ${tidy(long)} beat${tidy(long) === '1' ? '' : 's'} long`;
+}
+)js", nullptr};
+const char* const kLiveModule4[] = {R"js(// Chords for the script engine: chord names to notes, roman numerals to chord names, the circle of fifths, and a small
 // progression generator. Plain functions with no DOM. A "name" is what the chord node reads ("Am7", "F#13sus", "C/E");
 // notes are MIDI numbers, which the script library turns into tracker notes (60 is the written C-4).
 import { parseChord, chordNotes } from '../seq/chordname.js';
@@ -942,7 +1003,7 @@ export function leadsHome(name, key = 'C', mode = 'major', o = {}) {
   return n !== null && resolves(set.table, set.home).includes(n);
 }
 )js", nullptr};
-const char* const kLiveModule4[] = {R"js(// Chord names to notes: "F# 13sus", "Eb 9sus4", "E min9(11)", "G Major 7th", "Db 7#9(no5)", "C/E".
+const char* const kLiveModule5[] = {R"js(// Chord names to notes: "F# 13sus", "Eb 9sus4", "E min9(11)", "G Major 7th", "Db 7#9(no5)", "C/E".
 // The name is read left to right in small pieces (see PIECES); each piece changes one part of the chord: the third, the
 // fifth, the seventh, how far the stack of extensions goes, or an added, altered or left-out note. The notes are then
 // the distances in semitones above the root, so the same chord can be placed in any octave.
@@ -1105,10 +1166,11 @@ export function chordNotes(chord, { octave = 4, inversion = 0, max = 8 } = {}) {
   return notes;
 }
 )js", nullptr};
-const char* const kLiveModule5[] = {R"js(// The native app's door into the web app's code lanes (webtracker src/live/): the same pattern language, run by QuickJS
+const char* const kLiveModule6[] = {R"js(// The native app's door into the web app's code lanes (webtracker src/live/): the same pattern language, run by QuickJS
 // (src/codelane/live_js.cpp). Each function takes and returns JSON text, so the C++ side needs no JS objects.
 import { livePayload, paramResolver, compiled, starterCode } from './live/lanes.js';
 import { LIBRARY } from './live/compile.js';
+import { timeline, describe } from './live/timeline.js';
 
 const lastGood = new Map();   // "lane/clip" -> the last code of a clip that worked (a mistake keeps it playing, as in the web app)
 let tableKey = null, table = null;
@@ -1133,7 +1195,7 @@ globalThis.waxLivePayload = (laneText, optionsText) => {
   return JSON.stringify({ targets: p.targets, at: [...p.at], type: [...p.type], target: [...p.target], note: [...p.note], vel: [...p.vel], track: [...p.track], slot: [...p.slot], value: [...p.value], start: [...p.start] });
 };
 
-// What a clip's code makes, for the editor: { steps, tracks, error, problems }. o as above, with `ticks` (the clip's length) and
+// What a clip's code makes, for the editor: { steps, tracks, error, problems, rows (its timeline) }. o as above, with `ticks` (the clip's length), `beatTicks` and
 // `lane`, `clip` (so the last code that worked can stand in for a mistake's colours).
 globalThis.waxCompileClip = (code, optionsText) => {
   const o = JSON.parse(optionsText);
@@ -1141,7 +1203,9 @@ globalThis.waxCompileClip = (code, optionsText) => {
   const r = compiled(code, { ticks: o.ticks, barTicks: o.barTicks, machines, resolve: resolverOf(o), epoch: o.epoch });
   const good = lastGood.get(`${o.lane}/${o.clip}`);
   const shown = r.error && good !== undefined ? compiled(good, { ticks: o.ticks, barTicks: o.barTicks, machines, resolve: resolverOf(o), epoch: o.epoch }) : r;
-  return JSON.stringify({ steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
+  const size = { barTicks: o.barTicks, beatTicks: o.beatTicks };
+  const rows = timeline(shown).rows.map(row => ({ ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
+  return JSON.stringify({ rows, steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
 };
 
 // A new clip's code, for the machines of the song (a JSON list of their ids).
@@ -1149,4 +1213,4 @@ globalThis.waxStarterCode = machinesText => starterCode(JSON.parse(machinesText)
 // The names the pattern language gives a script (the editor shows them bold).
 globalThis.waxLibraryNames = () => JSON.stringify(Object.keys(LIBRARY));
 )js", nullptr};
-const struct { const char* name; const char* const* text; } kLiveModules[] = {{"live/pattern.js", kLiveModule0}, {"live/compile.js", kLiveModule1}, {"live/lanes.js", kLiveModule2}, {"script/chords.js", kLiveModule3}, {"seq/chordname.js", kLiveModule4}, {"native.js", kLiveModule5}};
+const struct { const char* name; const char* const* text; } kLiveModules[] = {{"live/pattern.js", kLiveModule0}, {"live/compile.js", kLiveModule1}, {"live/lanes.js", kLiveModule2}, {"live/timeline.js", kLiveModule3}, {"script/chords.js", kLiveModule4}, {"seq/chordname.js", kLiveModule5}, {"native.js", kLiveModule6}};

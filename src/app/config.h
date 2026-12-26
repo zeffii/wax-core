@@ -46,6 +46,7 @@ struct Settings {
   std::vector<std::string> pinnedMachines;   // the machines whose parameter windows are kept open (the web's floatPins); one that is not in the song is skipped
   std::string uiFont = "plex";     // the UI's typeface: "proggy" or "plex" (IBM Plex Mono)
   bool sampleStrip = true;     // the Instrument screen's strip of sample pictures (graph toolbar)
+  bool codeTimeline = true;    // the code lane editor shows its timeline under the code
   bool delayComp = true;       // delay compensation (as the web's Config, Playing): quicker paths wait for the slowest
   bool panelBorders = true;    // the floating parameter panels have a hairline border
   bool tintPatterns = true;    // the Pattern screen tints each pattern's rows with the pattern's colour

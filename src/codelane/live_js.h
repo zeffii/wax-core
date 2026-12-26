@@ -33,7 +33,7 @@ std::shared_ptr<const Events> laneEvents(const Project& project, const Lane& lan
 
 // What a clip's code makes, for the editor: { steps: [{ track, at, end, locs: [[from, to]] }], tracks: [{ name, lines, muted }],
 // error: null | { message, line }, problems: [{ track, line, message }], shownTracks (the tracks to colour: the last code that worked
-// while this one has a mistake), lastGood }. `ticks`: the clip's length.
+// while this one has a mistake), lastGood, rows (the timeline: see app/code_timeline.h) }. `ticks`: the clip's length.
 Json compileClip(const Project& project, const ParamRegistry& registry, const std::string& laneId, const std::string& clipId, const std::string& code, int ticks);
 
 // A new clip's code (it plays the first of the song's machines), as the web app writes it.

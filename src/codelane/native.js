@@ -2,6 +2,7 @@
 // (src/codelane/live_js.cpp). Each function takes and returns JSON text, so the C++ side needs no JS objects.
 import { livePayload, paramResolver, compiled, starterCode } from './live/lanes.js';
 import { LIBRARY } from './live/compile.js';
+import { timeline, describe } from './live/timeline.js';
 
 const lastGood = new Map();   // "lane/clip" -> the last code of a clip that worked (a mistake keeps it playing, as in the web app)
 let tableKey = null, table = null;
@@ -26,7 +27,7 @@ globalThis.waxLivePayload = (laneText, optionsText) => {
   return JSON.stringify({ targets: p.targets, at: [...p.at], type: [...p.type], target: [...p.target], note: [...p.note], vel: [...p.vel], track: [...p.track], slot: [...p.slot], value: [...p.value], start: [...p.start] });
 };
 
-// What a clip's code makes, for the editor: { steps, tracks, error, problems }. o as above, with `ticks` (the clip's length) and
+// What a clip's code makes, for the editor: { steps, tracks, error, problems, rows (its timeline) }. o as above, with `ticks` (the clip's length), `beatTicks` and
 // `lane`, `clip` (so the last code that worked can stand in for a mistake's colours).
 globalThis.waxCompileClip = (code, optionsText) => {
   const o = JSON.parse(optionsText);
@@ -34,7 +35,9 @@ globalThis.waxCompileClip = (code, optionsText) => {
   const r = compiled(code, { ticks: o.ticks, barTicks: o.barTicks, machines, resolve: resolverOf(o), epoch: o.epoch });
   const good = lastGood.get(`${o.lane}/${o.clip}`);
   const shown = r.error && good !== undefined ? compiled(good, { ticks: o.ticks, barTicks: o.barTicks, machines, resolve: resolverOf(o), epoch: o.epoch }) : r;
-  return JSON.stringify({ steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
+  const size = { barTicks: o.barTicks, beatTicks: o.beatTicks };
+  const rows = timeline(shown).rows.map(row => ({ ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
+  return JSON.stringify({ rows, steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
 };
 
 // A new clip's code, for the machines of the song (a JSON list of their ids).

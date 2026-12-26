@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "app/code_timeline.h"
 #include "core/node.h"   // Json
 #include "edit/document.h"
 #include "engine/engine.h"
@@ -18,6 +19,7 @@ struct CodePanel {
   std::string applied;             // the clip's code as it was loaded or last applied
   Json result;                     // what the applied code makes (steps, tracks, error, problems)
   std::string resultFor;           // (the code and the parameters it was compiled with)
+  std::vector<TimelineRow> rows;   // the timeline of what plays
   bool wantFocus = false;          // Enter in the grid: the text box takes the keys
   bool leave = false;              // Tab or Esc in the text box: the grid takes the keys again (the caller hands them over)
 };

@@ -117,16 +117,24 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   // what the applied code makes (compiled again when it or the machines' parameters change)
   const int ticks = static_cast<int>(clip->rows.size());
   const std::string key = std::to_string(engine.registry().size()) + "/" + std::to_string(ticks) + "/" + p.applied;
-  if (key != p.resultFor) { p.result = codelane::compileClip(project, engine.registry(), laneId, clip->id, p.applied, ticks); p.resultFor = key; }
+  if (key != p.resultFor) { p.result = codelane::compileClip(project, engine.registry(), laneId, clip->id, p.applied, ticks); p.rows = readTimeline(p.result.value("rows", Json::array())); p.resultFor = key; }
   const Json& r = p.result;
 
   // the head: whose clip it is, and whether the text is the code playing
   ImGui::TextColored(dim, "%s - %s", laneId.c_str(), clip->name.c_str());
   if (!clean) { ImGui::SameLine(0, 16 * ImGui::GetStyle().FontScaleDpi); ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAccent), "edited - Ctrl+Enter applies"); }
+  {   // the timeline on or off, at the right
+    const float width = ImGui::CalcTextSize("timeline").x;
+    ImGui::SameLine(std::max(0.0f, ImGui::GetContentRegionMax().x - width));
+    if (textButton("timeline", settings().codeTimeline)) { settings().codeTimeline = !settings().codeTimeline; saveSettings(); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The notes this code plays, as blocks along the bars");
+  }
 
   // the box: the text typed in a transparent text box, drawn again coloured behind... over it
   const float scale = ImGui::GetStyle().FontScaleDpi;
-  const float boxHeight = std::max(120.0f * scale, ImGui::GetContentRegionAvail().y - 3.6f * ImGui::GetTextLineHeightWithSpacing());
+  const float timeRoom = std::max(80.0f * scale, ImGui::GetContentRegionAvail().y * 0.4f);
+  const float timeHeight = settings().codeTimeline ? timelineHeight(p.rows, timeRoom) : 0;
+  const float boxHeight = std::max(120.0f * scale, ImGui::GetContentRegionAvail().y - 3.6f * ImGui::GetTextLineHeightWithSpacing() - (timeHeight > 0 ? timeHeight + ImGui::GetStyle().ItemSpacing.y : 0));
   codeTextSizeKeys(boxActive);
   if (ImGuiIO& io = ImGui::GetIO(); io.KeyCtrl && io.MouseWheel != 0 && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {   // Ctrl+wheel, as over the grid
     setCodeTextSize(settings().codeText * (io.MouseWheel > 0 ? 1.1f : 1.0f / 1.1f));
@@ -198,6 +206,11 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
     dl->PopClipRect();
   }
   ImGui::PopFont();
+
+  if (timeHeight > 0) {
+    const bool playing = playTick >= 0 && placement && playTick >= placement->start && playTick < placement->start + placement->length;
+    drawTimeline(p.rows, ticks, codelane::barTicks(project), project.song.ticksPerBeat, timeRoom, playing ? playTick - placement->start : -1);
+  }
 
   bool applied = false;
   if (ImGui::GetActiveID() == ImGui::GetID("##clipcode") || boxActive) {

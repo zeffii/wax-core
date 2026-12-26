@@ -159,7 +159,7 @@ std::shared_ptr<const Events> laneEvents(const Project& project, const Lane& lan
 
 Json compileClip(const Project& project, const ParamRegistry& registry, const std::string& laneId, const std::string& clipId, const std::string& code, int ticks) {
   Json o = options(project, registry);
-  o["ticks"] = ticks; o["lane"] = laneId; o["clip"] = clipId;
+  o["ticks"] = ticks; o["beatTicks"] = project.song.ticksPerBeat; o["lane"] = laneId; o["clip"] = clipId;
   std::lock_guard<std::mutex> hold(lock());
   try { return Json::parse(engine().call("waxCompileClip", code, o.dump())); }
   catch (const std::exception& e) { return {{"steps", Json::array()}, {"tracks", Json::array()}, {"shownTracks", Json::array()}, {"problems", Json::array()}, {"error", {{"message", e.what()}, {"line", nullptr}}}}; }

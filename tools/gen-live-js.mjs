@@ -10,6 +10,7 @@ const modules = [
   ['live/pattern.js', join(web, 'src/live/pattern.js')],
   ['live/compile.js', join(web, 'src/live/compile.js')],
   ['live/lanes.js', join(web, 'src/live/lanes.js')],
+  ['live/timeline.js', join(web, 'src/live/timeline.js')],
   ['script/chords.js', join(web, 'src/script/chords.js')],
   ['seq/chordname.js', join(web, 'src/seq/chordname.js')],
   ['native.js', join(here, 'src/codelane/native.js')],
