@@ -14,6 +14,10 @@ public:
 
   int size() const { return n_; }
   void run(double* re, double* im, bool inverse = false) const;
+  // The tables, for a transform done in pieces (nodes/padcore.cpp).
+  const std::uint32_t* reversed() const { return reversed_.data(); }
+  const double* cosines() const { return cos_.data(); }
+  const double* sines() const { return sin_.data(); }
 
 private:
   int n_;

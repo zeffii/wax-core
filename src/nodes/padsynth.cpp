@@ -16,11 +16,12 @@ enum Param { kBandwidth = 0, kSpread, kTilt, kEvenOdd, kStretch, kHarmonics, kWi
 class PadSynth final : public Node {
 public:
   explicit PadSynth(const NodeContext& context)
-      : sampleRate_(context.sampleRate), pitchOn_(!context.connected.empty() && context.connected[0]), amp_(context.sampleRate), player_(context.sampleRate) {}
+      : sampleRate_(context.sampleRate), pitchOn_(!context.connected.empty() && context.connected[0]), amp_(context.sampleRate), osc_(context) {}
 
   void note(const NoteEvent& event) override {
     if (event.type == NoteType::On) {
-      if (amp_.idle()) { pos_ = event.note; fresh_ = true; }   // (a note on a sounding voice only moves the pitch: the table stays)
+      if (amp_.idle()) { pos_ = event.note; silent_ = true; }   // (a note on a sounding voice only moves the pitch)
+      started_ = true;
       note_ = event.note; velocity_ = event.vel;
       amp_.on();
     } else if (event.type == NoteType::Off || event.type == NoteType::AllOff) {
@@ -29,6 +30,8 @@ public:
       amp_.cut();
     }
   }
+
+  bool busy() const override { return !amp_.idle(); }   // the release runs to its end, so the voice's next note starts afresh
 
   void process(const float* const* inputs, float* const* outputs, int n, const float* params, const int* slots) override {
     float* outL = outputs[0];
@@ -39,15 +42,12 @@ public:
     const double glideMs = g(kGlide);
     if (glideMs > 0.5) pos_ += (note_ - pos_) * (1 - js::exp(-n / (sampleRate_ * glideMs * 0.001 / 3)));
     else pos_ = note_;
-    if (fresh_) {
-      band_ = spreadBandOf(note_);
-      tables_ = spreadTables(sampleRate_, jsRoundInt(g(kQuality)), band_, {g(kBandwidth), g(kSpread), g(kTilt), g(kEvenOdd), g(kStretch), jsRoundInt(g(kHarmonics))});
-      player_.restart();
-      fresh_ = false;
+    if (started_) {
+      osc_.start(note_, jsRoundInt(g(kQuality)), {g(kBandwidth), g(kSpread), g(kTilt), g(kEvenOdd), g(kStretch), jsRoundInt(g(kHarmonics))}, silent_);
+      started_ = silent_ = false;
     }
-    const double f0 = 440 * js::pow(2, (pos_ + g(kTune) - 69) / 12);
-    const double speed = (f0 * (pitchOn_ ? js::pow(2, inputs[0][0]) : 1)) / spreadBandPitch(band_);
-    player_.render(*tables_, n, speed, g(kMotion), g(kWidth), outL, outR);
+    const double freq = 440 * js::pow(2, (pos_ + g(kTune) - 69) / 12);
+    osc_.render(n, freq * (pitchOn_ ? js::pow(2, inputs[0][0]) : 1), g(kMotion), g(kWidth), outL, outR);
     const double level = g(kLevel) * (1 - g(kVel) + g(kVel) * velocity_);
     for (int i = 0; i < n; i++) {
       const double e = amp_.next() * level;
@@ -59,11 +59,10 @@ private:
   double sampleRate_;
   bool pitchOn_;
   Adsr amp_;
-  SpreadPlayer player_;
-  std::shared_ptr<const SpreadTables> tables_;
-  int note_ = 60, band_ = 0;
+  SpreadVoice osc_;
+  int note_ = 60;
   double pos_ = 60, velocity_ = 1;
-  bool fresh_ = true;
+  bool started_ = false, silent_ = true;   // started: a note has come since the last block; silent: it came to a silent voice
 };
 
 }  // namespace
