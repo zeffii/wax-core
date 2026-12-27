@@ -1,0 +1,19 @@
+{
+  "song": "padfilter.wax",
+  "version": "0.930.0",
+  "sampleRate": 44100,
+  "frames": 705664,
+  "seconds": 16.001,
+  "peak": 0.848,
+  "tail": 6,
+  "seed": 2654435769,
+  "sha256": "107d288215cc6f76f8084cb7c5f21433936309c19f83448e7668631b29af57e7",
+  "nodeTypes": [
+    "bus-in",
+    "lfo",
+    "out",
+    "padsynth",
+    "tempo",
+    "voices"
+  ]
+}

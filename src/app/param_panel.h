@@ -67,6 +67,9 @@ double paramFromUnit(const ParamSpec& spec, double unit);
 // The value the engine has now (a pattern may have moved it), else the graph's.
 double liveParam(const Engine& engine, const std::string& graphId, const GraphNode& node, const ParamSpec& spec);
 
+// Whether a parameter does nothing now, because the switch it needs is off (ParamSpec::needs): drawn greyed, still editable.
+bool isIdleParam(const Engine& engine, const std::string& graphId, const GraphNode& node, const ParamSpec& spec);
+
 // What else has to do with a parameter: the pattern column it is, the Cmd column command that writes it, and whether it has a port.
 struct ParamLinks {
   const Exposed* exposed = nullptr;

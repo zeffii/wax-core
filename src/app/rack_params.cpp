@@ -61,7 +61,8 @@ float rackCellWidth(const RackSection& section, float scale) {
 }
 
 bool drawRackParam(RackDrag& drag, Document& doc, const Engine& engine, const std::string& instrumentId, const GraphNode& node, const RackCell& cell,
-                   ImVec2 at, float width, bool off) {
+                   ImVec2 at, float width, bool unitOff) {
+  const bool off = unitOff || isIdleParam(engine, instrumentId, node, *cell.spec);
   const Instrument* instrument = doc.project().findInstrument(instrumentId);
   if (!instrument) return false;
   const ParamSpec& spec = *cell.spec;

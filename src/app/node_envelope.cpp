@@ -13,7 +13,7 @@
 namespace wax::app {
 namespace {
 
-struct EnvelopeSet { const char *attack, *decay, *sustain, *release; };
+struct EnvelopeSet { const char *attack, *decay, *sustain, *release, *needs; };   // needs: the switch it is drawn for, "" for always
 struct NodeEnvelopes { const char* type; std::vector<EnvelopeSet> sets; };
 
 #include "app/node_adsr_table.inc"
@@ -48,7 +48,7 @@ void drawNodeEnvelopes(ImDrawList* dl, ImFont* font, const GraphNode& node, cons
     return 0.0;
   };
   std::vector<Values> groups;
-  for (const EnvelopeSet& s : known->sets) groups.push_back({value(s.attack), value(s.decay), value(s.sustain), value(s.release)});
+  for (const EnvelopeSet& s : known->sets) if (!*s.needs || value(s.needs) > 0) groups.push_back({value(s.attack), value(s.decay), value(s.sustain), value(s.release)});
   double widest = 0;
   for (const Values& g : groups) widest = std::max(widest, g.a + g.d * 0.67 + g.r * 0.67);
   if (widest <= 0) return;

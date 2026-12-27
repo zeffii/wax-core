@@ -27,6 +27,7 @@ struct ParamSpec {
   double def = 0;
   bool isInt = false;
   std::string unit;   // empty means milliseconds where the name is a time (see engine/sleep.cpp)
+  std::string needs;  // the switch this parameter needs: while that one is 0 it does nothing and is drawn greyed ("" for none)
 
   ParamSpec(std::string name_, double min_, double max_, double def_, bool isInt_ = false, std::string unit_ = {})
       : name(std::move(name_)), min(min_), max(max_), def(def_), isInt(isInt_), unit(std::move(unit_)) {}

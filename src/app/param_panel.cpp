@@ -127,6 +127,13 @@ double liveParam(const Engine& engine, const std::string& graphId, const GraphNo
   return engine.registry().slotOf(address) >= 0 ? engine.registry().get(address) : node.param(spec.name, spec.def);
 }
 
+bool isIdleParam(const Engine& engine, const std::string& graphId, const GraphNode& node, const ParamSpec& spec) {
+  if (spec.needs.empty()) return false;
+  const NodeType* type = builtinNodes().find(node.type);
+  if (type) for (const ParamSpec& other : type->params) if (other.name == spec.needs) return liveParam(engine, graphId, node, other) <= 0;
+  return false;
+}
+
 ParamLinks paramLinks(const Instrument& instrument, const GraphNode& node, const std::string& param) {
   ParamLinks links;
   for (const Exposed& e : instrument.exposed) if (e.node == node.id && e.param == param) links.exposed = &e;
@@ -571,7 +578,7 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
     if (!shown(spec)) continue;
     const bool chosen = index++ == state.paramCursor;
     const bool inPortUnits = target && (spec.name == "lo" || spec.name == "hi");
-    if (drawRow(state, doc, engine, instrument, instrumentId, picked, rowSpec(spec), spec.name, wired.count(spec.name) > 0, total, nameW, chosen ? &keys : nullptr, chosen,
+    if (drawRow(state, doc, engine, instrument, instrumentId, picked, rowSpec(spec), spec.name, wired.count(spec.name) > 0 || isIdleParam(engine, instrumentId, *picked, spec), total, nameW, chosen ? &keys : nullptr, chosen,
                 inPortUnits ? &*target : nullptr)) changed = true;
   }
   if (picked->type == "range" || target) drawPortStrip(engine, instrumentId, *picked, target, total);
