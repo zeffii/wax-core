@@ -149,9 +149,11 @@ export class Pattern {
   vel(v) { return this.velocity(v); }
   gate(v) { return this.set('gate', v); }
   legato(v) { return this.gate(v); }
+  // How long a note is held in the song's ticks, whatever its step's length (in place of gate, a part of the step). )js",
+R"js(Wax's own: Strudel has no ticks.
+  ticks(v) { return this.set('ticks', v); }
   transpose(n) { return this.set('transpose', n); }
-  note(v) { return this.set('note', mapPattern(asPattern(v), toNo)js",
-R"js(te)); }
+  note(v) { return this.set('note', mapPattern(asPattern(v), toNote)); }
   // A node parameter of the machine: "cutoff" (the first node that has one) or "filt1.cutoff".
   p(name, value) { return this.set(`p:${name}`, value); }
   // The notes of each chord one after the other, `steps` to a cycle: "up", "down", "updown", "random".
@@ -304,13 +306,13 @@ export function mini(source) {
     i += m[0].length;
     return Number(m[0]);
   };
-  const locOf = (a, b) => (base === null ? [] : [[base + a, base + b]]);
+  const locOf = (a, b) => (base === null ? [] : [[base + a)js",
+R"js(, base + b]]);
 
   // a list of steps up to `end` (']' '>' or the end), with ',' between layers
   function layers(end) {
     const out = [steps(end)];
-    while (text[i] === ',') { i++; out.push()js",
-R"js(steps(end)); }
+    while (text[i] === ',') { i++; out.push(steps(end)); }
     return out;
   }
   function steps(end) {
@@ -512,7 +514,7 @@ export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit =
       const notes = Array.isArray(v.not)js",
 R"js(es) ? v.notes : [v.note ?? 60];
       const vel = Math.max(0, Math.min(1, (v.velocity ?? 1) * (v.gain ?? 1)));
-      const length = Math.max(0.05, (end - at) * (v.gate ?? 1));
+      const length = Math.max(0.05, v.ticks !== undefined ? Number(v.ticks) || 0 : (end - at) * (v.gate ?? 1));
       Object.assign(step, { machine, notes: [], off: Math.min(ticks, at + length), vel, ...(v.chord ? { chord: v.chord } : {}) });
       for (const n0 of notes) {
         const note = Math.round(Number(n0) + Number(v.transpose ?? 0));
@@ -1144,19 +1146,21 @@ const arp = chord("<C3:m9 Ab2:maj7>").arp(16, "updown")
 
 ## How long a chord is held
 
-A chord lasts its whole step unless you say otherwise. `.gate` takes a part of the step, and it can be different for each chord. With a bar of 32 ticks (4 beats of 8), these are held for 8, 24, 16 and 32 ticks:
+A chord lasts its whole step unless you say otherwise. `.ticks` says how long it is held in the tracker's own ticks, and it can be different for each chord. A bar is 32 ticks here (4 beats of 8):
+
+```
+const pad = chord("<C3:m9 Ab2:maj7 Eb3:maj7 Bb2:7>")
+  .sound("pad").ticks("<8 24 16 32>");
+```
+
+`.gate` says the same as a part of the step, so this sounds just like the one above:
 
 ```
 const pad = chord("<C3:m9 Ab2:maj7 Eb3:maj7 Bb2:7>")
   .sound("pad").gate("<0.25 0.75 0.5 1>");
 ```
 
-To count in ticks, write the chord and the gap after it so that they add up to the bar. Here the first is held for 8 ticks and the second for 20:
-
-```
-const pad = chord("<[C3:m9@8 ~@24] [Ab2:maj7@20 ~@12]>")
-  .sound("pad");
-```
+They differ when the steps get shorter: `.gate(0.5)` stays half of each step, and `.ticks(8)` stays 8 ticks. When a note has both, `.ticks` counts.
 
 The machine's own release still rings after that. Turn its `rel` down for a clean gap.
 
@@ -1257,12 +1261,12 @@ A phrase belongs to its clip. Copy it across to use it in another one.
 
 ## Same rhythm, moving notes
 
-Leave the phrase alone and move what is on top of it. Here the rhythm never changes, the riff shifts up or down on some bars, and the filter jumps about at random:
+Leave the phrase alone and move what is on top of it. Here the rhythm never changes, the riff shifts up or down on some bars, and the )js",
+R"js(filter jumps about at random:
 
 ```
 const riff = "c2 ~ ~ c2 ~ ~ eb2 ~";
-const bass = note(ri)js",
-R"js(ff).sound("bass").gate(0.5)
+const bass = note(riff).sound("bass").gate(0.5)
   .transpose("<0 0 3 0 0 -2 0 5>")
   .cutoff(rand.range(300, 1200));
 ```
@@ -1343,6 +1347,7 @@ The site, strudel.cc, has built-in sounds and many more functions. Most short st
 | Sounds | The machines in your song | Samples such as `bd`, `sd`, `hh` |
 | Tempo | The song's BPM | `setcpm(127/4)` for 127 BPM |
 | Stop | F8 | Ctrl+. |
+| Hold a note for 8 ticks | `.ticks(8)` | No ticks; `.clip(0.25)` holds a quarter of the step |
 | Hold a note over the next step | `c2@2` | `c2@2` or `c2 _` |
 | The usual 3-over-8 rhythm | `(3,8,5)` | `(3,8)` |
 
@@ -1369,6 +1374,7 @@ The last row is a quirk: Wax spreads the hits just as evenly but starts from a d
 | `.every(4, fast(2))` | Change the first bar of every four |
 | `.during("4-12")` | Only from bar 4 up to bar 12 |
 | `.gain`, `.velocity`, `.gate` | Track level, note loudness, note length (1 is the whole step) |
+| `.ticks(8)` | Held for 8 ticks, whatever the step |
 | `.sometimesBy(0.2, f)` | Change about one note in five |
 | `const _name` | A track that doesn't play by itself |
 | `.transpose(12)` | Up 12 semitones |
