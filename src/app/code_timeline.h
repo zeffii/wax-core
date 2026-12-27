@@ -32,11 +32,15 @@ struct TimelineRow {
   ImU32 colour = 0;
 };
 
+// How it is drawn: `zoom` times the usual size; `plain`: without the bar numbers, and with the tracks' names only where there are several
+// rows; `edges`: each note with a firm edge where it starts (the tutorial's pictures).
+struct TimelineLook { float zoom = 1; bool plain = false, edges = false; };
+
 std::vector<TimelineRow> readTimeline(const Json& rows);
 // The height it needs, its rows within `room` pixels (0: nothing to show).
-float timelineHeight(const std::vector<TimelineRow>& rows, float room);
+float timelineHeight(const std::vector<TimelineRow>& rows, float room, const TimelineLook& look = {});
 // Draws it over the width there is. `playhead`: in ticks from the clip's start, or below 0 for none. `caret`: where
 // the text caret is in the code (the notes of the step there are outlined), or -1.
-void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks, int beatTicks, float room, double playhead, int caret);
+void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks, int beatTicks, float room, double playhead, int caret, const TimelineLook& look = {});
 
 }  // namespace wax::app

@@ -42,9 +42,11 @@ Json compileClip(const Project& project, const ParamRegistry& registry, const st
 // `chosen`: the wanted ones (empty: all).
 Json patternCode(const Project& project, const ParamRegistry& registry, const Lane& lane, const Pattern& pattern, const std::vector<Column>& columns, const std::vector<int>& chosen);
 
-// The tutorial's text (markdown; the web's src/live/tutorial.md), and where the steps of one of its strings lie in a bar (0 to 1).
+// The tutorial's text (markdown; the web's src/live/tutorial.md), and its pictures (src/live/example.js): `bars` bars of an example's code as
+// { rows (for readTimeline), ticks, barTicks, beatTicks }; for a "::show ARGS::" line also { code, whole (the line to copy), words }.
 const std::string& tutorialText();
-std::vector<std::pair<double, double>> stepTimes(const std::string& text);
+Json tutorialExample(const std::string& code, int bars);
+Json tutorialShow(const std::string& args);
 
 // A new clip's code (it plays the first of the song's machines), as the web app writes it.
 std::string starterCode(const Project& project);

@@ -9,7 +9,7 @@
 namespace wax::app {
 namespace {
 
-constexpr float kHead = 15, kLabel = 58, kGap = 4, kRowLine = 16;   // the bar numbers' line, the track names' column, the space between rows, a one-pitch row (before scaling)
+constexpr float kHead = 15, kPlainHead = 3, kLabel = 58, kGap = 4, kRowLine = 16;   // the bar numbers' line, the track names' column, the space between rows, a one-pitch row (before scaling)
 constexpr float kNamesShare = 0.7f / 3.7f;                       // how much of a chord row its chords' names take, at the top
 
 // #rrggbb
@@ -73,19 +73,19 @@ std::vector<TimelineRow> readTimeline(const Json& rows) {
   return out;
 }
 
-float timelineHeight(const std::vector<TimelineRow>& rows, float room) {
+float timelineHeight(const std::vector<TimelineRow>& rows, float room, const TimelineLook& look) {
   if (rows.empty()) return 0;
-  const float scale = ImGui::GetStyle().FontScaleDpi;
-  float height = kHead * scale;
+  const float scale = ImGui::GetStyle().FontScaleDpi * look.zoom;
+  float height = (look.plain ? kPlainHead : kHead) * scale;
   for (const float h : rowHeights(rows, room, kRowLine * scale)) height += h + kGap * scale;
   return std::ceil(height);
 }
 
-void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks, int beatTicks, float room, double playhead, int caret) {
+void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks, int beatTicks, float room, double playhead, int caret, const TimelineLook& look) {
   if (rows.empty() || ticks <= 0 || barTicks <= 0 || beatTicks <= 0) return;
-  const float scale = ImGui::GetStyle().FontScaleDpi, head = kHead * scale, label = kLabel * scale, gap = kGap * scale;
+  const float scale = ImGui::GetStyle().FontScaleDpi * look.zoom, head = (look.plain ? kPlainHead : kHead) * scale, label = look.plain && rows.size() < 2 ? 0 : kLabel * scale, gap = kGap * scale;
   const std::vector<float> heights = rowHeights(rows, room, kRowLine * scale);
-  const ImVec2 at = ImGui::GetCursorScreenPos(), size(std::max(label + 40 * scale, ImGui::GetContentRegionAvail().x), timelineHeight(rows, room));
+  const ImVec2 at = ImGui::GetCursorScreenPos(), size(std::max(label + 40 * scale, ImGui::GetContentRegionAvail().x), timelineHeight(rows, room, look));
   ImGui::InvisibleButton("##codetimeline", size);
   const bool hovered = ImGui::IsItemHovered();
   const ImVec2 mouse = ImGui::GetIO().MousePos;
@@ -112,8 +112,8 @@ void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks,
   const int every = std::max(1, static_cast<int>(std::ceil(18 * scale / barWidth)));   // (numbers no closer than they can be read)
   for (int b = 0; b * barTicks <= ticks; b++) {
     const float x = std::round(xOf(b * barTicks));
-    dl->AddRectFilled(ImVec2(x, at.y + head - 4 * scale), ImVec2(x + 1, bottom), textAlpha(76));
-    if (b % every == 0 && b * barTicks < ticks) dl->AddText(font, textSize, ImVec2(x + 3 * scale, at.y), textAlpha(153), std::to_string(b).c_str());
+    dl->AddRectFilled(ImVec2(x, std::max(at.y, at.y + head - 4 * scale)), ImVec2(x + 1, bottom), textAlpha(76));
+    if (!look.plain && b % every == 0 && b * barTicks < ticks) dl->AddText(font, textSize, ImVec2(x + 3 * scale, at.y), textAlpha(153), std::to_string(b).c_str());
   }
   // the notes
   const TimelineBlock* under = nullptr;
@@ -137,6 +137,7 @@ void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks,
       for (const int n : b.notes) {
         const Place p = placeOf(row, n, h, scale);
         dl->AddRectFilled(ImVec2(x, y + p.y), ImVec2(x1, y + p.y + std::max(2.0f, p.h - 1)), withAlpha(b.colour, on ? 255 : static_cast<int>(255 * (0.35f + 0.4f * b.vel))));
+        if (look.edges && x1 - x > 5 * scale) dl->AddRectFilled(ImVec2(x, y + p.y), ImVec2(x + 2.5f * scale, y + p.y + std::max(2.0f, p.h - 1)), withAlpha(b.colour, static_cast<int>(255 * (0.35f + 0.65f * b.vel))));
         if (inTime && !exact && mouse.y >= y + p.y - 1 && mouse.y <= y + p.y + p.h + 1) { under = &b; exact = true; }
       }
       if (row.chords && x1 - x > 12 * scale && !(last && *last == b.chord)) {   // a chord's name, where it changes

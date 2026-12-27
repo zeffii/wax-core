@@ -12,6 +12,7 @@ const modules = [
   ['live/lanes.js', join(web, 'src/live/lanes.js')],
   ['live/timeline.js', join(web, 'src/live/timeline.js')],
   ['live/frompattern.js', join(web, 'src/live/frompattern.js')],
+  ['live/example.js', join(web, 'src/live/example.js')],
   ['live/tutorial.md', join(web, 'src/live/tutorial.md')],
   ['seq/chords.js', join(web, 'src/seq/chords.js')],
   ['script/chords.js', join(web, 'src/script/chords.js')],

@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
+#include <cstdlib>
 #include <sstream>
 
+#include "app/config.h"
 #include "app/theme.h"
 #include "app/widgets.h"
 #include "codelane/live_js.h"
@@ -86,20 +88,34 @@ bool drawExample(const std::string& text, float width, bool justCopied) {
   return clicked;
 }
 
-// One bar of a string: the string, then its steps as boxes along a strip with a line at each beat.
-void drawSteps(const TutorialBlock& block, float width) {
-  const float scale = ImGui::GetStyle().FontScaleDpi, line = ImGui::GetTextLineHeight(), height = line * 1.5f, left = std::min(width * 0.35f, 15 * ImGui::CalcTextSize("0").x);
+// A block's timeline over the width there is, as big as the text around it.
+void drawPicture(const TutorialBlock& block, bool plain) {
+  drawTimeline(block.picture, block.ticks, block.barTicks, block.beatTicks, FLT_MAX, -1, -1, {settings().helpText, plain, true});
+}
+
+// A small example on a line: the code and its words at the left, the picture at the right. True when it is clicked.
+bool drawShow(const TutorialBlock& block, float width, bool justCopied) {
+  const float scale = ImGui::GetStyle().FontScaleDpi, left = std::min(width * 0.36f, 26 * ImGui::CalcTextSize("0").x), gap = 14 * scale;
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddText(ImVec2(at.x, at.y + (height - line) / 2), kAccent, block.text.c_str());
-  const float x0 = at.x + left, w = width - left - 2 * scale, y0 = at.y + height * 0.2f, y1 = at.y + height * 0.8f;
-  for (int beat = 0; beat <= 4; beat++) { const float x = x0 + w * static_cast<float>(beat) / 4; dl->AddLine(ImVec2(x, at.y + 1), ImVec2(x, at.y + height - 1), dimAlpha(140)); }
-  for (const auto& [from, to] : block.steps) {
-    const float a = x0 + w * static_cast<float>(from), b = x0 + w * static_cast<float>(to) - scale;
-    dl->AddRectFilled(ImVec2(a, y0), ImVec2(b, y1), accentAlpha(70));
-    dl->AddRectFilled(ImVec2(a, y0), ImVec2(a + 3 * scale, y1), kAccent);
+  ImGui::BeginGroup();
+  const ImVec2 size = ImGui::CalcTextSize(block.code.c_str(), nullptr, false, left);
+  ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), at, kAccent, block.code.c_str(), nullptr, left);
+  ImGui::Dummy(ImVec2(left, size.y));
+  if (justCopied) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAccent), "copied");
+  else drawRichText(block.words, left, textAlpha(185));
+  ImGui::EndGroup();
+  const ImVec2 textEnd = ImGui::GetItemRectMax();
+  ImGui::SetCursorScreenPos(ImVec2(at.x + left + gap, at.y));
+  drawPicture(block, true);
+  const float bottom = std::max(textEnd.y, ImGui::GetItemRectMax().y);
+  ImGui::SetCursorScreenPos(at);
+  ImGui::Dummy(ImVec2(width, bottom - at.y));
+  const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(at, ImVec2(at.x + width, bottom));
+  if (hovered) {
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (ImGui::GetIO().MousePos.x < at.x + left) ImGui::SetTooltip("Click to copy");
   }
-  ImGui::Dummy(ImVec2(width, height));
+  return hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
 }
 
 void drawTable(const TutorialBlock& block) {
@@ -119,17 +135,27 @@ std::vector<TutorialBlock> readTutorial(const std::string& markdown) {
   std::istringstream in(markdown);
   for (std::string line; std::getline(in, line);) lines.push_back(!line.empty() && line.back() == '\r' ? line.substr(0, line.size() - 1) : line);
   std::vector<TutorialBlock> blocks;
-  const auto add = [&](Kind kind, const std::string& text) -> TutorialBlock& { blocks.push_back({kind, text, {}, {}, {}}); return blocks.back(); };
+  const auto add = [&](Kind kind, const std::string& text) -> TutorialBlock& { blocks.emplace_back(); blocks.back().kind = kind; blocks.back().text = text; return blocks.back(); };
+  const auto setPicture = [](TutorialBlock& block, const Json& drawn) {
+    block.picture = readTimeline(drawn.value("rows", Json::array()));
+    block.ticks = drawn.value("ticks", 0);
+    block.barTicks = drawn.value("barTicks", 0);
+    block.beatTicks = drawn.value("beatTicks", 0);
+  };
   for (std::size_t i = 0; i < lines.size(); i++) {
     const std::string& line = lines[i];
     if (trimmed(line).empty()) continue;
     if (startsWith(line, "```")) {
       std::string code;
+      const int bars = std::max(1, std::atoi(line.c_str() + 3));
       for (i++; i < lines.size() && !startsWith(lines[i], "```"); i++) code += (code.empty() ? "" : "\n") + lines[i];
-      add(Kind::Code, code);
-    } else if (startsWith(line, "::steps ")) {
-      const std::string text = line.substr(8, line.rfind("::") - 8);
-      add(Kind::Steps, text).steps = codelane::stepTimes(text);
+      setPicture(add(Kind::Example, code), codelane::tutorialExample(code, bars));
+    } else if (startsWith(line, "::show ")) {
+      const Json show = codelane::tutorialShow(line.substr(7, line.rfind("::") - 7));
+      TutorialBlock& block = add(Kind::Show, show.value("whole", std::string()));
+      block.code = show.value("code", std::string());
+      block.words = show.value("words", std::string());
+      setPicture(block, show);
     } else if (startsWith(line, "|")) {
       TutorialBlock& table = add(Kind::Table, "");
       for (; i < lines.size() && startsWith(lines[i], "|"); i++) if (!startsWith(lines[i], "| ---")) table.rows.push_back(cellsOf(lines[i]));
@@ -156,8 +182,10 @@ void drawTutorialWindow(TutorialWindow& window) {
     int id = 0;
     for (const TutorialBlock& block : window.blocks) {
       ImGui::PushID(id);
-      const bool runsOn = block.kind == before && (block.kind == Kind::Item || block.kind == Kind::Steps);
+      const bool runsOn = block.kind == before && block.kind == Kind::Item;
       if (id > 0) ImGui::Dummy(ImVec2(0, (block.kind == Kind::Heading ? 14 : runsOn ? -2 : 3) * scale));
+      const bool justCopied = window.copied == id && ImGui::GetTime() - window.copiedAt < 1.2;
+      bool copied = false;
       switch (block.kind) {
         case Kind::Title: case Kind::Heading: {
           ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * (block.kind == Kind::Title ? 1.3f : 1.12f));
@@ -173,12 +201,14 @@ void drawTutorialWindow(TutorialWindow& window) {
           drawRichText(block.text, width - indent);
           break;
         }
-        case Kind::Code:
-          if (drawExample(block.text, width, window.copied == id && ImGui::GetTime() - window.copiedAt < 1.2)) { ImGui::SetClipboardText(block.text.c_str()); window.copied = id; window.copiedAt = ImGui::GetTime(); }
+        case Kind::Example:
+          drawPicture(block, false);
+          if (drawExample(block.text, width, justCopied)) copied = true;
           break;
-        case Kind::Steps: drawSteps(block, width); break;
+        case Kind::Show: if (drawShow(block, width, justCopied)) copied = true; break;
         case Kind::Table: drawTable(block); break;
       }
+      if (copied) { ImGui::SetClipboardText(block.text.c_str()); window.copied = id; window.copiedAt = ImGui::GetTime(); }
       before = block.kind;
       ImGui::PopID();
       id++;

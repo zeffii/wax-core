@@ -4,7 +4,7 @@ import { livePayload, paramResolver, isPlainName, compiled, starterCode } from '
 import { LIBRARY } from './live/compile.js';
 import { timeline, describe, curveLine, tidyValue } from './live/timeline.js';
 import { codeFromPattern } from './live/frompattern.js';
-import { mini } from './live/pattern.js';
+import { exampleRows, readShow, BAR_TICKS, BEAT_TICKS } from './live/example.js';
 
 const lastGood = new Map();   // "lane/clip" -> the last code of a clip that worked (a mistake keeps it playing, as in the web app)
 let tableKey = null, table = null;
@@ -29,6 +29,11 @@ globalThis.waxLivePayload = (laneText, optionsText) => {
   return JSON.stringify({ targets: p.targets, at: [...p.at], type: [...p.type], target: [...p.target], note: [...p.note], vel: [...p.vel], track: [...p.track], slot: [...p.slot], value: [...p.value], start: [...p.start] });
 };
 
+// The timeline's rows with what the native app draws and says: a curve's corners and range, a block in words.
+const drawnRows = (rows, ticks, size) => rows.map(row => (row.points
+  ? { ...row, line: curveLine(row, ticks), range: `${tidyValue(row.lo)}-${tidyValue(row.hi)}`, points: row.points.map(([at, v]) => [at, tidyValue(v)]) }
+  : { ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
+
 // What a clip's code makes, for the editor: { steps, tracks, error, problems, rows (its timeline) }. o as above, with `ticks` (the clip's length), `beatTicks` and
 // `lane`, `clip` (so the last code that worked can stand in for a mistake's colours).
 globalThis.waxCompileClip = (code, optionsText) => {
@@ -38,7 +43,7 @@ globalThis.waxCompileClip = (code, optionsText) => {
   const good = lastGood.get(`${o.lane}/${o.clip}`);
   const shown = r.error && good !== undefined ? compiled(good, { ticks: o.ticks, barTicks: o.barTicks, machines, resolve: resolverOf(o), epoch: o.epoch }) : r;
   const size = { barTicks: o.barTicks, beatTicks: o.beatTicks };
-  const rows = timeline(shown).rows.map(row => row.points ? { ...row, line: curveLine(row, o.ticks), range: `${tidyValue(row.lo)}-${tidyValue(row.hi)}`, points: row.points.map(([at, v]) => [at, tidyValue(v)]) } : ({ ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
+  const rows = drawnRows(timeline(shown).rows, o.ticks, size);
   return JSON.stringify({ rows, steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
 };
 
@@ -49,8 +54,10 @@ globalThis.waxPatternCode = (patternText, optionsText) => {
   for (const c of pattern.columns) c.plain = c.kind === 'param' && isPlainName(o.instruments, table.slots, c.machine, c.node, c.param);
   return JSON.stringify(codeFromPattern({ ...pattern, barTicks: o.barTicks }));
 };
-// Where the steps of a string lie in one bar: [[from, to]] in 0 to 1 (the tutorial's pictures).
-globalThis.waxStepTimes = text => JSON.stringify(mini(text).onsets(0, 1).map(h => h.whole));
+// The tutorial's pictures (example.js): the rows of `bars` bars of an example's code. For a "::show ...::" line, also what it says.
+const drawnExample = (code, bars) => ({ rows: drawnRows(exampleRows(code, bars), bars * BAR_TICKS, { barTicks: BAR_TICKS, beatTicks: BEAT_TICKS }), ticks: bars * BAR_TICKS, barTicks: BAR_TICKS, beatTicks: BEAT_TICKS });
+globalThis.waxExample = (code, bars) => JSON.stringify(drawnExample(code, Number(bars)));
+globalThis.waxShow = args => { const show = readShow(args); return JSON.stringify({ ...show, ...drawnExample(show.whole, show.bars) }); };
 
 // A new clip's code, for the machines of the song (a JSON list of their ids).
 globalThis.waxStarterCode = machinesText => starterCode(JSON.parse(machinesText));

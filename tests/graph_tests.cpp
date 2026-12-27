@@ -130,8 +130,8 @@ WAX_TEST("graph", testPatternAsCode) {
   const wax::Json made = wax::codelane::patternCode(project, engine.registry(), lane, pattern, columns, {});
   check(made.value("code", std::string()) == "const pad = note(\"c3 ~\").sound(\"pad\").velocity(0.5);", "a note for half a bar: " + made.dump());
   check(wax::codelane::tutorialText().rfind("# Strudel in Wax", 0) == 0, "the tutorial is there");
-  const auto steps = wax::codelane::stepTimes("kick@3 kick");
-  check(steps.size() == 2 && std::fabs(steps[1].first - 0.75) < 1e-9, "where a string's steps lie in the bar");
+  const wax::Json show = wax::codelane::tutorialShow("1 | s(\"kick@3 kick\") | words");
+  check(show.value("whole", std::string()) == "const part = s(\"kick@3 kick\");" && show["rows"][0]["blocks"].size() == 2 && show["rows"][0]["blocks"][1]["at"] == 24, "a line of the tutorial as a picture: " + show.dump());
   std::printf("ok: a pattern as code\n");
 }
 

@@ -159,6 +159,8 @@ R"js(Wax's own: Strudel has no ticks.
   // The notes of each chord one after the other, `steps` to a cycle: "up", "down", "updown", "random".
   arp(steps = 8, mode = 'up') {
     steps = num(steps, 'arp');
+    mode = String(mode);   // (a string in a clip's code is an object that knows its place)
+    if (!['up', 'down', 'updown', 'random'].includes(mode)) throw new Error(`arp goes "up", "down", "updown" or "random", not "${mode}"`);
     return new Pattern((b, e) => pure(true).fast(steps).query(b, e).flatMap(step => {
       const at = step.whole[0];
       const chordHaps = this.query(at, at + 1e-6).filter(h => h.value && Array.isArray(h.value.notes));
@@ -299,15 +301,15 @@ export function mini(source) {
   const text = String(source), base = source?.loc ?? null;
   let i = 0;
   const fail = msg => { throw new Error(`in "${text}" at ${i + 1}: ${msg}`); };
-  const ws = () => { while (i < text.length && /\s/.test(text[i])) i++; };
+  const ws = () => { while (i < text.length && /\s/.test(text[i])) i++; )js",
+R"js(};
   const number = () => {
     const m = /^-?\d*\.?\d+/.exec(text.slice(i));
     if (!m) fail('a number was expected');
     i += m[0].length;
     return Number(m[0]);
   };
-  const locOf = (a, b) => (base === null ? [] : [[base + a)js",
-R"js(, base + b]]);
+  const locOf = (a, b) => (base === null ? [] : [[base + a, base + b]]);
 
   // a list of steps up to `end` (']' '>' or the end), with ',' between layers
   function layers(end) {
@@ -713,7 +715,7 @@ function curves(changes, track) {
 }
 
 // A value in a few characters: 1400, 63.5, 0.25.
-export const tidyValue = v => String(Math.abs(v) >= 100 ? Math.round(v) : Number(v.toPrecision(3)));
+export const tidyValue = v => String(Math.abs(v) >= 100 ? Math.round(v) : Math.abs(v) < 0.001 ? 0 : Number(v.toPrecision(3)));
 
 // A curve's corners as [at, height] (0 the least value, 1 the most) up to `ticks`: level until the next point, or straight to it where the
 // points are a tick apart (a wave is read every tick).
@@ -1039,202 +1041,187 @@ R"js((text) mine.parts.push(text);
   return { code, remarks };
 }
 )js", nullptr};
-const char* const kLiveModule5[] = {R"js(# Strudel in Wax
+const char* const kLiveModule5[] = {R"js(// The tutorial's examples as something to draw: code compiled as a clip of a song with the machines of the demo song codelane1, in bars of
+// four beats of eight ticks. Used by the web's tutorial window and, through native.js, the native one.
+import { compileClip } from './compile.js';
+import { timeline } from './timeline.js';
 
-Strudel is a way to write rhythm as short strings of text. Wax's code lanes speak a small version of it. Click an example to copy it, then paste it into a clip. Ctrl+wheel makes this text bigger or smaller.
+export const BAR_TICKS = 32, BEAT_TICKS = 8;
+const MACHINES = new Set(['kick', 'hat', 'clap', 'bass', 'pad', 'arp']);
+const slots = new Map();   // (any parameter a name is given for; each name its own slot)
+const resolve = (machine, name) => {
+  const key = `${machine}.${name}`;
+  if (!slots.has(key)) slots.set(key, slots.size + 1);
+  return { slot: slots.get(key), min: 0, max: 20000 };
+};
 
-You can get a long way with three things, and learn the rest when you need it:
+export const compileExample = (code, bars) => compileClip(code, { ticks: bars * BAR_TICKS, barTicks: BAR_TICKS, machines: MACHINES, resolve });
 
-- Words are steps that share the bar.
-- `~` is a gap.
-- `cat(a, b)` plays one bar after another.
+// The rows of its picture (timeline.js). In a line's example the one track's name says nothing, so its machines' names are enough.
+export function exampleRows(code, bars) {
+  const { rows } = timeline(compileExample(code, bars));
+  for (const row of rows) row.label = row.label.replace(/^part ?/, '') || 'notes';
+  return rows;
+}
+
+// A "::show BARS | CODE | WORDS::" line of the tutorial: { bars, code (as shown), whole (as a line that plays, to copy), words }.
+export function readShow(args) {
+  const [bars, code, words = ''] = args.split(' | ').map(part => part.trim());
+  const sound = /^s\(|\.sound\(/.test(code) ? '' : code.startsWith('chord') ? `.sound("${code.includes('.arp(') ? 'arp' : 'pad'}")` : '.sound("bass")';
+  return { bars: Number(bars), code, whole: `const part = ${code}${sound};`, words };
+}
+)js", nullptr};
+const char* const kLiveModule6[] = {R"js(# Strudel in Wax
+
+Every picture is time, from left to right: a line for each beat, a brighter one for each bar, and a block for as long as a note is held. A faint block is a soft note. Click an example to copy it. Ctrl+wheel makes all of this bigger or smaller.
+
+You can get a long way with three things:
+
+::show 1 | s("kick kick kick") | Words are steps. They share the bar.::
+::show 1 | s("kick ~ kick kick") | `~` is a gap.::
+::show 2 | s(cat("kick*4", "kick ~ kick kick")) | `cat` plays one bar after another.::
 
 ## Your first code lane
 
-The demo song `codelane1` has all the machines these examples use: `kick`, `hat`, `clap`, `bass`, `pad` and `arp`.
-
-1. Open it: `?demo=codelane1` in the web app, File > Demos in native Wax.
-2. In the sequence view, put the cursor on the first clip in the `code` lane, `intro`, and press Shift+L to loop it.
-3. Open the Pattern screen with the cursor still in that clip, and press Enter to edit the code.
-4. Replace everything with the line below, press Ctrl+Enter to apply it, then F5 to play.
-
-```
+```1
 const kick = s("kick*4");
 ```
 
-That is a kick on every beat. `s("...")` plays machines by name, and each `const` is one track. Its name is yours to choose.
+1. Open the demo song `codelane1`: `?demo=codelane1` in the web app, File > Demos in native Wax.
+2. In the sequence view, put the cursor on `intro` in the `code` lane and press Shift+L to loop it.
+3. Open the Pattern screen and press Enter to edit the code.
+4. Paste the line above over everything, press Ctrl+Enter, then F5 to play.
 
-Leave the song playing while you edit. Ctrl+Enter swaps the new code in, and the steps light up as they sound. If you make a mistake, the last code that worked keeps playing.
-
-## Watch the timeline
-
-You don't have to work out a rhythm in your head. The timeline under the code draws it while you type, before Ctrl+Enter makes it sound. The **timeline** button above the code shows or hides it.
-
-- Put the cursor on a step, such as `kick` or `C3:m9`, and the notes it makes are outlined.
-- A parameter that moves is drawn as a curve under its track, with the range it covers. Point at it to read a value.
-- While a bracket is still open the last picture stays. Pause, and the line below says what is wrong.
-
-A good way in: loop `s("kick ~ kick ~")`, change one word at a time, and see what moved.
+The same picture is drawn under your own code while you type, before Ctrl+Enter makes it sound. Put the cursor on a step to see its notes outlined. A mistake never stops the music: the last code that worked keeps playing.
 
 ## One bar, split up
 
-In a tracker a row always lasts the same time. Here the steps share the bar equally, so adding one makes all the others shorter. Four steps are four beats, eight steps are eighths and three steps are triplets.
+::show 1 | s("kick kick") | Two steps are halves.::
+::show 1 | s("kick kick kick") | Three are triplets.::
+::show 1 | s("kick kick kick kick") | Four are beats.::
+::show 1 | s("kick kick kick kick kick kick kick kick") | Eight are eighths.::
 
-::steps kick ~ kick ~::
-::steps kick*4::
-::steps [~ hat]*4::
-::steps clap clap clap::
-::steps kick@3 kick::
-::steps kick(3,8)::
+In a tracker a row always lasts the same time. Here every step you add makes the others shorter.
 
-- `~` is a rest. It takes up a step like any other.
-- `[ ]` squeezes several steps into the space of one.
-- `@3` makes a step three times as wide as its neighbours.
-- `(3,8)` spreads 3 hits as evenly as it can over 8 steps.
-
-A comma inside the string plays things at the same time, so a whole kit fits on one line:
-
-```
-const drums = s("kick*4, ~ clap ~ clap, [~ hat]*4");
-```
+::show 1 | s("kick [kick kick]") | `[ ]` squeezes steps into the space of one.::
+::show 1 | s("kick@3 kick") | `@3` makes a step three wide.::
+::show 1 | s("kick(3,8)") | `(3,8)` spreads 3 hits over 8 steps.::
+::show 1 | s("kick*4, ~ clap ~ clap, [~ hat]*4") | A comma plays things together.::
 
 ## Repeats
 
-`*` and `!` both repeat a step, but `*` keeps it in its own space and `!` takes more space:
+::show 1 | s("hat*2 ~") | `*` repeats a step in its own space.::
+::show 1 | s("hat!2 ~") | `!` repeats it and takes more space.::
+::show 4 | note("<c2 ab1 eb2 bb1>") | `< >` plays one item per bar, in turn.::
+::show 4 | note("c2 ~ <eb2 g2> ~") | On one step, only that step changes from bar to bar.::
+::show 4 | note("<c2!3 ab1>") | Three bars of one, then a bar of the other.::
 
-::steps hat*2 ~::
-::steps hat!2 ~::
+## Notes
 
-Angle brackets play one item per bar, in turn. This bass holds one note a bar and comes round every four bars:
-
-```
-const bass = note("<c2 ab1 eb2 bb1>").sound("bass");
-```
-
-They also work on a single step. Here only the third step changes from bar to bar:
-
-```
-const bass = note("c2 ~ <eb2 g2> ~").sound("bass");
+```1
+const bass = note("c2 ~ ~ c2 ~ ~ eb2 ~").sound("bass");
 ```
 
-`!` works inside them too: `"<c2!3 ab1>"` is three bars of C, then one of A flat.
+`.sound("...")` says which machine plays. Higher notes sit higher in the picture. `c2` is the pattern editor's `C-2`; sharps are `#` and flats are `b`.
 
-## Notes and chords
+::show 1 | note("c2 eb2 g2 eb2") | As written.::
+::show 1 | note("c2 eb2 g2 eb2").transpose("0 0 0 12") | The last step an octave up.::
 
-`note("...")` holds the notes and `.sound("...")` says which machine plays them:
+## Chords
 
-```
-const bass = note("c2 ~ ~ c2 ~ ~ eb2 ~").sound("bass").gate(0.5);
-```
+Each chord has its own colour, and keeps it everywhere in the clip.
 
-Sharps are `#` and flats are `b`. The octaves match the tracker's, so `c2` is the pattern editor's `C-2`. `.gate(0.5)` holds each note for half its step.
-
-Chords are written as root, octave, colon, type:
-
-```
-const pad = chord("<C3:m9 Ab2:maj7>").sound("pad").gain(0.6);
+```4
+const pad = chord("<C3:m9 Ab2:maj7 C3:m9 Bb2:7>").sound("pad");
 ```
 
-`.arp` plays a chord one note at a time. The number is how many notes per bar, and the direction is `"up"`, `"down"`, `"updown"` or `"random"`:
+Root, octave, colon, type. The first and third bars are the same chord, so they are the same colour. The lines inside a block are its notes.
 
-```
+```2
 const arp = chord("<C3:m9 Ab2:maj7>").arp(16, "updown")
-  .sound("arp").gate(0.4);
+  .sound("arp").gate(0.6);
 ```
 
-`.transpose(12)` moves any of these up an octave.
+`.arp` plays the notes one at a time, here 16 to the bar. The colours still tell which chord they come from.
 
-## How long a chord is held
+::show 1 | chord("C3:m9").arp(8, "up") | Up.::
+::show 1 | chord("C3:m9").arp(8, "down") | Down.::
+::show 1 | chord("C3:m9").arp(8, "updown") | Up and down.::
+::show 1 | chord("C3:m9").arp(8, "random") | In any order.::
 
-A chord lasts its whole step unless you say otherwise. `.ticks` says how long it is held in the tracker's own ticks, and it can be different for each chord. A bar is 32 ticks here (4 beats of 8):
+## How long a note is held
 
-```
+```4
 const pad = chord("<C3:m9 Ab2:maj7 Eb3:maj7 Bb2:7>")
   .sound("pad").ticks("<8 24 16 32>");
 ```
 
-`.gate` says the same as a part of the step, so this sounds just like the one above:
+`.ticks` counts in the tracker's ticks. A beat is 8 of them here, and a bar is 32.
 
-```
-const pad = chord("<C3:m9 Ab2:maj7 Eb3:maj7 Bb2:7>")
-  .sound("pad").gate("<0.25 0.75 0.5 1>");
-```
+::show 1 | note("c2 c2") | Held for the whole step.::
+::show 1 | note("c2 c2").gate(0.5) | `.gate(0.5)` is half the step.::
+::show 1 | note("c2 c2 c2 c2").gate(0.5) | Shorter steps, shorter notes.::
+::show 1 | note("c2 c2").ticks(4) | `.ticks(4)` is always 4 ticks.::
+::show 1 | note("c2 c2 c2 c2").ticks(4) | Shorter steps, the same notes.::
 
-They differ when the steps get shorter: `.gate(0.5)` stays half of each step, and `.ticks(8)` stays 8 ticks. When a note has both, `.ticks` counts.
+A machine's own release still rings after the block ends. Turn its `rel` down for a clean gap.
 
-The machine's own release still rings after that. Turn its `rel` down for a clean gap.
+## Loudness and feel
 
-## From a pattern you already have
+::show 1 | s("hat*8") | All alike.::
+::show 1 | s("hat*8").velocity("[0.2 1]*4") | A soft one on the beat, a loud one between.::
+::show 1 | s("hat*8").swing(0.3) | `.swing` makes every second one late.::
+::show 1 | s("hat*8").humanize(0.6) | `.humanize` moves each a little, early or late.::
 
-Right-click a cell in the pattern editor and pick **As code**. The window shows that column written in this language, or the whole pattern if you prefer. Copy it, go to a code lane and paste. It is also a quick way to learn how a rhythm you know is spelled, and the part between the quotes makes a good phrase (see Named phrases).
+A setting is read when a note starts, so it can have fewer or more steps than the notes.
 
-## Loudness, feel and filters
+## Moving a parameter
 
-A setting can be a pattern as well. It is read at the moment each note starts, so the two strings don't need the same number of steps:
+Any parameter of the machine goes by its own name. If it moves, it is drawn as a curve under the notes, with the range it covers.
 
-```
-const hats = s("hat*8").velocity("[0.4 0.9]*4")
-  .swing(0.12).humanize(0.2);
-```
-
-That is a soft hat on each beat and a loud one between. `.swing` delays every second eighth, and `.humanize` nudges each hit slightly early or late.
-
-Any parameter of the machine works by its own name. This one steps the filter once a bar:
-
-```
+```4
 const bass = note("c2*8").sound("bass").gate(0.5)
   .cutoff("<400 900 2000 900>");
 ```
 
-For a smooth move, use a wave, give it a range and slow it down. This opens the filter over four bars, then starts again:
+One value per bar.
 
-```
-const bass = note("c2*8").sound("bass").gate(0.5)
+```4
+const bass = note("c2*8").sound("bass")
   .cutoff(saw.range(200, 3000).slow(4));
 ```
 
-The waves are `sine`, `cosine`, `saw`, `isaw` (a falling saw), `tri`, `square` and `rand`.
+A wave between two values, slowed down to four bars.
 
-To step a parameter while one long note sounds, add `.held()` to the string:
+::show 1 | note("c2").cutoff(sine.range(0, 9)) | sine::
+::show 1 | note("c2").cutoff(saw.range(0, 9)) | saw::
+::show 1 | note("c2").cutoff(isaw.range(0, 9)) | isaw, a falling saw::
+::show 1 | note("c2").cutoff(tri.range(0, 9)) | tri::
+::show 1 | note("c2").cutoff(square.range(0, 9)) | square::
+::show 1 | note("c2*8").cutoff(rand.range(0, 9)) | rand, never still::
 
-```
+```1
 const bass = note("c2").sound("bass")
   .cutoff(mini("300 900 600 2000").held());
 ```
 
-If two nodes in a machine share a parameter name, say which one: `.p("filt1.cutoff", 800)`.
+`.held()` moves the parameter in steps while one long note sounds.
+
+If two nodes in a machine share a name, say which: `.p("filt1.cutoff", 800)`.
 
 ## Change over time
 
-Bars are counted from 0 at the start of the clip.
+::show 8 | s("kick*4").every(4, fast(2)) | The first bar of every four, at double speed.::
+::show 8 | s("[~ hat]*4").during("2-4 6-8") | From bar 2 up to bar 4, and from 6 up to 8.::
+::show 4 | s("hat*8?") | Each hit is dropped half of the time.::
+::show 4 | s("hat*8?0.2") | Each is dropped 20% of the time.::
+::show 4 | note("c2*8").sometimesBy(0.2, transpose(12)) | About one in five goes up an octave.::
 
-**On a schedule.** `.every(4, ...)` changes the first bar of every four, here to double speed:
-
-```
-const kick = s("kick*4").every(4, fast(2));
-```
-
-**For part of the clip.** `.during("2-4")` plays from bar 2 up to bar 4, so bars 2 and 3 only. List several ranges with spaces:
-
-```
-const hats = s("[~ hat]*4").during("2-4 6-8");
-```
-
-**By chance.** A `?` after a step plays it half the time, and `?0.3` drops it 30% of the time:
-
-```
-const hats = s("hat*8?0.3");
-```
-
-The chance is fixed. The same clip drops the same hits every time it plays, so a take you like stays that way.
-
-To mute a track, put an underscore in front of its name: `const _hats = ...`.
+Bars are counted from 0. Chance is fixed: a clip drops the same hits every time it plays, so a take you like stays.
 
 ## Named phrases
 
-Keep a rhythm you like under a name, then say what order the names go in. `cat` plays one phrase per bar and starts over at the end:
-
-```
+```4
 const gallop = "c2 ~ c2 c2";
 const push   = "c2 ~ ~ eb2";
 const rest   = "~";
@@ -1242,51 +1229,54 @@ const rest   = "~";
 const bass = note(cat(gallop, gallop, push, rest)).sound("bass");
 ```
 
-The phrases are only text, so they make no sound until something plays them. `seq` squeezes several into one bar, also inside `cat`:
+Name a rhythm once, then say what order the names go in. The names are only text, so they make no sound by themselves.
 
-```
+```2
 const gallop = "c2 ~ c2 c2";
 const push   = "c2 ~ ~ eb2";
+
 const bass = note(cat(seq(gallop, push), gallop)).sound("bass");
 ```
 
-A phrase with its own loudness or settings needs a machine, so it would play by itself as well. Start its name with `_` to stop that:
+`seq` squeezes both into one bar.
 
-```
-const _fill = s("kick hat hat kick").velocity("0.9 0.4");
+```4
+const _fill = s("kick hat hat kick").velocity("1 0.4");
 const beat = cat(s("kick*4"), s("kick*4"), s("kick*4"), _fill);
 ```
 
-A phrase belongs to its clip. Copy it across to use it in another one.
+A phrase that has its own settings starts with `_`, so that it doesn't play by itself as well. The same `_` mutes any track.
 
 ## Same rhythm, moving notes
 
-Leave the phrase alone and move what is on top of it. Here the rhythm never changes, the riff shifts up or down on some bars, and the )js",
-R"js(filter jumps about at random:
-
+```8
+const riff = "c2 ~ ~ c2 ~ ~ eb2 ~";
+const bass = note(riff).sound("bass").gate(0.5);
 ```
+
+The riff alone, for eight bars. Now the same rhythm, with the notes and the filter moving over it:
+
+```8
 const riff = "c2 ~ ~ c2 ~ ~ eb2 ~";
 const bass = note(riff).sound("bass").gate(0.5)
   .transpose("<0 0 3 0 0 -2 0 5>")
   .cutoff(rand.range(300, 1200));
 ```
 
-The random values are the same every time the clip plays. `.velocity(rand.range(0.5, 1))` does the same for loudness.
+## From a pattern you already have
 
-`.sometimes` changes about half of the notes, and `.sometimesBy(0.2, ...)` about one in five. This lifts a few of them an octave:
-
-```
-const bass = note("c2*8").sound("bass").gate(0.5)
-  .sometimesBy(0.2, transpose(12));
+```1
+const dun = note("d2@3 a2@5 d2@3 a2@5").sound("bass")
+  .velocity("0.9 0.5 0.8 0.4");
 ```
 
-## Puzzle pieces: a driving track
+Right-click a cell in the pattern editor and pick **As code** to get your own pattern written like this. Copy it and paste it into a clip. The part between the quotes makes a good phrase.
 
-This puts named phrases to work in a whole groove.
+## A driving track, piece by piece
 
-**1. Start with two pieces and a silence.** The rest is a phrase like the others, and it gives the bass room:
+**1. Three phrases: walk, rest, and a walk that leans.**
 
-```
+```4
 const walk = "c2 ~ ~ c2 ~ ~ eb2 ~";
 const lean = "c2 ~ ~ c2 ~ ~ ~ bb1";
 const rest = "~";
@@ -1297,17 +1287,24 @@ const bass = note(cat(walk, rest, walk, lean))
   .sound("bass").gate(0.5);
 ```
 
-**2. Swap one piece and keep the rest.** Change `cat(walk, rest, walk, lean)` to `cat(walk, rest, lean, lean)`. The two pieces differ only in their last note, so it still sounds like the same riff.
+**2. Swap one piece.** Only the third bar changes, and only its last note:
 
-**3. Add the other parts, and one slow movement.** The hats play the same bar three times before their small change, the chord sounds once every four bars, and the filter takes eight bars to open and close:
-
-```
-// bass pieces, one bar each
+```4
 const walk = "c2 ~ ~ c2 ~ ~ eb2 ~";
 const lean = "c2 ~ ~ c2 ~ ~ ~ bb1";
 const rest = "~";
 
-// hat pieces
+const bass = note(cat(walk, rest, lean, lean))
+  .sound("bass").gate(0.5);
+```
+
+**3. Add hats, a chord every four bars, and one slow filter move:**
+
+```8
+const )js",
+R"js(walk = "c2 ~ ~ c2 ~ ~ eb2 ~";
+const lean = "c2 ~ ~ c2 ~ ~ ~ bb1";
+const rest = "~";
 const off  = "~ hat ~ hat";
 const pick = "~ hat ~ [hat hat]";
 
@@ -1321,25 +1318,55 @@ const pad  = chord("<C3:m9 ~ ~ ~>")
   .sound("pad").gain(0.6);
 ```
 
-Put this one in the `groove` clip, which is eight bars long, so the filter gets its full sweep.
+This one fits the `groove` clip, which is eight bars long.
 
-**4. Make the arrangement out of clips.** A clip is placed and reused like any pattern. Place it a second time, press Ctrl+G in the Pattern screen to give that placement its own copy, then change one piece in the copy.
+**4. Arrange with clips.** Place a clip again like any pattern. Ctrl+G in the Pattern screen gives that place its own copy, so you can change one phrase in it.
+
+## Quick reference
+
+::show 1 | s("kick hat clap") | Three equal steps::
+::show 1 | s("kick ~ kick") | A gap::
+::show 1 | s("kick [kick kick]") | Two steps in the space of one::
+::show 2 | note("<c2 g2>") | One per bar, in turn::
+::show 1 | s("kick*4") | Four in the space of one::
+::show 1 | s("kick!3 ~") | Three, each a full step::
+::show 1 | s("kick@3 kick") | A step three wide::
+::show 1 | s("kick(3,8)") | 3 hits over 8 steps::
+::show 1 | s("kick(3,8,5)") | The same, turned by 5 steps::
+::show 1 | s("kick*8?") | Dropped half of the time::
+::show 1 | s("kick*4, [~ hat]*4") | Both at once::
+::show 2 | s(cat("kick*4", "kick ~")) | One phrase per bar::
+::show 1 | s(seq("kick*4", "kick ~")) | Both in one bar::
+::show 2 | note("c2 eb2 g2 ~") | As written::
+::show 2 | note("c2 eb2 g2 ~").fast(2) | Twice as fast::
+::show 2 | note("c2 eb2 g2 ~").slow(2) | Half as fast::
+::show 2 | note("c2 eb2 g2 ~").rev() | Backwards::
+::show 1 | note("c2 c2").gate(0.5) | Held for part of the step::
+::show 1 | note("c2 c2").ticks(8) | Held for 8 ticks::
+::show 1 | s("hat*8").velocity("[0.2 1]*4") | Note loudness (`.gain` is the whole track's)::
+::show 1 | s("hat*8").swing(0.3) | Late off-beats::
+::show 4 | note("c2*4").cutoff(sine.range(200, 2000).slow(4)) | A smooth sweep over four bars::
 
 ## When it goes wrong
 
-| Message or symptom | Cause |
+These make no sound, so there is nothing to draw.
+
+| Message | Cause |
 | --- | --- |
 | `"snare" is not a machine in this song` | The name must match a machine in the song. |
 | `plays no machine` | A `note` or `chord` line has no `.sound("...")`. |
 | `a ] is missing` | A bracket was opened and not closed. |
 | `no node of "kick" has a parameter "cutoff"` | That machine has no such control. |
 | `.fast is not a function` | A bare string has no functions. Wrap it: `mini("c2 eb2").fast(2)`. |
-| `far too many steps` | A `*` or `.fast()` is much too high, such as `kick*999999`. |
-| No error and no sound | The line needs a `const name =` in front, or the name starts with `_`. |
+| `far too many steps` | A `*` or `.fast()` is much too high. |
+| No error and no sound | The line needs a `const name =` in front, or its name starts with `_`. |
 
 ## Strudel on its own site
 
-The site, strudel.cc, has built-in sounds and many more functions. Most short strings carry over both ways, with these differences:
+One rhythm is spelled differently on strudel.cc. There, `(3,8)` gives this, which is `(3,8,5)` in Wax:
+
+::show 1 | s("kick(3,8,5)") | The usual 3 over 8::
+::show 1 | s("kick(3,8)") | What `(3,8)` gives in Wax::
 
 | | In Wax | On the site |
 | --- | --- | --- |
@@ -1347,43 +1374,9 @@ The site, strudel.cc, has built-in sounds and many more functions. Most short st
 | Sounds | The machines in your song | Samples such as `bd`, `sd`, `hh` |
 | Tempo | The song's BPM | `setcpm(127/4)` for 127 BPM |
 | Stop | F8 | Ctrl+. |
-| Hold a note for 8 ticks | `.ticks(8)` | No ticks; `.clip(0.25)` holds a quarter of the step |
-| Hold a note over the next step | `c2@2` | `c2@2` or `c2 _` |
-| The usual 3-over-8 rhythm | `(3,8,5)` | `(3,8)` |
-
-The last row is a quirk: Wax spreads the hits just as evenly but starts from a different one. The third number turns the pattern round until it matches.
-
-## Quick reference
-
-| Write | Get |
-| --- | --- |
-| `a b c` | Three equal steps in the bar |
-| `~` | Rest |
-| `[a b]` | Two steps in the space of one |
-| `<a b>` | One per bar, in turn |
-| `a*2`, `a/2` | Twice as fast, half as fast |
-| `a!2` | The step twice, taking two spaces |
-| `a@3` | A step three wide |
-| `a(3,8)` | 3 hits spread over 8 steps |
-| `a?`, `a?0.3` | Dropped half the time, 30% of the time |
-| `a, b` | Both at once |
-| `cat(x, y)` | One phrase per bar |
-| `seq(x, y)` | Both in one bar |
-| `stack(x, y)` | Pieces together |
-| `.fast(2)`, `.slow(2)`, `.rev()` | Faster, slower, backwards |
-| `.every(4, fast(2))` | Change the first bar of every four |
-| `.during("4-12")` | Only from bar 4 up to bar 12 |
-| `.gain`, `.velocity`, `.gate` | Track level, note loudness, note length (1 is the whole step) |
-| `.ticks(8)` | Held for 8 ticks, whatever the step |
-| `.sometimesBy(0.2, f)` | Change about one note in five |
-| `const _name` | A track that doesn't play by itself |
-| `.transpose(12)` | Up 12 semitones |
-| `.swing(0.12)`, `.humanize(0.2)` | Late off-beats, loose timing |
-| `.cutoff(800)` | Any parameter of the machine |
-| `mini("300 900").held()` | A parameter that also moves while a note is held |
-| `sine.range(200, 2000).slow(4)` | A smooth sweep over four bars |
+| Note length | `.ticks(8)` or `.gate(0.25)` | `.clip(0.25)` |
 )js", nullptr};
-const char* const kLiveModule6[] = {R"js(// Chord arithmetic for the chord pool. A note is "st": the semitone count above C-0, the same number the pattern's
+const char* const kLiveModule7[] = {R"js(// Chord arithmetic for the chord pool. A note is "st": the semitone count above C-0, the same number the pattern's
 // note cells use (noteSemitones in cells.js), so C-4 is 48. Everything here is pure; the popup and the pattern view use it.
 
 export const PC = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -1564,7 +1557,7 @@ export function voiceLead(prev, next) {
 
 export const movement = (a, b) => { const x = asc(a), y = asc(b); return x.length === y.length ? x.reduce((t, m, i) => t + Math.abs(m - y[i]), 0) : null; };
 )js", nullptr};
-const char* const kLiveModule7[] = {R"js(// Chords for the script engine: chord names to notes, roman numerals to chord names, the circle of fifths, and a small
+const char* const kLiveModule8[] = {R"js(// Chords for the script engine: chord names to notes, roman numerals to chord names, the circle of fifths, and a small
 // progression generator. Plain functions with no DOM. A "name" is what the chord node reads ("Am7", "F#13sus", "C/E");
 // notes are MIDI numbers, which the script library turns into tracker notes (60 is the written C-4).
 import { parseChord, chordNotes } from '../seq/chordname.js';
@@ -1870,7 +1863,7 @@ export function leadsHome(name, key = 'C', mode = 'major', o = {}) {
   return n !== null && resolves(set.table, set.home).includes(n);
 }
 )js", nullptr};
-const char* const kLiveModule8[] = {R"js(// Chord names to notes: "F# 13sus", "Eb 9sus4", "E min9(11)", "G Major 7th", "Db 7#9(no5)", "C/E".
+const char* const kLiveModule9[] = {R"js(// Chord names to notes: "F# 13sus", "Eb 9sus4", "E min9(11)", "G Major 7th", "Db 7#9(no5)", "C/E".
 // The name is read left to right in small pieces (see PIECES); each piece changes one part of the chord: the third, the
 // fifth, the seventh, how far the stack of extensions goes, or an added, altered or left-out note. The notes are then
 // the distances in semitones above the root, so the same chord can be placed in any octave.
@@ -2033,13 +2026,13 @@ export function chordNotes(chord, { octave = 4, inversion = 0, max = 8 } = {}) {
   return notes;
 }
 )js", nullptr};
-const char* const kLiveModule9[] = {R"js(// The native app's door into the web app's code lanes (webtracker src/live/): the same pattern language, run by QuickJS
+const char* const kLiveModule10[] = {R"js(// The native app's door into the web app's code lanes (webtracker src/live/): the same pattern language, run by QuickJS
 // (src/codelane/live_js.cpp). Each function takes and returns JSON text, so the C++ side needs no JS objects.
 import { livePayload, paramResolver, isPlainName, compiled, starterCode } from './live/lanes.js';
 import { LIBRARY } from './live/compile.js';
 import { timeline, describe, curveLine, tidyValue } from './live/timeline.js';
 import { codeFromPattern } from './live/frompattern.js';
-import { mini } from './live/pattern.js';
+import { exampleRows, readShow, BAR_TICKS, BEAT_TICKS } from './live/example.js';
 
 const lastGood = new Map();   // "lane/clip" -> the last code of a clip that worked (a mistake keeps it playing, as in the web app)
 let tableKey = null, table = null;
@@ -2064,6 +2057,11 @@ globalThis.waxLivePayload = (laneText, optionsText) => {
   return JSON.stringify({ targets: p.targets, at: [...p.at], type: [...p.type], target: [...p.target], note: [...p.note], vel: [...p.vel], track: [...p.track], slot: [...p.slot], value: [...p.value], start: [...p.start] });
 };
 
+// The timeline's rows with what the native app draws and says: a curve's corners and range, a block in words.
+const drawnRows = (rows, ticks, size) => rows.map(row => (row.points
+  ? { ...row, line: curveLine(row, ticks), range: `${tidyValue(row.lo)}-${tidyValue(row.hi)}`, points: row.points.map(([at, v]) => [at, tidyValue(v)]) }
+  : { ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
+
 // What a clip's code makes, for the editor: { steps, tracks, error, problems, rows (its timeline) }. o as above, with `ticks` (the clip's length), `beatTicks` and
 // `lane`, `clip` (so the last code that worked can stand in for a mistake's colours).
 globalThis.waxCompileClip = (code, optionsText) => {
@@ -2073,7 +2071,7 @@ globalThis.waxCompileClip = (code, optionsText) => {
   const good = lastGood.get(`${o.lane}/${o.clip}`);
   const shown = r.error && good !== undefined ? compiled(good, { ticks: o.ticks, barTicks: o.barTicks, machines, resolve: resolverOf(o), epoch: o.epoch }) : r;
   const size = { barTicks: o.barTicks, beatTicks: o.beatTicks };
-  const rows = timeline(shown).rows.map(row => row.points ? { ...row, line: curveLine(row, o.ticks), range: `${tidyValue(row.lo)}-${tidyValue(row.hi)}`, points: row.points.map(([at, v]) => [at, tidyValue(v)]) } : ({ ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
+  const rows = drawnRows(timeline(shown).rows, o.ticks, size);
   return JSON.stringify({ rows, steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
 };
 
@@ -2084,12 +2082,14 @@ globalThis.waxPatternCode = (patternText, optionsText) => {
   for (const c of pattern.columns) c.plain = c.kind === 'param' && isPlainName(o.instruments, table.slots, c.machine, c.node, c.param);
   return JSON.stringify(codeFromPattern({ ...pattern, barTicks: o.barTicks }));
 };
-// Where the steps of a string lie in one bar: [[from, to]] in 0 to 1 (the tutorial's pictures).
-globalThis.waxStepTimes = text => JSON.stringify(mini(text).onsets(0, 1).map(h => h.whole));
+// The tutorial's pictures (example.js): the rows of `bars` bars of an example's code. For a "::show ...::" line, also what it says.
+const drawnExample = (code, bars) => ({ rows: drawnRows(exampleRows(code, bars), bars * BAR_TICKS, { barTicks: BAR_TICKS, beatTicks: BEAT_TICKS }), ticks: bars * BAR_TICKS, barTicks: BAR_TICKS, beatTicks: BEAT_TICKS });
+globalThis.waxExample = (code, bars) => JSON.stringify(drawnExample(code, Number(bars)));
+globalThis.waxShow = args => { const show = readShow(args); return JSON.stringify({ ...show, ...drawnExample(show.whole, show.bars) }); };
 
 // A new clip's code, for the machines of the song (a JSON list of their ids).
 globalThis.waxStarterCode = machinesText => starterCode(JSON.parse(machinesText));
 // The names the pattern language gives a script (the editor shows them bold).
 globalThis.waxLibraryNames = () => JSON.stringify(Object.keys(LIBRARY));
 )js", nullptr};
-const struct { const char* name; const char* const* text; } kLiveModules[] = {{"live/pattern.js", kLiveModule0}, {"live/compile.js", kLiveModule1}, {"live/lanes.js", kLiveModule2}, {"live/timeline.js", kLiveModule3}, {"live/frompattern.js", kLiveModule4}, {"live/tutorial.md", kLiveModule5}, {"seq/chords.js", kLiveModule6}, {"script/chords.js", kLiveModule7}, {"seq/chordname.js", kLiveModule8}, {"native.js", kLiveModule9}};
+const struct { const char* name; const char* const* text; } kLiveModules[] = {{"live/pattern.js", kLiveModule0}, {"live/compile.js", kLiveModule1}, {"live/lanes.js", kLiveModule2}, {"live/timeline.js", kLiveModule3}, {"live/frompattern.js", kLiveModule4}, {"live/example.js", kLiveModule5}, {"live/tutorial.md", kLiveModule6}, {"seq/chords.js", kLiveModule7}, {"script/chords.js", kLiveModule8}, {"seq/chordname.js", kLiveModule9}, {"native.js", kLiveModule10}};

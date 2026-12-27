@@ -187,9 +187,14 @@ Json patternCode(const Project& project, const ParamRegistry& registry, const La
 
 const std::string& tutorialText() { static const std::string text = moduleText("live/tutorial.md"); return text; }
 
-std::vector<std::pair<double, double>> stepTimes(const std::string& text) {
+Json tutorialExample(const std::string& code, int bars) {
   std::lock_guard<std::mutex> hold(lock());
-  try { return Json::parse(engine().call("waxStepTimes", text, "")).get<std::vector<std::pair<double, double>>>(); } catch (const std::exception&) { return {}; }
+  try { return Json::parse(engine().call("waxExample", code, std::to_string(bars))); } catch (const std::exception&) { return Json::object(); }
+}
+
+Json tutorialShow(const std::string& args) {
+  std::lock_guard<std::mutex> hold(lock());
+  try { return Json::parse(engine().call("waxShow", args, "")); } catch (const std::exception&) { return Json::object(); }
 }
 
 std::string starterCode(const Project& project) {
