@@ -106,6 +106,8 @@ export class Pattern {
       return moved.part[0] >= b - EPS && moved.part[0] < e - EPS ? [moved] : [];
     }));
   }
+  // For a parameter: it follows this pattern all the time a note sounds, not only where the note starts.
+  held() { return new Pattern((b, e) => this.query(b + 1e-7, e + 1e-7), { signal: true }); }
   // The pattern sampled n times a cycle (for a signal: n even steps).
   segment(n) { n = num(n, 'segment'); return pure(true).fast(n).withStructureOf(this); }
 
@@ -147,12 +149,12 @@ export class Pattern {
   note(v) { return this.set('note', mapPattern(asPattern(v), toNote)); }
   // A node parameter of the machine: "cutoff" (the first node that has one) or "filt1.cutoff".
   p(name, value) { return this.set(`p:${name}`, value); }
-  // The notes of each chord one after the other, `steps` to a cycle: "up", "down", "updown", "random".
+  // The notes of each chord one after the other, `steps` to a cycle: "u)js",
+R"js(p", "down", "updown", "random".
   arp(steps = 8, mode = 'up') {
     steps = num(steps, 'arp');
     return new Pattern((b, e) => pure(true).fast(steps).query(b, e).flatMap(step => {
-      const at = s)js",
-R"js(tep.whole[0];
+      const at = step.whole[0];
       const chordHaps = this.query(at, at + 1e-6).filter(h => h.value && Array.isArray(h.value.notes));
       return chordHaps.map(h => {
         const notes = [...h.value.notes].sort((x, y) => x - y), n = notes.length, k = Math.round(at * steps);
@@ -311,7 +313,8 @@ export function mini(source) {
     for (;;) {
       ws();
       if (i >= text.length || text[i] === end || text[i] === ',' || text[i] === '|') break;
-      const [w, p, times] = step();
+      const )js",
+R"js([w, p, times] = step();
       for (let k = 0; k < times; k++) list.push([w, p]);
     }
     return list;
@@ -319,8 +322,7 @@ export function mini(source) {
   function step() {
     let p, w = 1, times = 1;
     const start = i;
-    if (text[i] === ')js",
-R"js([') { i++; const ls = layers(']'); if (text[i] !== ']') fail('a ] is missing'); i++; p = stack(...ls.map(timecat)); }
+    if (text[i] === '[') { i++; const ls = layers(']'); if (text[i] !== ']') fail('a ] is missing'); i++; p = stack(...ls.map(timecat)); }
     else if (text[i] === '<') { i++; const ls = layers('>'); if (text[i] !== '>') fail('a > is missing'); i++; p = stack(...ls.map(l => slowcat(...l.map(([, q]) => q)))); }
     else if (text[i] === '~' || (text[i] === '-' && !/[\d]/.test(text[i + 1] ?? ''))) { i++; p = silence; }
     else {
@@ -574,6 +576,9 @@ export function paramResolver(instruments, slots, meta) {
   };
 }
 
+// Whether a parameter's bare name finds this node (it is the first of the machine's nodes that has one).
+export const isPlainName = (instruments, slots, machine, node, param) => instruments[machine]?.graph?.nodes?.find(n => slots.has(`${machine}.${n.id}.${param}`))?.id === node;
+
 // Compiled clips, by everything the result depends on.
 const cache = new Map();
 export function compiled(code, { ticks, barTicks, machines, resolve, epoch = 0 }) {
@@ -697,7 +702,728 @@ export function describe(row, block, { barTicks, beatTicks }) {
   return `${row.label}${block.chord ? `  ${block.chord}` : ''}${pitch}   bar ${Math.floor(block.at / barTicks)}, beat ${tidy(beat)}   ${tidy(long)} beat${tidy(long) === '1' ? '' : 's'} long`;
 }
 )js", nullptr};
-const char* const kLiveModule4[] = {R"js(// Chords for the script engine: chord names to notes, roman numerals to chord names, the circle of fifths, and a small
+const char* const kLiveModule4[] = {R"js(// A pattern of the grid as code: the notes, velocities and parameters of a pattern's columns written in the pattern language, so
+// they can be pasted into a code lane. What the code plays is what the pattern plays, tick for tick (test/smoke.mjs compiles it
+// back and compares).
+//
+// How: each note column becomes a list of notes with a start and an end. A bar of them is written as the shortest string found
+// (writeCycle), the bars go between < >, and columns that play the same rhythm together become one track of chords.
+//
+// Pure functions, no page: the web app and the native app (through native.js) show the result.
+import { LIBRARY, chordNotes } from './compile.js';
+import { Pattern } from './pattern.js';
+import { prefersFlats } from '../seq/chords.js';
+
+const blank = token => !token || /^\.+$/.test(token);
+const SHARPS = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
+const FLATS = ['c', 'db', 'd', 'eb', 'e', 'f', 'gb', 'g', 'ab', 'a', 'bb', 'b'];
+const CELL_NOTES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
+const CHORD_TYPES = ['maj', 'm', '7', 'maj7', 'm7', '6', 'm6', 'sus2', 'sus4', '7sus4', 'dim', 'dim7', 'm7b5', 'aug', 'add9', 'm(add9)', '9', 'm9', 'maj9', '9sus4', '11', 'm11', 'maj11', '13', 'm13', 'maj13']
+  .filter(type => /^\w+$/.test(type));   // (a step can hold no brackets)
+const DEFAULT_NOTE = 60;   // what s("kick") plays
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+// ---- reading the cells ----
+
+// A note cell: a MIDI note, 'end' (a note off or cut), or null.
+function noteOf(token, column) {
+  if (blank(token)) return null;
+  if (column.rel) { const v = parseInt(token, 16); return v === 0 ? 'end' : Math.max(0, Math.min(127, column.root + v - 0x80)); }   // (as cells.js relativeNote)
+  if (token === '===' || token === '^^^') return 'end';
+  return (Number(token[2]) + 1) * 12 + CELL_NOTES.indexOf(token.slice(0, 2));
+}
+
+// The notes of one note or trigger column: [{ at, end, note, vel }] with vel in 0 to 255 (a trigger's in 0 to 15 steps, scaled).
+function columnNotes(rows, columns, ci) {
+  const column = columns[ci], velocity = columns.findIndex(c => c.kind === 'vel' && c.nc === column.nc && (c.machine ?? '') === (column.machine ?? ''));
+  const notes = [];
+  let vel = 1, open = null;
+  const close = at => { if (open) { open.end = at; notes.push(open); open = null; } };
+  rows.forEach((row, at) => {
+    if (column.kind === 'trig') {
+      const hit = blank(row[ci]) ? 0 : parseInt(row[ci], 16);
+      if (hit > 0) { close(at); open = { at, note: column.note, vel: shortest(hit / 15, v => Math.round(v * 15) === hit) }; }
+      return;
+    }
+    if (velocity >= 0 && !blank(row[velocity])) { const v = parseInt(row[velocity], 16); vel = shortest(v / 255, x => Math.round(x * 255) === v); }
+    const note = noteOf(row[ci], column);
+    if (note === null) return;
+    close(at);
+    if (note !== 'end') open = { at, note, vel };
+  });
+  const rings = !!open;
+  close(rows.length);
+  return { notes, rings };
+}
+
+// A number with as few digits as still make the same cell.
+function shortest(x, same) {
+  for (let digits = 1; digits < 9; digits++) { const v = Number(x.toPrecision(digits)); if (same(v)) return v; }
+  return x;
+}
+
+// What a parameter column's cells set: [{ at, value }].
+function columnValues(rows, column, ci) {
+  const { min, max, denom } = column, log = column.log && min > 0;
+  const cellOf = v => Math.round((column.int ? v - min : log ? Math.log(v / min) / Math.log(max / min) * denom : (v - min) / (max - min) * denom));
+  const out = [];
+  rows.forEach((row, at) => {
+    if (blank(row[ci])) return;
+    const raw = parseInt(row[ci], 16), x = raw / denom;
+    const value = column.int ? Math.min(max, min + raw) : log ? min * (max / min) ** x : min + x * (max - min);
+    out.push({ at, value: column.int ? value : shortest(value, v => cellOf(v) === raw) });
+  });
+  return out;
+}
+
+// ---- writing strings ----
+
+// One cycle of steps ([{ length, text }], filling it) as mini-notation: the shortest of writing it flat ("c2@3 ~") or in
+// equal parts, each written the same way ("[c2 ~]*4").
+function writeCycle(steps, memo = new Map()) {
+  if (steps.length === 1) return steps[0].text;
+  const key = steps.map(s => `${s.length} ${s.text}`).join('|');
+  if (memo.has(key)) return memo.get(key);
+  const unit = steps.reduce((g, s) => gcd(g, s.length), 0), total = steps.reduce((n, s) => n + s.length, 0);
+  const flat = steps.map(s => widened(s.text, s.length / unit));
+  let best = flat.every(t => t === flat[0]) && steps[0].length === unit ? `${flat[0]}*${flat.length}` : repeats(flat);
+  const weigh = text => text.length + 0.5 * (text.match(/[[@]/g)?.length ?? 0);   // (plain steps read easier than brackets and widths)
+  for (const parts of [4, 2, 3, 8, 6, 5, 7, 12, 16]) {
+    const cut = total % parts ? null : cutEvery(steps, total / parts);
+    if (!cut) continue;
+    const texts = cut.map(part => grouped(writeCycle(part, memo)));
+    const text = texts.every(t => t === texts[0]) ? `${/\*\d+$/.test(texts[0]) ? `[${texts[0]}]` : texts[0]}*${parts}` : repeats(texts);
+    if (weigh(text) < weigh(best)) best = text;
+  }
+  memo.set(key, best);
+  return best;
+}
+const widened = (text, width) => (width === 1 ? text : text === '~' && width === 2 ? '~ ~' : `${text}@${width}`);
+// A cycle's text as one step of another.
+const grouped = text => (/^(\[[^[\]]*\]|[^\s[\]*!@]+)(\*\d+)?$/.test(text) ? text : `[${text}]`);
+// Steps in a row, the same one several times as "x!3".
+function repeats(texts) {
+  const out = [];
+  for (let i = 0; i < texts.length;) {
+    let n = 1;
+    while (texts[i + n] === texts[i]) n++;
+    if (n > 1 && !texts[i].includes('~ ~') && n * (texts[i].length + 1) - 1 > texts[i].length + 2) out.push(`${texts[i]}!${n}`);
+    else for (let k = 0; k < n; k++) out.push(texts[i]);
+    i += n;
+  }
+  return out.join(' ');
+}
+// The steps in parts of `size`, or null when one lies across a cut.
+function cutEvery(steps, size) {
+  const parts = [[]];
+  let room = size;
+  for (const step of steps) {
+    if (room === 0) { parts.push([]); room = size; }
+    if (step.length > room) return null;
+    parts.at(-1).push(step);
+    room -= step.length;
+  }
+  return parts;
+}
+
+// Steps filling whole bars as { text, slow }: a cycle for each bar where no step crosses a bar line, else for each two bars, three...
+// up to the whole pattern in one (`slow`: how many bars a cycle stands for).
+function writeSteps(steps, barTicks) {
+  const bars = steps.reduce((n, s) => n + s.length, 0) / barTicks;
+  for (let size = 1; ; size++) {
+    const cycles = bars % size ? null : cutEvery(steps, size * barTicks);
+    if (!cycles) continue;   // (a cycle of all the bars always works)
+    const texts = cycles.map(c => writeCycle(c));
+    let period = 1;
+    while (texts.length % period || texts.some((t, i) => t !== texts[i % period])) period++;
+    return { text: period === 1 ? texts[0] : `<${repeats(texts.slice(0, period).map(grouped))}>`, slow: size };
+  }
+}
+
+// Notes (their `text`) with rests between them, as steps.
+function noteSteps(notes, total) {
+  const steps = [];
+  let at = 0;
+  for (const n of notes) {
+    if (n.at > at) steps.push({ length: n.at - at, text: '~' });
+    steps.push({ length: n.end - n.at, text: n.text });
+    at = n.end;
+  }
+  if (at < total) steps.push({ length: total - at, text: '~' });
+  return steps;
+}
+// Values that hold until the next one, as steps cut at the bar lines (`changes`: [{ at, value }] by time).
+function valueSteps(changes, total, barTicks) {
+  const steps = [];
+  const add = (from, to, text) => {
+    while (from < to) { const cut = Math.min(to, (Math.floor(from / barTicks) + 1) * barTicks); steps.push({ length: cut - from, text }); from = cut; }
+  };
+  const real = changes.filter((c, i) => i === 0 || c.value !== changes[i - 1].value);
+  add(0, real[0]?.at ?? total, '~');
+  real.forEach((c, i) => add(c.at, real)js",
+R"js([i + 1]?.at ?? total, String(c.value)));
+  return steps;
+}
+// The same as an argument: a number when it never changes, else a string.
+function valueArgument(changes, total, barTicks, { held = false } = {}) {
+  if (changes.every(c => c.value === changes[0].value) && (!held || changes[0].at === 0)) return String(changes[0].value);
+  const { text } = writeSteps(valueSteps(changes, total, barTicks), barTicks);   // (cut at every bar line, so a cycle is a bar)
+  return held ? `mini("${text}").held()` : `"${text}"`;
+}
+
+// ---- tracks ----
+
+const plainStep = name => /^[A-Za-z_][\w#.:'^-]*$/.test(name);   // a machine's name that can stand in a string of steps
+const RESERVED = /^(const|let|var|function|return|if|else|for|of|in|new|do|while|switch|case|class|this|true|false|null|undefined|default|void|with|try|catch|delete|import|export|static|yield|await|enum|super|break|continue|throw|typeof|eval|arguments)$/;
+function trackName(machine, taken) {
+  let name = String(machine).replace(/[^\w$]+/g, '_').replace(/^_+|_+$/g, '') || 'track';
+  if (/^\d/.test(name) || RESERVED.test(name) || name in LIBRARY) name = `t_${name}`;
+  let out = name;
+  for (let k = 2; taken.has(out); k++) out = `${name}${k}`;
+  taken.add(out);
+  return out;
+}
+
+// The chord's name where one of the known types gives exactly these notes ("C3:m9"), or null.
+function chordName(notes, names) {
+  const root = notes[0];
+  if (notes.length < 3 || root < 12) return null;
+  const at = `${names[root % 12][0].toUpperCase()}${names[root % 12].slice(1)}${Math.floor(root / 12) - 1}`;
+  for (const type of CHORD_TYPES) {
+    try { if (sameList([...chordNotes(`${at}:${type}`)].sort((a, b) => a - b), notes)) return `${at}:${type}`; } catch { /* not a type it reads */ }
+  }
+  return null;
+}
+
+// The columns' notes as tracks: columns with the same rhythm and velocities play as one, in chords.
+function tracksOf(rows, columns, chosen) {
+  const tracks = [];
+  for (const ci of chosen) {
+    const { notes, rings } = columnNotes(rows, columns, ci);
+    if (!notes.length) continue;
+    const machine = columns[ci].machine, rhythm = `${machine} ${notes.map(n => `${n.at}-${n.end}:${n.vel}`).join(' ')}`;
+    const mate = columns[ci].kind === 'note' ? tracks.find(t => t.rhythm === rhythm) : null;
+    if (mate) mate.notes.forEach((n, i) => n.pitches.push(notes[i].note));
+    else tracks.push({ machine, rhythm: columns[ci].kind === 'note' ? rhythm : null, rings, notes: notes.map(n => ({ ...n, pitches: [n.note] })) });
+  }
+  for (const t of tracks) for (const n of t.notes) n.pitches = [...new Set(n.pitches)].sort((a, b) => a - b);
+  return tracks;
+}
+
+// The start of a track's code: which notes, on which machine.
+function writeNotes(track, names, total, barTicks) {
+  const { machine, notes } = track, ordinary = plainStep(machine);
+  const spelled = p => (p < 12 ? String(p) : `${names[p % 12]}${Math.floor(p / 12) - 1}`);
+  const chords = notes.map(n => chordName(n.pitches, names));
+  const sound = ordinary ? `.sound("${machine}")` : `.sound(pure(${JSON.stringify(machine)}))`;
+  let call = 'note', after = sound;
+  if (ordinary && notes.every(n => sameList(n.pitches, [DEFAULT_NOTE]))) { call = 's'; after = ''; notes.forEach(n => { n.text = machine; }); }
+  else if (chords.every(Boolean)) { call = 'chord'; notes.forEach((n, i) => { n.text = chords[i]; }); }
+  else notes.forEach(n => { n.text = n.pitches.length === 1 ? spelled(n.pitches[0]) : `[${n.pitches.map(spelled).join(',')}]`; });
+  const { text, slow } = writeSteps(noteSteps(notes, total), barTicks);
+  return `${call}("${text}")${slow > 1 ? `.slow(${slow})` : ''}${after}`;
+}
+
+// How a parameter is named in code: .cutoff(...) or .p("filt1.cutoff", ...).
+function paramCall(column, argument) {
+  const { node, param } = column;
+  if (!column.plain || !/^[A-Za-z][\w]*$/.test(param) || param in Pattern.prototype || param === 'query' || param === 'signal') return `.p("${column.plain ? param : `${node}.${param}`}", ${argument})`;
+  return `.${param}(${argument})`;
+}
+
+// A parameter for a track: read where its notes start, or (.held()) every tick where it changes while one sounds.
+function paramOnTrack(column, values, track, total, barTicks) {
+  const at = tick => { let v; for (const c of values) if (c.at <= tick) v = c; return v; };
+  const moving = values.some((c, i) => c.value !== values[i - 1]?.value && track.notes.some(n => c.at > n.at && c.at < n.end));
+  if (moving) return paramCall(column, valueArgument(values, total, barTicks, { held: true }));
+  const read = track.notes.filter(n => at(n.at)).map(n => ({ at: n.at, value: at(n.at).value }));
+  if (!read.length) return '';
+  return paramCall(column, valueArgument(read[0].at === track.notes[0].at ? read : values, total, barTicks));
+}
+
+// The code for some columns of a pattern.
+//   rows      the pattern's rows, each a list of cells
+//   columns   the lane's columns: { kind, nc, machine (what it plays), rel, root, note, node, param, plain (its bare name finds this
+//             node), min, max, int, log, denom, short }
+//   chosen    the columns wanted (indexes); a velocity column stands for its notes. Null: all of them.
+//   barTicks  a cycle of the code
+// Returns { code, remarks } (remarks: what could not be said in code, in short sentences). `code` is '' when there is nothing to say.
+export function codeFromPattern({ rows: cells, columns, chosen = null, barTicks }) {
+  const all = columns.map((_, i) => i), remarks = [];
+  // a clip goes by whole bars: a pattern that fits a bar several times is repeated, any other is followed by a rest
+  const again = barTicks % cells.length === 0 ? barTicks / cells.length : 1, rows = Array.from({ length: again }, () => cells).flat();
+  const total = Math.ceil(rows.length / barTicks) * barTicks;
+  if (again > 1) remarks.push(`The pattern is ${cells.length} ticks long: it is repeated to fill a bar.`);
+  if (total > rows.length) remarks.push(`The pattern is ${rows.length} ticks long: a rest fills the bar up to ${total}.`);
+  const wanted = new Set(chosen ?? all);
+  for (const ci of [...wanted]) if (columns[ci]?.kind === 'vel') wanted.add(columns.findIndex(c => c.kind === 'note' && c.nc === columns[ci].nc && (c.machine ?? '') === (columns[ci].machine ?? '')));
+  const pick = kinds => all.filter(ci => wanted.has(ci) && kinds.includes(columns[ci].kind));
+  const tracks = tracksOf(rows, columns, pick(['note', 'trig']));
+  const params = pick(['param']).map(ci => ({ column: columns[ci], values: columnValues(rows, columns[ci], ci) })).filter(p => p.values.length);
+  const names = prefersFlats(tracks.flatMap(t => t.notes.flatMap(n => n.pitches))) ? FLATS : SHARPS;
+  const used = pick(['cmd']).some(ci => rows.some(r => !blank(r[ci])));
+  if (used) remarks.push('Cmd values are left out: code sets parameters by name.');
+  if (!tracks.length) {   // only parameters: the calls to add to a track
+    if (params.length) remarks.unshift('Add this to the end of a track: it moves while the notes of that track sound.');
+    return { code: params.map(p => paramCall(p.column, valueArgument(p.values, total, barTicks, { held: true }))).join('\n'), remarks };
+  }
+  if (tracks.some(t => t.rings)) remarks.push('The last note stops at the end of the pattern; in the grid it rings on until the next one.');
+  const taken = new Set();
+  const lines = tracks.map(track => {
+    const parts = [writeNotes(track, names, total, barTicks)];
+    const level = valueArgument(track.notes.map(n => ({ at: n.at, value: n.vel })), total, barTicks);
+    if (level !== '1') parts.push(`.velocity(${level})`);
+    return { track, parts };
+  });
+  for (const { column, values } of params) {   // each on the track that sounds the longest of its machine's
+    const sounding = t => t.notes.reduce((n, x) => n + x.end - x.at, 0);
+    const mine = lines.filter(l => l.track.machine === column.machine).sort((a, b) => sounding(b.track) - sounding(a.track))[0];
+    const text = mine && paramOnTrack(column, values, mine.track, total, barTicks);
+    if )js",
+R"js((text) mine.parts.push(text);
+  }
+  const code = lines.map(({ track, parts }) => {
+    const head = `const ${trackName(track.machine, taken)} = ${parts[0]}`, rest = parts.slice(1), oneLine = head + rest.join('');
+    return `${oneLine.length <= 76 ? oneLine : [head, ...rest.map(p => `  ${p}`)].join('\n')};`;
+  }).join('\n');
+  return { code, remarks };
+}
+)js", nullptr};
+const char* const kLiveModule5[] = {R"js(# Strudel in Wax
+
+Strudel is a way to write rhythm as short strings of text. Wax's code lanes speak a small version of it. Click an example to copy it, then paste it into a clip.
+
+## Your first code lane
+
+The demo song `codelane1` has all the machines these examples use: `kick`, `hat`, `clap`, `bass`, `pad` and `arp`.
+
+1. Open it: `?demo=codelane1` in the web app, File > Demos in native Wax.
+2. In the sequence view, put the cursor on the first clip in the `code` lane, `intro`, and press Shift+L to loop it.
+3. Open the Pattern screen with the cursor still in that clip, and press Enter to edit the code.
+4. Replace everything with the line below, press Ctrl+Enter to apply it, then F5 to play.
+
+```
+const kick = s("kick*4");
+```
+
+That is a kick on every beat. `s("...")` plays machines by name, and each `const` is one track. Its name is yours to choose.
+
+Leave the song playing while you edit. Ctrl+Enter swaps the new code in, and the steps light up as they sound. If you make a mistake, the last code that worked keeps playing.
+
+## One bar, split up
+
+In a tracker you pick a row. Here you list the steps, and they share the bar equally. Four steps are four beats, eight steps are eighths and three steps are triplets.
+
+::steps kick ~ kick ~::
+::steps kick*4::
+::steps [~ hat]*4::
+::steps clap clap clap::
+::steps kick@3 kick::
+::steps kick(3,8)::
+
+- `~` is a rest. It takes up a step like any other.
+- `[ ]` squeezes several steps into the space of one.
+- `@3` makes a step three times as wide as its neighbours.
+- `(3,8)` spreads 3 hits as evenly as it can over 8 steps.
+
+A comma inside the string plays things at the same time, so a whole kit fits on one line:
+
+```
+const drums = s("kick*4, ~ clap ~ clap, [~ hat]*4");
+```
+
+## Repeats
+
+`*` and `!` both repeat a step, but `*` keeps it in its own space and `!` takes more space:
+
+::steps hat*2 ~::
+::steps hat!2 ~::
+
+Angle brackets play one item per bar, in turn. This bass holds one note a bar and comes round every four bars:
+
+```
+const bass = note("<c2 ab1 eb2 bb1>").sound("bass");
+```
+
+They also work on a single step. Here only the third step changes from bar to bar:
+
+```
+const bass = note("c2 ~ <eb2 g2> ~").sound("bass");
+```
+
+`!` works inside them too: `"<c2!3 ab1>"` is three bars of C, then one of A flat.
+
+## Notes and chords
+
+`note("...")` holds the notes and `.sound("...")` says which machine plays them:
+
+```
+const bass = note("c2 ~ ~ c2 ~ ~ eb2 ~").sound("bass").gate(0.5);
+```
+
+Sharps are `#` and flats are `b`. The octaves match the tracker's, so `c2` is the pattern editor's `C-2`. `.gate(0.5)` holds each note for half its step.
+
+Chords are written as root, octave, colon, type:
+
+```
+const pad = chord("<C3:m9 Ab2:maj7>").sound("pad").gain(0.6);
+```
+
+`.arp` plays a chord one note at a time. The number is how many notes per bar, and the direction is `"up"`, `"down"`, `"updown"` or `"random"`:
+
+```
+const arp = chord("<C3:m9 Ab2:maj7>").arp(16, "updown")
+  .sound("arp").gate(0.4);
+```
+
+`.transpose(12)` moves any of these up an octave.
+
+## From a pattern you already have
+
+Right-click a cell in the pattern editor and pick **As code**. The window shows that column written in this language, or the whole pattern if you prefer. Copy it, go to a code lane and paste. It is also a quick way to learn how a rhythm you know is spelled.
+
+## Loudness, feel and filters
+
+A setting can be a pattern as well. It is read at the moment each note starts, so the two strings don't need the same number of steps:
+
+```
+const hats = s("hat*8").velocity("[0.4 0.9]*4")
+  .swing(0.12).humanize(0.2);
+```
+
+That is a soft hat on each beat and a loud one between. `.swing` delays every second eighth, and `.humanize` nudges each hit slightly early or late.
+
+Any parameter of the machine works by its own name. This one steps the filter once a bar:
+
+```
+const bass = note("c2*8").sound("bass").gate(0.5)
+  .cutoff("<400 900 2000 900>");
+```
+
+For a smooth move, use a wave, give it a range and slow it down. This opens the filter over four bars, then starts again:
+
+```
+const bass = note("c2*8").sound("bass").gate(0.5)
+  .cutoff(saw.range(200, 3000).slow(4));
+```
+
+The waves are `sine`, `cosine`, `saw`, `isaw` (a falling saw), `tri`, `square` and `rand`.
+
+To step a parameter while one long note sounds, add `.held()` to the string:
+
+```
+const bass = note("c2").sound("bass")
+  .cutoff(mini("300 900 600 2000").held());
+```
+
+If two nodes in a machine share a parameter name, say which one: `.p("filt1.cutoff", 800)`.
+
+## Change over time
+
+Bars are counted from 0 at the start of the clip.
+
+**On a schedule.** `.every(4, ...)` changes the first bar of every four, here to double speed:
+
+```
+const kick = s("kick*4").every(4, fast(2));
+```
+
+**For part of the clip.** `.during("2-4")` plays from bar 2 up to bar 4, so bars 2 and 3 only. List several ranges with spaces:
+
+```
+const hats = s("[~ hat]*4").during("2-4 6-8");
+```
+
+**By chance.** A `?` after a step plays it half the time, and `?0.3` drops it 30% of the time:
+
+```
+const hats = s("hat*8?0.3");
+```
+
+The chance is fixed. The same clip drops the same hits every time it plays, so a take you like stays that way.
+
+To mute a track, put an underscore in front of its name: `const _hats = ...`.
+
+## Puzzle pieces: a driving track
+
+Name each one-bar piece once, then use `cat` to say what order they go in. `cat` plays one piece per bar and starts over at the end.
+
+**1. Start with two pieces and a silence.** The rest is a piece like the others, and it gives the bass room:
+
+```
+const walk = "c2 ~ ~ c2 ~ ~ eb2 ~";
+const lean = "c2 ~ ~ c2 ~ ~ ~ bb1";
+const rest = "~";
+
+const kick = s("kick*4").gain(0.9);
+const clap = s("~ ~ ~ clap").gain(0.5);
+const bass = note(cat(walk, rest, walk, lean))
+  .sound("bass").gate(0.5);
+```
+
+**2. Swap one piece and keep the rest.** Change `cat(walk, rest, walk, lean)` to `cat(walk, rest, lean, lean)`. The two pieces differ only in their last note, so it still sounds like the same riff.
+
+**3. Add the other parts, and one slow movement.** The hats play the same bar three times before their small change, the chord sounds once every four bars, and the filter takes eight bars to open and close:
+
+```
+// bass pieces, one bar each
+const walk = "c2 ~ ~ c2 ~ ~ eb2 ~";
+const lean = "c2 ~ ~ c2 ~ ~ ~ bb1";
+const rest = "~";
+
+// hat pieces
+const off  = "~ hat ~ hat";
+const pick = "~ hat ~ [hat hat]";
+
+const kick = s("kick*4").gain(0.9);
+const clap = s("~ ~ ~ clap").gain(0.5);
+const hats = s(cat(off, off, off, pick)).gain(0.6);
+const bass = note(cat(walk, rest, walk, lean))
+  .sound("bass").gate(0.5)
+  .cutoff(sine.range(250, 1400).slow(8));
+const pad  = chord("<C3:m9 ~ ~ ~>")
+  .sound("pad").gain(0.6);
+```
+
+Put this one in the `groove` clip, which is eight bars long, so the filter gets its full sweep.
+
+**4. Make the arrangement out of clips.** A clip is placed and reused like any pattern. Place it a second time, press Ctrl+G in the Pattern screen to give that placement its own copy, then change one piece in the copy.
+
+## When it goes wrong
+
+| Message or symptom | Cause |
+| --- | --- |
+| `"snare" is not a machine in this song` | The name must match a machine in the song. |
+| `plays no machine` | A `note` or `chord` line has no `.sound("...")`. |
+| `a ] is missing` | A bracket was opened and not closed. |
+| `no node of "kick" has a parameter "cutoff"` | That machine has no such control. |
+| `.fast is not a function` | A bare string has no functions. Wrap it: `mini("c2 eb2").fast(2)`. |
+| No error and no sound | The line needs a `const name =` in front, or the name starts with `_`. |
+
+## Strudel on its own site
+
+The site, strudel.cc, has built-in sounds and many more functions. Most short strings carry over both ways, with these differences:
+
+| | In Wax | On the site |
+| --- | --- | --- |
+| A track | `const kick = s("kick*4");` | `$: s("bd*4")` |
+| Sounds | The machines in your song | Samples such as `bd`, `sd`, `hh` |
+| Tempo | The song's BPM | `setcpm(127/4)` for 127 BPM |
+| Stop | F8 | Ctrl+. |
+| Hold a note over the next)js",
+R"js( step | `c2@2` | `c2@2` or `c2 _` |
+| The usual 3-over-8 rhythm | `(3,8,5)` | `(3,8)` |
+
+The last row is a quirk: Wax spreads the hits just as evenly but starts from a different one. The third number turns the pattern round until it matches.
+
+## Quick reference
+
+| Write | Get |
+| --- | --- |
+| `a b c` | Three equal steps in the bar |
+| `~` | Rest |
+| `[a b]` | Two steps in the space of one |
+| `<a b>` | One per bar, in turn |
+| `a*2`, `a/2` | Twice as fast, half as fast |
+| `a!2` | The step twice, taking two spaces |
+| `a@3` | A step three wide |
+| `a(3,8)` | 3 hits spread over 8 steps |
+| `a?`, `a?0.3` | Dropped half the time, 30% of the time |
+| `a, b` | Both at once |
+| `cat(x, y)` | One piece per bar |
+| `stack(x, y)` | Pieces together |
+| `.fast(2)`, `.slow(2)`, `.rev()` | Faster, slower, backwards |
+| `.every(4, fast(2))` | Change the first bar of every four |
+| `.during("4-12")` | Only from bar 4 up to bar 12 |
+| `.gain`, `.velocity`, `.gate` | Track level, note loudness, note length |
+| `.transpose(12)` | Up 12 semitones |
+| `.swing(0.12)`, `.humanize(0.2)` | Late off-beats, loose timing |
+| `.cutoff(800)` | Any parameter of the machine |
+| `sine.range(200, 2000).slow(4)` | A smooth sweep over four bars |
+)js", nullptr};
+const char* const kLiveModule6[] = {R"js(// Chord arithmetic for the chord pool. A note is "st": the semitone count above C-0, the same number the pattern's
+// note cells use (noteSemitones in cells.js), so C-4 is 48. Everything here is pure; the popup and the pattern view use it.
+
+export const PC = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const CELL_NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
+export const spell = st => `${CELL_NAMES[st % 12]}${Math.floor(st / 12)}`;   // as the pattern writes it: C-4, F#3
+
+// label: what follows the root in a chord name; iv: the intervals above the root, in semitones
+export const QUALITIES = [
+  { id: 'maj', label: '', iv: [0, 4, 7] }, { id: 'min', label: 'm', iv: [0, 3, 7] },
+  { id: '7', label: '7', iv: [0, 4, 7, 10] }, { id: 'maj7', label: 'maj7', iv: [0, 4, 7, 11] }, { id: 'm7', label: 'm7', iv: [0, 3, 7, 10] },
+  { id: '6', label: '6', iv: [0, 4, 7, 9] }, { id: 'm6', label: 'm6', iv: [0, 3, 7, 9] },
+  { id: 'sus2', label: 'sus2', iv: [0, 2, 7] }, { id: 'sus4', label: 'sus4', iv: [0, 5, 7] },
+  { id: 'dim', label: 'dim', iv: [0, 3, 6] }, { id: 'aug', label: 'aug', iv: [0, 4, 8] },
+  { id: 'add9', label: 'add9', iv: [0, 4, 7, 14] }, { id: '9', label: '9', iv: [0, 4, 7, 10, 14] }, { id: 'm9', label: 'm9', iv: [0, 3, 7, 10, 14] },
+];
+
+export const SCALES = {
+  off: null,
+  major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], dorian: [0, 2, 3, 5, 7, 9, 10], mixolydian: [0, 2, 4, 5, 7, 9, 10],
+  lydian: [0, 2, 4, 6, 7, 9, 11], phrygian: [0, 1, 3, 5, 7, 8, 10], 'harmonic minor': [0, 2, 3, 5, 7, 8, 11],
+  'major pentatonic': [0, 2, 4, 7, 9], 'minor pentatonic': [0, 3, 5, 7, 10],
+};
+export const scaleSet = (keyPc, id) => (SCALES[id] ? new Set(SCALES[id].map(i => (i + keyPc) % 12)) : null);
+
+const INTERVALS = ['root', '♭9', '9', '♭3', '3', '4 / 11', '♯11 / ♭5', '5', '♭6 / ♭13', '6 / 13', '♭7', '7'];
+export const intervalName = (st, rootPc) => INTERVALS[(((st - rootPc) % 12) + 12) % 12];
+
+const uniq = a => [...new Set(a)];
+const asc = a => [...a].sort((x, y) => x - y);
+export const sameNotes = (a, b) => a.length === b.length && a.every((n, i) => n === b[i]);
+
+// The name of a chord if its notes make one the palette knows: { root (a pitch class), quality, name, bass } or null.
+// The lowest note is tried as the root first, so an inversion is named as a slash chord (C/E).
+export function detect(notes) {
+  if (notes.length < 3) return null;
+  const s = asc(notes), bass = s[0] % 12, pcs = uniq(s.map(n => n % 12));
+  const roots = [bass, ...pcs.filter(p => p !== bass)];
+  for (const root of roots) {
+    const have = asc(uniq(pcs.map(p => (p - root + 12) % 12)));
+    for (const q of QUALITIES) {
+      const want = asc(uniq(q.iv.map(i => i % 12)));
+      if (want.length === have.length && want.every((v, i) => v === have[i])) {
+        const name = `${PC[root]}${q.label}${root === bass ? '' : `/${PC[bass]}`}`;
+        return { root, quality: q.id, name, bass };
+      }
+    }
+  }
+  return null;
+}
+
+// A likely name for any set of notes, even when no chord of the palette matches exactly. Every pitch class is tried as the root with
+// every quality, and the fit is scored: chord tones found count for, chord tones missing (a fifth may be left out, little is lost) and
+// extra notes (the incidentals) count against. The extras are written after the name as added or altered notes: Am7(add11), C7(b9).
+// Returns { name, exact, alts } where alts are other names that fit nearly as well, or null for fewer than two different notes.
+export const FLAT_PC = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const EXTRA = { 1: 'b9', 2: 'add9', 3: '#9', 5: 'add11', 6: '#11', 8: 'b13', 9: 'add13', 10: 'b7', 11: 'maj7' };   // by semitones above the root
+const simple = QUALITIES.map(q => q.id);
+
+// True when the notes sit better in a flat key (F, Bb, Eb, Ab, Db, Gb or their minors) than in a sharp one: the names then use flats.
+export function prefersFlats(notes) {
+  const pcs = new Set(notes.map(n => ((n % 12) + 12) % 12));
+  const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+  let best = -1, bestKey = 0;
+  for (let k = 0; k < 12; k++) {
+    const fit = MAJOR.filter(i => pcs.has((i + k) % 12)).length - 0.1 * (pcs.size - MAJOR.filter(i => pcs.has((i + k) % 12)).length) + (pcs.has(k) ? 0.2 : 0);   // C major wins ties, then the sharp keys
+    if (fit > best + 1e-9) { best = fit; bestKey = k; }
+  }
+  return [5, 10, 3, 8, 1, 6].includes(bestKey);
+}
+
+export function suggest(notes, { flats = false } = {}) {
+  const s = asc(notes), pcs = uniq(s.map(n => ((n % 12) + 12) % 12));
+  if (pcs.length < 2) return null;
+  const names = flats ? FLAT_PC : PC;
+  if (pcs.length === 2 && (pcs[1] - pcs[0] === 7 || pcs[1] - pcs[0] === 5)) return { name: `${names[pcs[1] - pcs[0] === 7 ? pcs[0] : pcs[1]]}5`, exact: true, alts: [], extras: [] };   // a fifth: a power chord
+  const bass = pcs.includes(s[0] % 12) ? s[0] % 12 : pcs[0];
+  const fits = [];
+  for (const root of pcs) {
+    const have = new Set(pcs.map(p => (p - root + 12) % 12));
+    QUALITIES.forEach((q, qi) => {
+      const tones = new Set(q.iv.map(i => i % 12)), got = [...tones].filter(t => have.has(t)), missing = [...tones].filter(t => !have.has(t));
+      const extra = [...have].filter(t => !tones.has(t));
+      if (!tones.has(3) && !tones.has(4) && !tones.has(2) && !tones.has(5)) return;
+      if (got.length < Math.min(3, tones.size)) return;
+      // the third (or its replacement) must be there: a fifth or a seventh alone does not make a chord of this kind
+      const third = [3, 4, 2, 5].find(t => tones.has(t));
+      if (!have.has(third)) return;
+      const score = got.length * 3 - missing.reduce((t, m) => t + (m === 7 ? 0.5 : 2.5), 0) - extra.length * 1.2 + (root === bass ? 1 : 0) - qi * 0.02;
+      const parts = extra.map(t => EXTRA[t] ?? '').filter(Boolean), gone = missing.includes(7) ? ['no5'] : [];
+      const tail = [...parts, ...gone];
+      const name = `${names[root]}${q.label}${tail.length ? `(${tail.join(',')})` : ''}${root === bass ? '' : `/${names[bass]}`}`;
+      fits.push({ name, score, exact: !extra.length && !missing.length, extras: extra.map(t => (root + t) % 12) });
+    });
+  }
+  if (!fits.length) return null;
+  fits.sort((a, b) => b.score - a.score);
+  const top = fits[0], seen = new Set([top.name]), alts = [];
+  for (const f of fits.slice(1)) if (f.score >= top.score - 1.2 && !seen.has(f.name) && alts.length < 2) { seen.add(f.name); alts.push(f.name); }
+  return { name: top.name, exact: top.exact, alts, extras: top.extras };   // extras: the pitch classes that do not belong to the chord (overtones, passing notes)
+}
+
+// The chord tones stacked close together upward from a root note.
+const stack = (rootSt, ivs) => asc(ivs.map(i => rootSt + i));
+
+// The voicings of a chord: the root position and its inversions, the drops and a spread one, all built from the same
+// pitch classes (doubled notes become single) and placed around the register of the lowest note.
+export function voicings(notes) {
+  const s = asc(notes);
+  if (!s.length) return [];
+  const det = detect(s), rootPc = det ? det.root : s[0] % 12;
+  const pcs = uniq(s.map(n => n % 12)), n = pcs.length;
+  const tones = asc(pcs.map(p => (p - rootPc + 12) % 12));
+  const low = s[0], rootSt = low - ((((low - rootPc) % 12) + 12) % 12);
+  const close = stack(rootSt, tones);
+  const out = [{ id: 'root', name: 'Root position', notes: close }];
+  const ord = ['1st', '2nd', '3rd', '4th'];
+  for (let k = 1; k < n && k <= ord.length; k++) out.push({ id: `inv${k}`, name: `${ord[k - 1]} inversion`, notes: asc([...close.slice(k), ...close.slice(0, k).map(x => x + 12)]) });
+  if (n >= 4) {
+    const d2 = [...close]; d2[n - 2] -= 12;
+    out.push({ id: 'drop2', name: 'Drop 2', notes: asc(d2) });
+    const d3 = [...close]; d3[n - 3] -= 12;
+    out.push({ id: 'drop3', name: 'Drop 3', notes: asc(d3) });
+  }
+  if (n >= 3) {
+    const spread = [close[0] - 12];
+    for (let i = 2; i < n; i += 2) spread.push(close[i]);)js",
+R"js(
+    for (let i = 1; i < n; i += 2) spread.push(close[i] + 12);
+    out.push({ id: 'spread', name: 'Spread', notes: asc(spread) });
+  }
+  return out.filter(v => v.notes[0] >= 0);
+}
+
+// The same chord with another quality, built up from the lowest note.
+export const setQuality = (notes, q) => stack(asc(notes)[0], q.iv);
+
+// The next note of a scale above or below (the next semitone when there is no scale).
+export function stepScale(note, dir, set) {
+  if (!set) return note + dir;
+  for (let k = 1; k <= 12; k++) if (set.has((((note + dir * k) % 12) + 12) % 12)) return note + dir * k;
+  return note + dir;
+}
+
+// Where one voice of the chord could go: a semitone or two either way and the scale's neighbouring notes, with what each
+// does to the chord. set is the scale as a Set of pitch classes (or null).
+export function candidates(notes, idx, set) {
+  const s = asc(notes), cur = s[idx], det = detect(s), rootPc = det ? det.root : s[0] % 12;
+  const picks = new Set([cur - 2, cur - 1, cur + 1, cur + 2, stepScale(cur, 1, set), stepScale(cur, -1, set), stepScale(stepScale(cur, 1, set), 1, set), stepScale(stepScale(cur, -1, set), -1, set)]);
+  const out = [];
+  for (const note of picks) {
+    if (note === cur || note < 0 || s.includes(note)) continue;
+    const next = asc(s.map((m, i) => (i === idx ? note : m)));
+    out.push({ note, interval: intervalName(note, rootPc), inScale: set ? set.has(((note % 12) + 12) % 12) : null, chord: detect(next)?.name ?? '', notes: next });
+  }
+  return out.sort((a, b) => a.note - b.note);
+}
+
+// Revoices a chord so each of its notes moves as little as possible from the previous chord's notes. Returns the new
+// notes (ascending), or null when the two chords have different numbers of notes.
+export function voiceLead(prev, next) {
+  const p = asc(prev), pcs = uniq(next.map(n => ((n % 12) + 12) % 12));
+  if (pcs.length !== p.length) return null;
+  const lo = p[0] - 8, hi = p[p.length - 1] + 8;
+  const options = pcs.map(pc => { const o = []; for (let m = Math.max(0, lo); m <= hi; m++) if (m % 12 === pc) o.push(m); return o; });
+  let best = null, bestCost = Infinity;
+  const pick = [];
+  const go = i => {
+    if (i === options.length) {
+      const s = asc(pick), cost = s.reduce((a, m, k) => a + Math.abs(m - p[k]), 0) * 100 + Math.abs(s[0] - p[0]);
+      if (cost < bestCost) { bestCost = cost; best = s; }
+      return;
+    }
+    for (const m of options[i]) { pick[i] = m; go(i + 1); }
+  };
+  go(0);
+  return best;
+}
+
+export const movement = (a, b) => { const x = asc(a), y = asc(b); return x.length === y.length ? x.reduce((t, m, i) => t + Math.abs(m - y[i]), 0) : null; };
+)js", nullptr};
+const char* const kLiveModule7[] = {R"js(// Chords for the script engine: chord names to notes, roman numerals to chord names, the circle of fifths, and a small
 // progression generator. Plain functions with no DOM. A "name" is what the chord node reads ("Am7", "F#13sus", "C/E");
 // notes are MIDI numbers, which the script library turns into tracker notes (60 is the written C-4).
 import { parseChord, chordNotes } from '../seq/chordname.js';
@@ -1003,7 +1729,7 @@ export function leadsHome(name, key = 'C', mode = 'major', o = {}) {
   return n !== null && resolves(set.table, set.home).includes(n);
 }
 )js", nullptr};
-const char* const kLiveModule5[] = {R"js(// Chord names to notes: "F# 13sus", "Eb 9sus4", "E min9(11)", "G Major 7th", "Db 7#9(no5)", "C/E".
+const char* const kLiveModule8[] = {R"js(// Chord names to notes: "F# 13sus", "Eb 9sus4", "E min9(11)", "G Major 7th", "Db 7#9(no5)", "C/E".
 // The name is read left to right in small pieces (see PIECES); each piece changes one part of the chord: the third, the
 // fifth, the seventh, how far the stack of extensions goes, or an added, altered or left-out note. The notes are then
 // the distances in semitones above the root, so the same chord can be placed in any octave.
@@ -1166,11 +1892,13 @@ export function chordNotes(chord, { octave = 4, inversion = 0, max = 8 } = {}) {
   return notes;
 }
 )js", nullptr};
-const char* const kLiveModule6[] = {R"js(// The native app's door into the web app's code lanes (webtracker src/live/): the same pattern language, run by QuickJS
+const char* const kLiveModule9[] = {R"js(// The native app's door into the web app's code lanes (webtracker src/live/): the same pattern language, run by QuickJS
 // (src/codelane/live_js.cpp). Each function takes and returns JSON text, so the C++ side needs no JS objects.
-import { livePayload, paramResolver, compiled, starterCode } from './live/lanes.js';
+import { livePayload, paramResolver, isPlainName, compiled, starterCode } from './live/lanes.js';
 import { LIBRARY } from './live/compile.js';
 import { timeline, describe } from './live/timeline.js';
+import { codeFromPattern } from './live/frompattern.js';
+import { mini } from './live/pattern.js';
 
 const lastGood = new Map();   // "lane/clip" -> the last code of a clip that worked (a mistake keeps it playing, as in the web app)
 let tableKey = null, table = null;
@@ -1208,9 +1936,19 @@ globalThis.waxCompileClip = (code, optionsText) => {
   return JSON.stringify({ rows, steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
 };
 
+// A pattern's columns as code (frompattern.js): what codeFromPattern takes, the columns without `plain`; { code, remarks }. o as above.
+globalThis.waxPatternCode = (patternText, optionsText) => {
+  const pattern = JSON.parse(patternText), o = JSON.parse(optionsText);
+  resolverOf(o);
+  for (const c of pattern.columns) c.plain = c.kind === 'param' && isPlainName(o.instruments, table.slots, c.machine, c.node, c.param);
+  return JSON.stringify(codeFromPattern({ ...pattern, barTicks: o.barTicks }));
+};
+// Where the steps of a string lie in one bar: [[from, to]] in 0 to 1 (the tutorial's pictures).
+globalThis.waxStepTimes = text => JSON.stringify(mini(text).onsets(0, 1).map(h => h.whole));
+
 // A new clip's code, for the machines of the song (a JSON list of their ids).
 globalThis.waxStarterCode = machinesText => starterCode(JSON.parse(machinesText));
 // The names the pattern language gives a script (the editor shows them bold).
 globalThis.waxLibraryNames = () => JSON.stringify(Object.keys(LIBRARY));
 )js", nullptr};
-const struct { const char* name; const char* const* text; } kLiveModules[] = {{"live/pattern.js", kLiveModule0}, {"live/compile.js", kLiveModule1}, {"live/lanes.js", kLiveModule2}, {"live/timeline.js", kLiveModule3}, {"script/chords.js", kLiveModule4}, {"seq/chordname.js", kLiveModule5}, {"native.js", kLiveModule6}};
+const struct { const char* name; const char* const* text; } kLiveModules[] = {{"live/pattern.js", kLiveModule0}, {"live/compile.js", kLiveModule1}, {"live/lanes.js", kLiveModule2}, {"live/timeline.js", kLiveModule3}, {"live/frompattern.js", kLiveModule4}, {"live/tutorial.md", kLiveModule5}, {"seq/chords.js", kLiveModule6}, {"script/chords.js", kLiveModule7}, {"seq/chordname.js", kLiveModule8}, {"native.js", kLiveModule9}};

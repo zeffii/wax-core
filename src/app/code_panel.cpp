@@ -123,8 +123,11 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   // the head: whose clip it is, and whether the text is the code playing
   ImGui::TextColored(dim, "%s - %s", laneId.c_str(), clip->name.c_str());
   if (!clean) { ImGui::SameLine(0, 16 * ImGui::GetStyle().FontScaleDpi); ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAccent), "edited - Ctrl+Enter applies"); }
-  {   // the timeline on or off, at the right
-    const float width = ImGui::CalcTextSize("timeline").x;
+  {   // the tutorial, and the timeline on or off, at the right
+    const float width = ImGui::CalcTextSize("timeline").x, gap = 16 * ImGui::GetStyle().FontScaleDpi;
+    ImGui::SameLine(std::max(0.0f, ImGui::GetContentRegionMax().x - width - gap - ImGui::CalcTextSize("tutorial").x));
+    if (textButton("tutorial")) p.tutorial = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How to write this language, with examples to copy");
     ImGui::SameLine(std::max(0.0f, ImGui::GetContentRegionMax().x - width));
     if (textButton("timeline", settings().codeTimeline)) { settings().codeTimeline = !settings().codeTimeline; saveSettings(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The notes this code plays, as blocks along the bars");

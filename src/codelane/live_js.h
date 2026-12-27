@@ -5,11 +5,13 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/node.h"   // Json
 #include "core/params.h"
 #include "project/project.h"
+#include "seq/columns.h"
 
 namespace wax::codelane {
 
@@ -35,6 +37,14 @@ std::shared_ptr<const Events> laneEvents(const Project& project, const Lane& lan
 // error: null | { message, line }, problems: [{ track, line, message }], shownTracks (the tracks to colour: the last code that worked
 // while this one has a mistake), lastGood, rows (the timeline: see app/code_timeline.h) }. `ticks`: the clip's length.
 Json compileClip(const Project& project, const ParamRegistry& registry, const std::string& laneId, const std::string& clipId, const std::string& code, int ticks);
+
+// Columns of a pattern written in the pattern language (the web's src/live/frompattern.js): { code, remarks }. `columns`: the lane's columns,
+// `chosen`: the wanted ones (empty: all).
+Json patternCode(const Project& project, const ParamRegistry& registry, const Lane& lane, const Pattern& pattern, const std::vector<Column>& columns, const std::vector<int>& chosen);
+
+// The tutorial's text (markdown; the web's src/live/tutorial.md), and where the steps of one of its strings lie in a bar (0 to 1).
+const std::string& tutorialText();
+std::vector<std::pair<double, double>> stepTimes(const std::string& text);
 
 // A new clip's code (it plays the first of the song's machines), as the web app writes it.
 std::string starterCode(const Project& project);

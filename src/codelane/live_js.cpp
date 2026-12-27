@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstring>
 #include <mutex>
+#include <sstream>
 #include <stdexcept>
 
 extern "C" {
@@ -163,6 +164,32 @@ Json compileClip(const Project& project, const ParamRegistry& registry, const st
   std::lock_guard<std::mutex> hold(lock());
   try { return Json::parse(engine().call("waxCompileClip", code, o.dump())); }
   catch (const std::exception& e) { return {{"steps", Json::array()}, {"tracks", Json::array()}, {"shownTracks", Json::array()}, {"problems", Json::array()}, {"error", {{"message", e.what()}, {"line", nullptr}}}}; }
+}
+
+Json patternCode(const Project& project, const ParamRegistry& registry, const Lane& lane, const Pattern& pattern, const std::vector<Column>& columns, const std::vector<int>& chosen) {
+  static const char* const kKinds[] = {"note", "vel", "trig", "param", "cmd", "spacer"};   // (by ColumnKind)
+  Json list = Json::array(), rows = Json::array();
+  for (const Column& c : columns) {
+    list.push_back({{"kind", kKinds[static_cast<int>(c.kind)]}, {"machine", c.target.empty() ? lane.instrument : c.target}, {"nc", c.nc}, {"note", c.note}, {"rel", c.rel}, {"root", c.root},
+                    {"node", c.node}, {"param", c.param}, {"min", c.min}, {"max", c.max}, {"int", c.isInt}, {"log", c.log}, {"denom", c.denom}});
+  }
+  for (const std::string& line : pattern.rows) {
+    std::istringstream cells(line);
+    Json row = Json::array();
+    for (std::string cell; cells >> cell;) row.push_back(cell);
+    rows.push_back(std::move(row));
+  }
+  const Json request = {{"rows", std::move(rows)}, {"columns", std::move(list)}, {"chosen", chosen.empty() ? Json() : Json(chosen)}};
+  std::lock_guard<std::mutex> hold(lock());
+  try { return Json::parse(engine().call("waxPatternCode", request.dump(), options(project, registry).dump())); }
+  catch (const std::exception& e) { return {{"code", ""}, {"remarks", Json::array({e.what()})}}; }
+}
+
+const std::string& tutorialText() { static const std::string text = moduleText("live/tutorial.md"); return text; }
+
+std::vector<std::pair<double, double>> stepTimes(const std::string& text) {
+  std::lock_guard<std::mutex> hold(lock());
+  try { return Json::parse(engine().call("waxStepTimes", text, "")).get<std::vector<std::pair<double, double>>>(); } catch (const std::exception&) { return {}; }
 }
 
 std::string starterCode(const Project& project) {

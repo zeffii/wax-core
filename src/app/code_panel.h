@@ -21,6 +21,7 @@ struct CodePanel {
   std::string resultFor;           // (the code and the parameters it was compiled with)
   std::vector<TimelineRow> rows;   // the timeline of what plays
   bool wantFocus = false;          // Enter in the grid: the text box takes the keys
+  bool tutorial = false;           // the tutorial's button was clicked (the caller opens or closes its window)
   bool leave = false;              // Tab or Esc in the text box: the grid takes the keys again (the caller hands them over)
 };
 

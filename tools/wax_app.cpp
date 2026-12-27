@@ -216,6 +216,10 @@ void drawPatternMenu(Session* session, Document& doc, Player& player) {
     app::showChordBuilder(session->chordBuilder, editor.lane(), editor.tick(), std::max(1, doc.project().song.beatsPerBar) * std::max(1, doc.project().song.ticksPerBeat));
     ImGui::CloseCurrentPopup();
   }
+  if (!app::isCodeLane(doc.project(), editor.lane()) && laneMachine(doc, editor.lane()) != "master" && editor.patternHere() && app::menuRow("As code...", "", width)) {
+    app::showPatternCode(session->patternCode, editor, from, to);
+    ImGui::CloseCurrentPopup();
+  }
   ImGui::Separator();
   const int at = editor.cell();
   if (at >= 0 && at < static_cast<int>(columns.size()) && columns[static_cast<std::size_t>(at)].kind == ColumnKind::Cmd && app::menuRow("What does this command do?", "", width)) stub("Command help");
@@ -526,6 +530,8 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     if (playing) pauseSong(session);
     else { player.ring().push({LiveCommand::Play, std::max(0, session->pausedAt), 1}); session->pausedAt = -1; }
   }
+  app::drawTutorialWindow(session->tutorial);
+  app::drawPatternCodeWindow(session->patternCode, doc, player.engine());
   {   // the Chord Palette (native only): Ctrl+Alt+C opens and closes it over the Pattern screen
     app::ChordPalette& palette = session->chordPalette;
     const bool here = session->screen == Screen::Pattern;

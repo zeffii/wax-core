@@ -3,6 +3,8 @@
 //   saturator    its curve, input across and output up         compressor   the level in across and the level out up
 //   delay        the echoes over time                          hall         the tail falling away after the pre-delay
 //   chorus       the delay of each of its voices moving over two seconds
+//   padsynth, spreadosc   three pictures: the harmonics as smeared as they are, with the slope of the tilt over them; how wide it sits between
+//                         left and right; how the pitch of each side wanders (motion)
 #pragma once
 
 #include <string>

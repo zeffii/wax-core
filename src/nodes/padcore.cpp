@@ -20,7 +20,6 @@ constexpr int kBandMax = 10;
 constexpr double kRatioTop = 1.4143;   // the highest note of a band is this far above the pitch the table was made at
 constexpr double kTableRms = 0.5;
 constexpr std::uint32_t kSeeds[2] = {0x2545f491u, 0x9e3779b9u};   // left, right: the random phases
-constexpr double kDbPerOctave = 0.015051499783199059;   // log10(2) / 20
 constexpr std::size_t kCacheMax = 24;
 
 std::uint32_t nextRandom(std::uint32_t r) { return r * 1664525u + 1013904223u; }   // (wraps at 32 bits, as the JS's imul and >>> 0)
@@ -36,7 +35,7 @@ std::vector<HarmonicBand> harmonicBands(double sampleRate, int size, int band, c
   for (int h = 1; h <= p.harmonics; h++) {
     const double freq = pitch * h * std::sqrt(1 + stretch * h * h);
     if (freq * kRatioTop >= nyquist) break;
-    const double level = js::pow(h, p.tilt * kDbPerOctave) * (h % 2 ? std::min(1.0, 1 - p.evenodd) : std::min(1.0, 1 + p.evenodd)) / h;
+    const double level = js::pow(h, p.tilt * kSpreadTiltPower) * (h % 2 ? std::min(1.0, 1 - p.evenodd) : std::min(1.0, 1 + p.evenodd)) / h;
     const double bandwidth = (js::pow(2, p.bandwidth / 1200) - 1) * pitch * js::pow(h, p.spread);   // Hz
     const double width = std::max(bandwidth * size / (2 * sampleRate), 1.0);   // bins
     const double centre = freq * size / sampleRate;

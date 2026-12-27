@@ -1,4 +1,5 @@
 // Tests: graph.
+#include "codelane/live_js.h"
 #include "tests/support.h"
 
 #include <chrono>
@@ -113,6 +114,25 @@ WAX_TEST("graph", testRewire) {
             doc.project().instruments[1].graph.connections.size() == original.instruments[1].graph.connections.size() && !doc.canUndo(),
         "undo puts the node and its wires back");
   std::printf("ok: rewiring\n");
+}
+
+// A pattern written as code (the web's translator, run by the native app's own engine), and the tutorial's text and pictures.
+WAX_TEST("graph", testPatternAsCode) {
+  const wax::Project project = wax::loadProject(std::string(WAX_TEST_SONGS) + "/codeclip.wax");
+  wax::Engine engine(project, 44100);
+  wax::Lane lane;
+  lane.id = lane.instrument = "pad";
+  const std::vector<wax::Column> columns = wax::buildColumns(*project.findInstrument("pad"), project, engine.registry());
+  wax::Pattern pattern;
+  pattern.rows.assign(static_cast<std::size_t>(wax::codelane::barTicks(project)), "... ..");
+  pattern.rows[0] = "C-3 80";
+  pattern.rows[pattern.rows.size() / 2] = "===";
+  const wax::Json made = wax::codelane::patternCode(project, engine.registry(), lane, pattern, columns, {});
+  check(made.value("code", std::string()) == "const pad = note(\"c3 ~\").sound(\"pad\").velocity(0.5);", "a note for half a bar: " + made.dump());
+  check(wax::codelane::tutorialText().rfind("# Strudel in Wax", 0) == 0, "the tutorial is there");
+  const auto steps = wax::codelane::stepTimes("kick@3 kick");
+  check(steps.size() == 2 && std::fabs(steps[1].first - 0.75) < 1e-9, "where a string's steps lie in the bar");
+  std::printf("ok: a pattern as code\n");
 }
 
 // A code lane's notes are let go when their clip ends, when the song loop jumps back inside it, and when its code is changed while they sound.

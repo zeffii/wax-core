@@ -61,6 +61,8 @@
 #include "app/matrix_window.h"
 #include "app/fonts.h"
 #include "app/code_panel.h"
+#include "app/pattern_code_window.h"
+#include "app/tutorial_window.h"
 #include "app/genexpr_window.h"
 #include "app/vector_window.h"
 #include "app/shape_window.h"
@@ -214,6 +216,8 @@ struct Session {
   bool codeFloat = false;                 // the floating code window over the Song and Instrument screens (Ctrl+Alt+L)
   int codeFloatTick = 0;                  // (the tick whose clip it shows when the caret is in another lane)
   app::ChordWindow chords;
+  app::TutorialWindow tutorial;           // how to write code clips (the code panel's button)
+  app::PatternCodeWindow patternCode;     // a pattern written as code (the pattern editor's right-click menu)
   app::ChordPalette chordPalette;         // the song's own chords, over the Pattern screen (Ctrl+Alt+C)
   std::set<std::string> recompile;   // instruments to send to the engine again (the delay compensation switched): tried each frame until taken
   app::InterpolateWindow interpolate;   // Ctrl+I in the pattern editor

@@ -57,6 +57,7 @@ public:
   void setPastEnd(bool on) { if (pastEnd_ == on) return; pastEnd_ = on; if (!on) moveTo(tick_, cell_); }
   bool pastEnd() const { return pastEnd_; }
   std::string blankRowText() const;   // a row of the lane's columns with every cell empty
+  std::string patternId() const { const Place p = placeAt(tick_); return p.pattern ? p.pattern->id : std::string(); }   // the pattern at the cursor's row ("": none)
   bool patternHere() const { return placeAt(tick_).pattern != nullptr; }   // a pattern plays at the cursor's row
   void move(int rows, int cells);
   // Up and Down wrap round the first and last row of the song (off: the cursor stops there).

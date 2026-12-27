@@ -207,6 +207,7 @@ void drawPatternScreen(FrameContext& f) {
     ImGui::SameLine(0, 8 * scale);
     ImGui::BeginChild("codepanel", ImVec2(codeW - 8 * scale, 0), false, ImGuiWindowFlags_NoNav);
     if (app::drawCodePanel(session->codePanel, doc, session->player->engine(), editor.lane(), editor.tick(), playing ? tick : -1)) syncLanes(doc, session->player->engine());
+    if (std::exchange(session->codePanel.tutorial, false)) session->tutorial.open = !session->tutorial.open;
     if (session->codePanel.leave) { session->codePanel.leave = false; session->edit = true; }
     ImGui::EndChild();
   }

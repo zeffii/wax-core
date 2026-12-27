@@ -1,0 +1,188 @@
+#include "app/tutorial_window.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cfloat>
+#include <sstream>
+
+#include "app/theme.h"
+#include "codelane/live_js.h"
+#include "imgui.h"
+
+namespace wax::app {
+namespace {
+
+using Kind = TutorialBlock::Kind;
+
+std::string trimmed(const std::string& s) {
+  const std::size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
+  return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+bool startsWith(const std::string& s, const char* head) { return s.rfind(head, 0) == 0; }
+
+std::vector<std::string> cellsOf(const std::string& line) {
+  std::vector<std::string> cells;
+  std::istringstream in(line.substr(1));   // (past the first bar)
+  for (std::string cell; std::getline(in, cell, '|');) cells.push_back(trimmed(cell));
+  return cells;
+}
+
+// The mark of a list item ("- " or "2. ") at the start of a line; empty when there is none.
+std::string itemMark(const std::string& line) {
+  if (startsWith(line, "- ")) return "-";
+  std::size_t digits = 0;
+  while (digits < line.size() && std::isdigit(static_cast<unsigned char>(line[digits]))) digits++;
+  return digits > 0 && line.compare(digits, 2, ". ") == 0 ? line.substr(0, digits + 1) : std::string();
+}
+
+// Text with `code` and **bold** parts, wrapped to `width` from where the cursor is (which ends below it). Words stay whole; code is in
+// the accent colour, bold drawn twice.
+void drawRichText(const std::string& text, float width, ImU32 colour = kText) {
+  struct Piece { std::string text; bool code, bold, glued; };   // glued: no space before it
+  std::vector<Piece> pieces;
+  bool code = false, bold = false, space = false;
+  std::string word;
+  const auto flush = [&] { if (!word.empty()) { pieces.push_back({word, code, bold, !space}); word.clear(); space = false; } };
+  for (std::size_t i = 0; i < text.size(); i++) {
+    if (text[i] == '`') { flush(); code = !code; }
+    else if (!code && text.compare(i, 2, "**") == 0) { flush(); bold = !bold; i++; }
+    else if (text[i] == ' ') { flush(); space = true; }
+    else word += text[i];
+  }
+  flush();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec2 origin = ImGui::GetCursorScreenPos();
+  const float spaceWidth = ImGui::CalcTextSize(" ").x, line = ImGui::GetTextLineHeight() * 1.25f;
+  float x = 0, y = 0;
+  for (std::size_t i = 0; i < pieces.size();) {
+    std::size_t end = i + 1;   // what must stay together: a word and what is glued to it (`c2`,)
+    while (end < pieces.size() && pieces[end].glued) end++;
+    float w = 0;
+    for (std::size_t k = i; k < end; k++) w += ImGui::CalcTextSize(pieces[k].text.c_str()).x;
+    if (x > 0) { x += spaceWidth; if (x + w > width) { x = 0; y += line; } }
+    for (; i < end; i++) {
+      const Piece& p = pieces[i];
+      const ImVec2 at(origin.x + x, origin.y + y);
+      const ImU32 ink = p.code ? kAccent : colour;
+      dl->AddText(at, ink, p.text.c_str());
+      if (p.bold) dl->AddText(ImVec2(at.x + 0.7f, at.y), ink, p.text.c_str());
+      x += ImGui::CalcTextSize(p.text.c_str()).x;
+    }
+  }
+  ImGui::Dummy(ImVec2(width, y + line));
+}
+
+// An example: a panel that copies its text when it is clicked. True then.
+bool drawExample(const std::string& text, float width, bool justCopied) {
+  const float scale = ImGui::GetStyle().FontScaleDpi, pad = 7 * scale;
+  const ImVec2 size = ImGui::CalcTextSize(text.c_str(), nullptr, false, width - 2 * pad), at = ImGui::GetCursorScreenPos(), max(at.x + width, at.y + size.y + 2 * pad);
+  const bool clicked = ImGui::InvisibleButton("##example", ImVec2(width, size.y + 2 * pad));
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(at, max, kField);
+  if (ImGui::IsItemHovered()) { dl->AddRect(at, max, accentAlpha(160)); ImGui::SetTooltip("Click to copy"); }
+  dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(at.x + pad, at.y + pad), kText, text.c_str(), nullptr, width - 2 * pad);
+  if (justCopied) dl->AddText(ImVec2(max.x - pad - ImGui::CalcTextSize("copied").x, at.y + pad), kAccent, "copied");
+  return clicked;
+}
+
+// One bar of a string: the string, then its steps as boxes along a strip with a line at each beat.
+void drawSteps(const TutorialBlock& block, float width) {
+  const float scale = ImGui::GetStyle().FontScaleDpi, line = ImGui::GetTextLineHeight(), height = line * 1.5f, left = std::min(width * 0.35f, 15 * ImGui::CalcTextSize("0").x);
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddText(ImVec2(at.x, at.y + (height - line) / 2), kAccent, block.text.c_str());
+  const float x0 = at.x + left, w = width - left - 2 * scale, y0 = at.y + height * 0.2f, y1 = at.y + height * 0.8f;
+  for (int beat = 0; beat <= 4; beat++) { const float x = x0 + w * static_cast<float>(beat) / 4; dl->AddLine(ImVec2(x, at.y + 1), ImVec2(x, at.y + height - 1), dimAlpha(140)); }
+  for (const auto& [from, to] : block.steps) {
+    const float a = x0 + w * static_cast<float>(from), b = x0 + w * static_cast<float>(to) - scale;
+    dl->AddRectFilled(ImVec2(a, y0), ImVec2(b, y1), accentAlpha(70));
+    dl->AddRectFilled(ImVec2(a, y0), ImVec2(a + 3 * scale, y1), kAccent);
+  }
+  ImGui::Dummy(ImVec2(width, height));
+}
+
+void drawTable(const TutorialBlock& block) {
+  const std::size_t columns = block.rows.front().size();
+  if (!ImGui::BeginTable("##table", static_cast<int>(columns), ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) return;
+  for (std::size_t r = 0; r < block.rows.size(); r++) {
+    ImGui::TableNextRow();
+    for (std::size_t c = 0; c < columns && c < block.rows[r].size(); c++) { ImGui::TableNextColumn(); drawRichText(block.rows[r][c], ImGui::GetContentRegionAvail().x, r == 0 ? kDimText : kText); }
+  }
+  ImGui::EndTable();
+}
+
+}  // namespace
+
+std::vector<TutorialBlock> readTutorial(const std::string& markdown) {
+  std::vector<std::string> lines;
+  std::istringstream in(markdown);
+  for (std::string line; std::getline(in, line);) lines.push_back(!line.empty() && line.back() == '\r' ? line.substr(0, line.size() - 1) : line);
+  std::vector<TutorialBlock> blocks;
+  const auto add = [&](Kind kind, const std::string& text) -> TutorialBlock& { blocks.push_back({kind, text, {}, {}, {}}); return blocks.back(); };
+  for (std::size_t i = 0; i < lines.size(); i++) {
+    const std::string& line = lines[i];
+    if (trimmed(line).empty()) continue;
+    if (startsWith(line, "```")) {
+      std::string code;
+      for (i++; i < lines.size() && !startsWith(lines[i], "```"); i++) code += (code.empty() ? "" : "\n") + lines[i];
+      add(Kind::Code, code);
+    } else if (startsWith(line, "::steps ")) {
+      const std::string text = line.substr(8, line.rfind("::") - 8);
+      add(Kind::Steps, text).steps = codelane::stepTimes(text);
+    } else if (startsWith(line, "|")) {
+      TutorialBlock& table = add(Kind::Table, "");
+      for (; i < lines.size() && startsWith(lines[i], "|"); i++) if (!startsWith(lines[i], "| ---")) table.rows.push_back(cellsOf(lines[i]));
+      i--;
+    } else if (startsWith(line, "# ")) add(Kind::Title, line.substr(2));
+    else if (startsWith(line, "## ")) add(Kind::Heading, line.substr(3));
+    else if (const std::string mark = itemMark(line); !mark.empty()) add(Kind::Item, line.substr(mark.size() + 1)).mark = mark;
+    else add(Kind::Text, line);
+  }
+  return blocks;
+}
+
+void drawTutorialWindow(TutorialWindow& window) {
+  if (!window.open) return;
+  if (window.blocks.empty()) window.blocks = readTutorial(codelane::tutorialText());
+  const float scale = ImGui::GetStyle().FontScaleDpi;
+  const ImVec2 screen = ImGui::GetIO().DisplaySize;
+  ImGui::SetNextWindowSize(ImVec2(std::min(600 * scale, screen.x * 0.9f), screen.y * 0.75f), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowPos(ImVec2(screen.x * 0.18f, screen.y * 0.1f), ImGuiCond_FirstUseEver);
+  if (ImGui::Begin("Strudel in Wax###tutorial", &window.open, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse)) {
+    const float width = ImGui::GetContentRegionAvail().x - 4 * scale;
+    Kind before = Kind::Title;
+    int id = 0;
+    for (const TutorialBlock& block : window.blocks) {
+      ImGui::PushID(id);
+      const bool runsOn = block.kind == before && (block.kind == Kind::Item || block.kind == Kind::Steps);
+      if (id > 0) ImGui::Dummy(ImVec2(0, (block.kind == Kind::Heading ? 14 : runsOn ? -2 : 3) * scale));
+      switch (block.kind) {
+        case Kind::Title: case Kind::Heading: {
+          ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * (block.kind == Kind::Title ? 1.3f : 1.12f));
+          drawRichText("**" + block.text + "**", width, block.kind == Kind::Title ? kText : kAccent);
+          ImGui::PopFont();
+          break;
+        }
+        case Kind::Text: drawRichText(block.text, width); break;
+        case Kind::Item: {
+          const float indent = ImGui::CalcTextSize("00. ").x;
+          ImGui::TextUnformatted(block.mark == "-" ? "\xC2\xB7" : block.mark.c_str());
+          ImGui::SameLine(ImGui::GetCursorStartPos().x + indent, 0);
+          drawRichText(block.text, width - indent);
+          break;
+        }
+        case Kind::Code:
+          if (drawExample(block.text, width, window.copied == id && ImGui::GetTime() - window.copiedAt < 1.2)) { ImGui::SetClipboardText(block.text.c_str()); window.copied = id; window.copiedAt = ImGui::GetTime(); }
+          break;
+        case Kind::Steps: drawSteps(block, width); break;
+        case Kind::Table: drawTable(block); break;
+      }
+      before = block.kind;
+      ImGui::PopID();
+      id++;
+    }
+  }
+  ImGui::End();
+}
+
+}  // namespace wax::app

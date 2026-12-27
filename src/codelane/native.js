@@ -1,8 +1,10 @@
 // The native app's door into the web app's code lanes (webtracker src/live/): the same pattern language, run by QuickJS
 // (src/codelane/live_js.cpp). Each function takes and returns JSON text, so the C++ side needs no JS objects.
-import { livePayload, paramResolver, compiled, starterCode } from './live/lanes.js';
+import { livePayload, paramResolver, isPlainName, compiled, starterCode } from './live/lanes.js';
 import { LIBRARY } from './live/compile.js';
 import { timeline, describe } from './live/timeline.js';
+import { codeFromPattern } from './live/frompattern.js';
+import { mini } from './live/pattern.js';
 
 const lastGood = new Map();   // "lane/clip" -> the last code of a clip that worked (a mistake keeps it playing, as in the web app)
 let tableKey = null, table = null;
@@ -39,6 +41,16 @@ globalThis.waxCompileClip = (code, optionsText) => {
   const rows = timeline(shown).rows.map(row => ({ ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
   return JSON.stringify({ rows, steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
 };
+
+// A pattern's columns as code (frompattern.js): what codeFromPattern takes, the columns without `plain`; { code, remarks }. o as above.
+globalThis.waxPatternCode = (patternText, optionsText) => {
+  const pattern = JSON.parse(patternText), o = JSON.parse(optionsText);
+  resolverOf(o);
+  for (const c of pattern.columns) c.plain = c.kind === 'param' && isPlainName(o.instruments, table.slots, c.machine, c.node, c.param);
+  return JSON.stringify(codeFromPattern({ ...pattern, barTicks: o.barTicks }));
+};
+// Where the steps of a string lie in one bar: [[from, to]] in 0 to 1 (the tutorial's pictures).
+globalThis.waxStepTimes = text => JSON.stringify(mini(text).onsets(0, 1).map(h => h.whole));
 
 // A new clip's code, for the machines of the song (a JSON list of their ids).
 globalThis.waxStarterCode = machinesText => starterCode(JSON.parse(machinesText));

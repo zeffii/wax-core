@@ -12,6 +12,8 @@
 
 namespace wax {
 
+inline constexpr double kSpreadTiltPower = 0.015051499783199059;   // harmonic h is h ^ (tilt * this) as loud as without the tilt (as the web's DB_PER_OCTAVE)
+
 struct SpreadSettings {
   double bandwidth, spread, tilt, evenodd, stretch;
   int harmonics;
