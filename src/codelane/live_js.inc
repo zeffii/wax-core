@@ -661,11 +661,12 @@ const char* const kLiveModule3[] = {R"js(// What a clip of code plays, laid out 
 //
 // Pure functions, no page: the web app draws the result on a canvas (timelineview.js), the native app with its own drawing.
 
-export const TRACK_HEX = ['#e8c547', '#8fd14f', '#3fc9b0', '#4aa8f0', '#9b8cf2', '#e070c8', '#f06a6a', '#f0a050'];   // (index.html's .lv-t0 to .lv-t7)
+export const TRACK_HEX = ['#e8c547', '#8fd14f', '#3fc9b0', '#4aa8f0', '#f0a050', '#b8c4d0', '#f06a6a', '#6f94d2'];   // (index.html's .lv-t0 to .lv-t7)
 
-// The nth chord's colour: each a golden angle round the colour wheel from the last, so neighbours in a progression look different.
+// The nth chord's colour: each a golden step round the colour wheel from the last, so neighbours in a progression look different. The wheel
+// goes from red (355) round to blue (265): purple and pink are left out.
 export function chordHex(n) {
-  const h = (205 + n * 137.5) % 360, s = 0.62, l = 0.64, a = s * Math.min(l, 1 - l);
+  const h = (355 + (0.778 + n * 0.618034) % 1 * 270) % 360, s = 0.62, l = 0.64, a = s * Math.min(l, 1 - l);
   const channel = k => { const x = (k + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(x - 3, 9 - x, 1)))).toString(16).padStart(2, '0'); };
   return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
@@ -1057,23 +1058,32 @@ const resolve = (machine, name) => {
 
 export const compileExample = (code, bars) => compileClip(code, { ticks: bars * BAR_TICKS, barTicks: BAR_TICKS, machines: MACHINES, resolve });
 
-// The rows of its picture (timeline.js). In a line's example the one track's name says nothing, so its machines' names are enough.
-export function exampleRows(code, bars) {
-  const { rows } = timeline(compileExample(code, bars));
+// The rows of its picture (timeline.js), from what compileExample made. In a line's example the one track's name says nothing, so its
+// machines' names are enough.
+export function exampleRows(made) {
+  const { rows } = timeline(made);
   for (const row of rows) row.label = row.label.replace(/^part ?/, '') || 'notes';
   return rows;
+}
+
+// An expression as a line that plays: { code, before } (`before`: what stands in front of it). A note or chord with no machine gets one.
+export function wholeLine(expression) {
+  const sound = /^s\(|\.sound\(/.test(expression) ? '' : expression.startsWith('chord') ? `.sound("${expression.includes('.arp(') ? 'arp' : 'pad'}")` : '.sound("bass")';
+  const before = 'const part = ';
+  return { code: `${before}${expression}${sound};`, before };
 }
 
 // A "::show BARS | CODE | WORDS::" line of the tutorial: { bars, code (as shown), whole (as a line that plays, to copy), words }.
 export function readShow(args) {
   const [bars, code, words = ''] = args.split(' | ').map(part => part.trim());
-  const sound = /^s\(|\.sound\(/.test(code) ? '' : code.startsWith('chord') ? `.sound("${code.includes('.arp(') ? 'arp' : 'pad'}")` : '.sound("bass")';
-  return { bars: Number(bars), code, whole: `const part = ${code}${sound};`, words };
+  return { bars: Number(bars), code, whole: wholeLine(code).code, words };
 }
 )js", nullptr};
 const char* const kLiveModule6[] = {R"js(# Strudel in Wax
 
-Every picture is time, from left to right: a line for each beat, a brighter one for each bar, and a block for as long as a note is held. A faint block is a soft note. Click an example to copy it. Ctrl+wheel makes all of this bigger or smaller.
+Every picture is time, from left to right: a line for each beat, a stronger one for each bar, and a block for as long as a note is held. A faint block is a soft note.
+
+Click an example to copy it. Ctrl+wheel makes all of this bigger or smaller.
 
 You can get a long way with three things:
 
@@ -1193,12 +1203,12 @@ const bass = note("c2*8").sound("bass")
 
 A wave between two values, slowed down to four bars.
 
-::show 1 | note("c2").cutoff(sine.range(0, 9)) | sine::
-::show 1 | note("c2").cutoff(saw.range(0, 9)) | saw::
-::show 1 | note("c2").cutoff(isaw.range(0, 9)) | isaw, a falling saw::
-::show 1 | note("c2").cutoff(tri.range(0, 9)) | tri::
-::show 1 | note("c2").cutoff(square.range(0, 9)) | square::
-::show 1 | note("c2*8").cutoff(rand.range(0, 9)) | rand, never still::
+::show 1 | note("c2").cutoff(sine.range(200, 3000)) | sine::
+::show 1 | note("c2").cutoff(saw.range(200, 3000)) | saw::
+::show 1 | note("c2").cutoff(isaw.range(200, 3000)) | isaw, a falling saw::
+::show 1 | note("c2").cutoff(tri.range(200, 3000)) | tri::
+::show 1 | note("c2").cutoff(square.range(200, 3000)) | square::
+::show 1 | note("c2*8").cutoff(rand.range(200, 3000)) | rand, never still::
 
 ```1
 const bass = note("c2").sound("bass")
@@ -1298,11 +1308,11 @@ const bass = note(cat(walk, rest, lean, lean))
   .sound("bass").gate(0.5);
 ```
 
-**3. Add hats, a chord every four bars, and one slow filter move:**
+**3. Add hats, a chord every four bars, and one s)js",
+R"js(low filter move:**
 
 ```8
-const )js",
-R"js(walk = "c2 ~ ~ c2 ~ ~ eb2 ~";
+const walk = "c2 ~ ~ c2 ~ ~ eb2 ~";
 const lean = "c2 ~ ~ c2 ~ ~ ~ bb1";
 const rest = "~";
 const off  = "~ hat ~ hat";
@@ -2032,7 +2042,7 @@ import { livePayload, paramResolver, isPlainName, compiled, starterCode } from '
 import { LIBRARY } from './live/compile.js';
 import { timeline, describe, curveLine, tidyValue } from './live/timeline.js';
 import { codeFromPattern } from './live/frompattern.js';
-import { exampleRows, readShow, BAR_TICKS, BEAT_TICKS } from './live/example.js';
+import { compileExample, exampleRows, readShow, BAR_TICKS, BEAT_TICKS } from './live/example.js';
 
 const lastGood = new Map();   // "lane/clip" -> the last code of a clip that worked (a mistake keeps it playing, as in the web app)
 let tableKey = null, table = null;
@@ -2083,7 +2093,7 @@ globalThis.waxPatternCode = (patternText, optionsText) => {
   return JSON.stringify(codeFromPattern({ ...pattern, barTicks: o.barTicks }));
 };
 // The tutorial's pictures (example.js): the rows of `bars` bars of an example's code. For a "::show ...::" line, also what it says.
-const drawnExample = (code, bars) => ({ rows: drawnRows(exampleRows(code, bars), bars * BAR_TICKS, { barTicks: BAR_TICKS, beatTicks: BEAT_TICKS }), ticks: bars * BAR_TICKS, barTicks: BAR_TICKS, beatTicks: BEAT_TICKS });
+const drawnExample = (code, bars) => ({ rows: drawnRows(exampleRows(compileExample(code, bars)), bars * BAR_TICKS, { barTicks: BAR_TICKS, beatTicks: BEAT_TICKS }), ticks: bars * BAR_TICKS, barTicks: BAR_TICKS, beatTicks: BEAT_TICKS });
 globalThis.waxExample = (code, bars) => JSON.stringify(drawnExample(code, Number(bars)));
 globalThis.waxShow = args => { const show = readShow(args); return JSON.stringify({ ...show, ...drawnExample(show.whole, show.bars) }); };
 

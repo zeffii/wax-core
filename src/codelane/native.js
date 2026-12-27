@@ -4,7 +4,7 @@ import { livePayload, paramResolver, isPlainName, compiled, starterCode } from '
 import { LIBRARY } from './live/compile.js';
 import { timeline, describe, curveLine, tidyValue } from './live/timeline.js';
 import { codeFromPattern } from './live/frompattern.js';
-import { exampleRows, readShow, BAR_TICKS, BEAT_TICKS } from './live/example.js';
+import { compileExample, exampleRows, readShow, BAR_TICKS, BEAT_TICKS } from './live/example.js';
 
 const lastGood = new Map();   // "lane/clip" -> the last code of a clip that worked (a mistake keeps it playing, as in the web app)
 let tableKey = null, table = null;
@@ -55,7 +55,7 @@ globalThis.waxPatternCode = (patternText, optionsText) => {
   return JSON.stringify(codeFromPattern({ ...pattern, barTicks: o.barTicks }));
 };
 // The tutorial's pictures (example.js): the rows of `bars` bars of an example's code. For a "::show ...::" line, also what it says.
-const drawnExample = (code, bars) => ({ rows: drawnRows(exampleRows(code, bars), bars * BAR_TICKS, { barTicks: BAR_TICKS, beatTicks: BEAT_TICKS }), ticks: bars * BAR_TICKS, barTicks: BAR_TICKS, beatTicks: BEAT_TICKS });
+const drawnExample = (code, bars) => ({ rows: drawnRows(exampleRows(compileExample(code, bars)), bars * BAR_TICKS, { barTicks: BAR_TICKS, beatTicks: BEAT_TICKS }), ticks: bars * BAR_TICKS, barTicks: BAR_TICKS, beatTicks: BEAT_TICKS });
 globalThis.waxExample = (code, bars) => JSON.stringify(drawnExample(code, Number(bars)));
 globalThis.waxShow = args => { const show = readShow(args); return JSON.stringify({ ...show, ...drawnExample(show.whole, show.bars) }); };
 

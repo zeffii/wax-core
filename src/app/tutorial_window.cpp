@@ -17,6 +17,9 @@ namespace {
 
 using Kind = TutorialBlock::Kind;
 
+// The same tutorial as a page (webtracker's strudel.html).
+constexpr const char* kPageUrl = "https://zeffii.github.io/webtracker/strudel.html";
+
 std::string trimmed(const std::string& s) {
   const std::size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
   return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
@@ -191,6 +194,7 @@ void drawTutorialWindow(TutorialWindow& window) {
           ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * (block.kind == Kind::Title ? 1.3f : 1.12f));
           drawRichText("**" + block.text + "**", width, block.kind == Kind::Title ? kText : kAccent);
           ImGui::PopFont();
+          if (block.kind == Kind::Title) ImGui::TextLinkOpenURL("Open it as a web page, where the examples play and can be changed", kPageUrl);
           break;
         }
         case Kind::Text: drawRichText(block.text, width); break;
