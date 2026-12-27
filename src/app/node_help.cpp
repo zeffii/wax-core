@@ -90,6 +90,7 @@ void drawNodeHelp(NodeHelpWindow& window) {
   ImGui::SetNextWindowPos(ImVec2(ImGui::GetMainViewport()->WorkPos.x + 340 * scale, ImGui::GetMainViewport()->WorkPos.y + 60 * scale), ImGuiCond_FirstUseEver);
   const std::string title = "Help: " + window.type + "###nodehelp";
   if (!ImGui::Begin(title.c_str(), &window.open)) { ImGui::End(); return; }
+  pushReadingText();
   const NodeType* type = builtinNodes().find(window.type);
   const NodeHelp* page = pageFor(window.type);
   const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(kDimText);
@@ -135,6 +136,7 @@ void drawNodeHelp(NodeHelpWindow& window) {
       }
     }
   }
+  popReadingText();
   ImGui::End();
 }
 

@@ -32,11 +32,12 @@ void drawPatternCodeWindow(PatternCodeWindow& window, const Document& doc, const
   }
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const ImVec2 screen = ImGui::GetIO().DisplaySize;
-  const float widest = std::min(680 * scale, screen.x * 0.92f);
+  const float widest = std::min(800 * scale, screen.x * 0.92f);
   ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.2f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0));
   ImGui::SetNextWindowSizeConstraints(ImVec2(widest, 0), ImVec2(widest, screen.y * 0.7f));
   const std::string title = lane->id + " \xC2\xB7 " + pattern->name + " \xC2\xB7 as code###patterncode";
   if (ImGui::Begin(title.c_str(), &window.open, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
+    pushReadingText();
     const std::string code = window.made.value("code", std::string());
     const auto choose = [&](const char* label, bool all) { if (textButton(label, window.all == all) && window.all != all) { window.all = all; window.fresh = true; } };
     choose("column", false);
@@ -61,6 +62,7 @@ void drawPatternCodeWindow(PatternCodeWindow& window, const Document& doc, const
     for (const Json& remark : window.made.value("remarks", Json::array())) ImGui::TextUnformatted(remark.get<std::string>().c_str());
     ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
+    popReadingText();
   }
   ImGui::End();
 }

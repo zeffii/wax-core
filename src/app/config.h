@@ -32,6 +32,7 @@ struct Settings {
   bool notePreview = kNotePreviewDefault;   // a note typed into the grid sounds as it goes in
   int videoRowStep = 1;         // File > Export MP4 shows every this many rows (1 to 4): fewer rows pass by in a song with many ticks per beat
   int editStep = 1;             // rows the caret moves down after a value is entered in a field (0 to 16; 0: it stays)
+  float helpText = 1.25f;        // the text size of the windows to read in: the tutorial, machine help, node help, a pattern as code (Ctrl+wheel over one)
   float codeText = 1.0f;         // the code window's text size (Ctrl + / - / 0 while it has the keyboard, Ctrl+wheel over the code lane editor; both code editors share it)
   float patternDots = 0.45f;     // how bright an empty cell's dots are against a written cell, in the pattern grid
   float patternBackdrop = 0.5f;  // how bright the pattern rows behind the Instrument screen's graph are (0 hides them)

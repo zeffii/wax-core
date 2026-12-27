@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "app/theme.h"
+#include "app/widgets.h"
 #include "codelane/live_js.h"
 #include "imgui.h"
 
@@ -146,9 +147,10 @@ void drawTutorialWindow(TutorialWindow& window) {
   if (window.blocks.empty()) window.blocks = readTutorial(codelane::tutorialText());
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const ImVec2 screen = ImGui::GetIO().DisplaySize;
-  ImGui::SetNextWindowSize(ImVec2(std::min(600 * scale, screen.x * 0.9f), screen.y * 0.75f), ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowPos(ImVec2(screen.x * 0.18f, screen.y * 0.1f), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize(ImVec2(std::min(720 * scale, screen.x * 0.9f), screen.y * 0.75f), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowPos(ImVec2(screen.x * 0.16f, screen.y * 0.1f), ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Strudel in Wax###tutorial", &window.open, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse)) {
+    pushReadingText();
     const float width = ImGui::GetContentRegionAvail().x - 4 * scale;
     Kind before = Kind::Title;
     int id = 0;
@@ -181,6 +183,7 @@ void drawTutorialWindow(TutorialWindow& window) {
       ImGui::PopID();
       id++;
     }
+    popReadingText();
   }
   ImGui::End();
 }

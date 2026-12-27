@@ -228,6 +228,17 @@ void setCodeTextSize(float size) {
   saveSettings();
 }
 
+void pushReadingText() {
+  ImGuiIO& io = ImGui::GetIO();
+  if (io.KeyCtrl && io.MouseWheel != 0 && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
+    settings().helpText = std::clamp(settings().helpText * (io.MouseWheel > 0 ? 1.1f : 1.0f / 1.1f), 0.7f, 3.0f);
+    saveSettings();
+    io.MouseWheel = 0;
+  }
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * settings().helpText);
+}
+void popReadingText() { ImGui::PopFont(); }
+
 void codeTextSizeKeys(bool hasKeyboard) {
   const ImGuiIO& io = ImGui::GetIO();
   if (!hasKeyboard || !io.KeyCtrl || io.KeyAlt) return;

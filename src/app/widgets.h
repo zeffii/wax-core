@@ -67,4 +67,9 @@ void addAreaFilled(ImDrawList* dl, const ImVec2* points, int count, ImU32 colour
 void setCodeTextSize(float size);
 void codeTextSizeKeys(bool hasKeyboard);
 
+// The text of a window to read in (the tutorial, the help windows): bigger than the rest by settings().helpText, which Ctrl+wheel over the
+// window changes. Between Begin and End, around the window's contents.
+void pushReadingText();
+void popReadingText();
+
 }  // namespace wax::app

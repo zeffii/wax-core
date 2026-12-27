@@ -1039,7 +1039,7 @@ R"js((text) mine.parts.push(text);
 )js", nullptr};
 const char* const kLiveModule5[] = {R"js(# Strudel in Wax
 
-Strudel is a way to write rhythm as short strings of text. Wax's code lanes speak a small version of it. Click an example to copy it, then paste it into a clip.
+Strudel is a way to write rhythm as short strings of text. Wax's code lanes speak a small version of it. Click an example to copy it, then paste it into a clip. Ctrl+wheel makes this text bigger or smaller.
 
 You can get a long way with three things, and learn the rest when you need it:
 
@@ -1261,9 +1261,9 @@ Leave the phrase alone and move what is on top of it. Here the rhythm never chan
 
 ```
 const riff = "c2 ~ ~ c2 ~ ~ eb2 ~";
-const bass = note(riff).sound("bass").gate(0.5)
-  .transpose("<0 0)js",
-R"js( 3 0 0 -2 0 5>")
+const bass = note(ri)js",
+R"js(ff).sound("bass").gate(0.5)
+  .transpose("<0 0 3 0 0 -2 0 5>")
   .cutoff(rand.range(300, 1200));
 ```
 

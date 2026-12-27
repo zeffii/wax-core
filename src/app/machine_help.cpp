@@ -42,11 +42,12 @@ struct Row {
 int drawMachineHelp(MachineHelp& h, const Project& project, const Lane* lane, const std::vector<Column>& columns, int focus, int* value) {
   if (!h.open) return -1;
   const float scale = ImGui::GetStyle().FontScaleDpi;
-  ImGui::SetNextWindowSize(ImVec2(460 * scale, 520 * scale), ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 500 * scale, 90 * scale), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize(ImVec2(560 * scale, 600 * scale), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - 600 * scale, 90 * scale), ImGuiCond_FirstUseEver);
   const std::string title = std::string(lane ? lane->id : "no lane") + "  machine help###machinehelp";
   int clicked = -1;
   if (ImGui::Begin(title.c_str(), &h.open)) {
+    pushReadingText();
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##find", "find a command or column", h.find.data(), h.find.size());
     if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { if (h.find[0]) h.find[0] = 0; else h.open = false; }
@@ -180,6 +181,7 @@ int drawMachineHelp(MachineHelp& h, const Project& project, const Lane* lane, co
         }
       } else ImGui::TextColored(dim, "This machine has no commands; everything it takes is in the columns above.");
     }
+    popReadingText();
   }
   ImGui::End();
   return clicked;
