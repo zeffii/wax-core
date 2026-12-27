@@ -85,6 +85,39 @@ void load(CodePanel& p, const std::string& code) {
 
 }  // namespace
 
+namespace {
+
+constexpr double kDraftWait = 0.08, kSayWait = 0.8;   // seconds after a change: the draft is drawn; what is wrong with it is said
+
+void showResult(CodePanel& p, const Json& result) {
+  p.rows = readTimeline(result.value("rows", Json::array()));
+  p.tracks = result.value("shownTracks", Json::array());
+}
+
+// The timeline follows the text as it is typed. While it can't be read (a bracket still open) the last picture stays.
+void followDraft(CodePanel& p, const Project& project, const Engine& engine, const std::string& text, int ticks) {
+  if (text != p.draft) {
+    const bool wasClean = p.draft == p.applied;
+    p.draft = text;
+    p.draftAt = ImGui::GetTime();
+    p.draftSays.clear();
+    p.draftRead = text == p.applied;
+    if (p.draftRead && !wasClean) showResult(p, p.result);   // (applied, or changed back)
+  }
+  if (p.draftRead || ImGui::GetTime() - p.draftAt < kDraftWait) return;
+  p.draftRead = true;
+  const Json made = codelane::compileClip(project, engine.registry(), p.lane, p.clip, text, ticks, 0.25);
+  if (made.contains("error") && made["error"].is_object()) {
+    const Json& e = made["error"];
+    p.draftSays = (e.value("line", Json()).is_number() ? "line " + std::to_string(e["line"].get<int>()) + ": " : std::string()) + e.value("message", std::string());
+    return;
+  }
+  showResult(p, made);
+  for (const Json& problem : made.value("problems", Json::array())) p.draftSays += (p.draftSays.empty() ? "" : " - ") + problem.value("track", std::string()) + ": " + problem.value("message", std::string());
+}
+
+}  // namespace
+
 bool isCodeLane(const Project& project, const std::string& laneId) {
   for (const Lane& lane : project.lanes) {
     if (lane.id != laneId) continue;
@@ -117,7 +150,8 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   // what the applied code makes (compiled again when it or the machines' parameters change)
   const int ticks = static_cast<int>(clip->rows.size());
   const std::string key = std::to_string(engine.registry().size()) + "/" + std::to_string(ticks) + "/" + p.applied;
-  if (key != p.resultFor) { p.result = codelane::compileClip(project, engine.registry(), laneId, clip->id, p.applied, ticks); p.rows = readTimeline(p.result.value("rows", Json::array())); p.resultFor = key; }
+  if (key != p.resultFor) { p.result = codelane::compileClip(project, engine.registry(), laneId, clip->id, p.applied, ticks); p.resultFor = key; if (clean) showResult(p, p.result); }
+  followDraft(p, project, engine, text, ticks);
   const Json& r = p.result;
 
   // the head: whose clip it is, and whether the text is the code playing
@@ -161,15 +195,15 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
     std::vector<std::size_t> lineStart = {0};
     for (std::size_t i = 0; i < now.size(); i++) if (now[i] == '\n') lineStart.push_back(i + 1);
     const auto lineAt = [&](int line) { return line - 1 < static_cast<int>(lineStart.size()) ? lineStart[static_cast<std::size_t>(std::max(0, line - 1))] : now.size(); };
-    if (now == p.applied) {
-      const Json& tracks = r.value("shownTracks", Json::array());
+    {
+      const Json& tracks = p.tracks;
       for (std::size_t t = 0; t < tracks.size(); t++) {
         const Json& lines = tracks[t].value("lines", Json());
         if (!lines.is_array() || lines.size() < 2) continue;
         const std::size_t from = lineAt(lines[0].get<int>()), to = lineAt(lines[1].get<int>() + 1);
         for (std::size_t i = from; i < std::min(to, now.size()); i++) track[i] = static_cast<int>(t % kTrackCount);
       }
-      if (playTick >= 0 && placement && playTick >= placement->start && playTick < placement->start + placement->length) {
+      if (now == p.applied && playTick >= 0 && placement && playTick >= placement->start && playTick < placement->start + placement->length) {
         const double rel = playTick - placement->start;
         for (const Json& step : r.value("steps", Json::array())) {
           if (!(step.value("at", 0.0) < rel + 1 && rel < step.value("end", 0.0))) continue;
@@ -210,9 +244,14 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   }
   ImGui::PopFont();
 
+  // the text caret's place in the code while the box has the keyboard, or -1
+  const auto caretInCode = [] {
+    ImGuiInputTextState* typed = ImGui::GetInputTextState(ImGui::GetID("##clipcode"));
+    return typed && ImGui::GetActiveID() == ImGui::GetID("##clipcode") ? typed->GetCursorPos() : -1;
+  };
   if (timeHeight > 0) {
     const bool playing = playTick >= 0 && placement && playTick >= placement->start && playTick < placement->start + placement->length;
-    drawTimeline(p.rows, ticks, codelane::barTicks(project), project.song.ticksPerBeat, timeRoom, playing ? playTick - placement->start : -1);
+    drawTimeline(p.rows, ticks, codelane::barTicks(project), project.song.ticksPerBeat, timeRoom, playing ? playTick - placement->start : -1, caretInCode());
   }
 
   bool applied = false;
@@ -241,6 +280,10 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   } else if (clean) {
     const std::size_t n = r.value("tracks", Json::array()).size();
     ImGui::TextColored(dim, "%zu track%s", n, n == 1 ? "" : "s");
+  } else if (!p.draftSays.empty() && ImGui::GetTime() - p.draftAt > kSayWait) {   // (dim: nothing is wrong with what plays)
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(dim, "%s", p.draftSays.c_str());
+    ImGui::PopTextWrapPos();
   } else ImGui::NewLine();
   ImGui::TextColored(dim, "Ctrl+Enter apply   Tab, Esc grid   Ctrl + - 0 text size");
   ImGui::SameLine();

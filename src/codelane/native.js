@@ -2,7 +2,7 @@
 // (src/codelane/live_js.cpp). Each function takes and returns JSON text, so the C++ side needs no JS objects.
 import { livePayload, paramResolver, isPlainName, compiled, starterCode } from './live/lanes.js';
 import { LIBRARY } from './live/compile.js';
-import { timeline, describe } from './live/timeline.js';
+import { timeline, describe, curveLine, tidyValue } from './live/timeline.js';
 import { codeFromPattern } from './live/frompattern.js';
 import { mini } from './live/pattern.js';
 
@@ -38,7 +38,7 @@ globalThis.waxCompileClip = (code, optionsText) => {
   const good = lastGood.get(`${o.lane}/${o.clip}`);
   const shown = r.error && good !== undefined ? compiled(good, { ticks: o.ticks, barTicks: o.barTicks, machines, resolve: resolverOf(o), epoch: o.epoch }) : r;
   const size = { barTicks: o.barTicks, beatTicks: o.beatTicks };
-  const rows = timeline(shown).rows.map(row => ({ ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
+  const rows = timeline(shown).rows.map(row => row.points ? { ...row, line: curveLine(row, o.ticks), range: `${tidyValue(row.lo)}-${tidyValue(row.hi)}`, points: row.points.map(([at, v]) => [at, tidyValue(v)]) } : ({ ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
   return JSON.stringify({ rows, steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
 };
 

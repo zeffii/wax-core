@@ -35,8 +35,8 @@ std::shared_ptr<const Events> laneEvents(const Project& project, const Lane& lan
 
 // What a clip's code makes, for the editor: { steps: [{ track, at, end, locs: [[from, to]] }], tracks: [{ name, lines, muted }],
 // error: null | { message, line }, problems: [{ track, line, message }], shownTracks (the tracks to colour: the last code that worked
-// while this one has a mistake), lastGood, rows (the timeline: see app/code_timeline.h) }. `ticks`: the clip's length.
-Json compileClip(const Project& project, const ParamRegistry& registry, const std::string& laneId, const std::string& clipId, const std::string& code, int ticks);
+// while this one has a mistake), lastGood, rows (the timeline: see app/code_timeline.h) }. `ticks`: the clip's length; `seconds`: how long the code may run.
+Json compileClip(const Project& project, const ParamRegistry& registry, const std::string& laneId, const std::string& clipId, const std::string& code, int ticks, double seconds = 3);
 
 // Columns of a pattern written in the pattern language (the web's src/live/frompattern.js): { code, remarks }. `columns`: the lane's columns,
 // `chosen`: the wanted ones (empty: all).

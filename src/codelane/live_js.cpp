@@ -89,9 +89,9 @@ struct Engine {
     return out;
   }
   // Calls the global function `name` with text arguments; its text result, or throws with the error.
-  std::string call(const char* name, const std::string& a, const std::string& b) {
+  std::string call(const char* name, const std::string& a, const std::string& b, double seconds = 3) {
     if (!broken.empty()) throw std::runtime_error("the code lane engine could not start: " + broken);
-    deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<long>(seconds * 1000));
     JSValue global = JS_GetGlobalObject(ctx);
     JSValue fn = JS_GetPropertyStr(ctx, global, name);
     JSValue args[2] = {JS_NewStringLen(ctx, a.data(), a.size()), JS_NewStringLen(ctx, b.data(), b.size())};
@@ -158,11 +158,11 @@ std::shared_ptr<const Events> laneEvents(const Project& project, const Lane& lan
   return out;
 }
 
-Json compileClip(const Project& project, const ParamRegistry& registry, const std::string& laneId, const std::string& clipId, const std::string& code, int ticks) {
+Json compileClip(const Project& project, const ParamRegistry& registry, const std::string& laneId, const std::string& clipId, const std::string& code, int ticks, double seconds) {
   Json o = options(project, registry);
   o["ticks"] = ticks; o["beatTicks"] = project.song.ticksPerBeat; o["lane"] = laneId; o["clip"] = clipId;
   std::lock_guard<std::mutex> hold(lock());
-  try { return Json::parse(engine().call("waxCompileClip", code, o.dump())); }
+  try { return Json::parse(engine().call("waxCompileClip", code, o.dump(), seconds)); }
   catch (const std::exception& e) { return {{"steps", Json::array()}, {"tracks", Json::array()}, {"shownTracks", Json::array()}, {"problems", Json::array()}, {"error", {{"message", e.what()}, {"line", nullptr}}}}; }
 }
 

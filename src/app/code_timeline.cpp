@@ -18,14 +18,25 @@ ImU32 colourOf(const std::string& hex) {
   return IM_COL32((v >> 16) & 255, (v >> 8) & 255, v & 255, 255);
 }
 
-// A one-pitch row is one line, a row with several three (and a bit more for the chords' names), all shrunk alike to fit `room`.
+// A one-pitch row is one line, a row with several three (and a bit more for the chords' names), a curve one and a half, all shrunk alike to fit `room`.
 std::vector<float> rowHeights(const std::vector<TimelineRow>& rows, float room, float line) {
   std::vector<float> lines;
   float total = 0;
-  for (const TimelineRow& r : rows) { lines.push_back((r.lo == r.hi ? 1.0f : 3.0f) + (r.chords ? 0.7f : 0.0f)); total += lines.back(); }
+  for (const TimelineRow& r : rows) { lines.push_back(!r.line.empty() ? 1.5f : (r.lo == r.hi ? 1.0f : 3.0f) + (r.chords ? 0.7f : 0.0f)); total += lines.back(); }
   const float unit = std::min(line, room / std::max(1.0f, total));
   for (float& n : lines) n *= unit;
   return lines;
+}
+
+// A parameter's curve in its row, filled faintly down to the row's foot. `xOf` places a tick.
+template <typename XOf>
+void drawCurve(ImDrawList* dl, const TimelineRow& row, float y, float h, float scale, const XOf& xOf) {
+  std::vector<ImVec2> line;
+  for (const auto& [tick, height] : row.line) line.emplace_back(xOf(tick), y + 2 * scale + (1 - height) * (h - 4 * scale));
+  for (std::size_t i = 1; i < line.size(); i++) {   // (in upright slices: the outline is no convex shape)
+    if (line[i].x > line[i - 1].x) dl->AddQuadFilled(line[i - 1], line[i], ImVec2(line[i].x, y + h), ImVec2(line[i - 1].x, y + h), withAlpha(row.colour, 45));
+  }
+  dl->AddPolyline(line.data(), static_cast<int>(line.size()), withAlpha(row.colour, 240), 0, std::max(1.0f, 1.3f * scale));
 }
 
 struct Place { float y, h; };
@@ -49,9 +60,13 @@ std::vector<TimelineRow> readTimeline(const Json& rows) {
     row.chords = r.value("chords", false);
     row.lo = r.value("lo", 0);
     row.hi = r.value("hi", 0);
+    row.range = r.value("range", std::string());
+    row.colour = colourOf(r.value("colour", std::string()));
+    row.line = r.value("line", std::vector<std::pair<double, float>>());
+    row.values = r.value("points", std::vector<std::pair<double, std::string>>());
     for (const Json& b : r.value("blocks", Json::array())) {
       row.blocks.push_back({b.value("at", 0.0), b.value("end", 0.0), b.value("notes", std::vector<int>()), b.value("vel", 1.0f), colourOf(b.value("colour", std::string())),
-                            b.value("chord", std::string()), b.value("say", std::string())});
+                            b.value("chord", std::string()), b.value("say", std::string()), b.value("locs", std::vector<std::pair<int, int>>())});
     }
     out.push_back(std::move(row));
   }
@@ -66,7 +81,7 @@ float timelineHeight(const std::vector<TimelineRow>& rows, float room) {
   return std::ceil(height);
 }
 
-void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks, int beatTicks, float room, double playhead) {
+void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks, int beatTicks, float room, double playhead, int caret) {
   if (rows.empty() || ticks <= 0 || barTicks <= 0 || beatTicks <= 0) return;
   const float scale = ImGui::GetStyle().FontScaleDpi, head = kHead * scale, label = kLabel * scale, gap = kGap * scale;
   const std::vector<float> heights = rowHeights(rows, room, kRowLine * scale);
@@ -85,7 +100,9 @@ void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks,
   for (std::size_t i = 0; i < rows.size(); i++) {
     dl->AddRectFilled(ImVec2(left, y), ImVec2(right, y + heights[i]), textAlpha(15));
     dl->PushClipRect(ImVec2(at.x, y), ImVec2(left - 4 * scale, y + heights[i]), true);
-    dl->AddText(font, textSize, ImVec2(at.x + 2 * scale, y + std::min(heights[i] / 2, 9 * scale) - textSize / 2), textAlpha(rows[i].muted ? 90 : 190), rows[i].label.c_str());
+    const bool ranged = !rows[i].line.empty() && heights[i] >= 19 * scale;   // room for the values a curve moves between, under its name
+    dl->AddText(font, textSize, ImVec2(at.x + 2 * scale, ranged ? y : y + std::min(heights[i] / 2, 9 * scale) - textSize / 2), textAlpha(rows[i].muted ? 90 : 190), rows[i].label.c_str());
+    if (ranged) dl->AddText(font, 9 * scale, ImVec2(at.x + 2 * scale, y + 11 * scale), textAlpha(130), rows[i].range.c_str());
     dl->PopClipRect();
     y += heights[i] + gap;
   }
@@ -100,12 +117,17 @@ void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks,
   }
   // the notes
   const TimelineBlock* under = nullptr;
+  const TimelineRow* curve = nullptr;   // or the curve
   bool exact = false;   // the pointer is on one of the block's notes, not only in its time
   y = at.y + head;
   for (std::size_t i = 0; i < rows.size(); i++) {
     const TimelineRow& row = rows[i];
     const float h = heights[i];
     const std::string* last = nullptr;
+    if (!row.line.empty()) {
+      drawCurve(dl, row, y, h, scale, xOf);
+      if (hovered && mouse.x >= left && mouse.x < right && mouse.y >= y && mouse.y < y + h) curve = &row;
+    }
     for (const TimelineBlock& b : row.blocks) {
       const float x = xOf(b.at), x1 = x + std::max(2.0f, xOf(b.end) - x - 1);
       const bool on = playhead >= 0 && b.at <= playhead && playhead < b.end;
@@ -124,11 +146,30 @@ void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks,
       }
       last = &b.chord;
     }
+    if (caret >= 0) {   // what the step under the text caret plays
+      for (const TimelineBlock& b : row.blocks) {
+        if (std::none_of(b.locs.begin(), b.locs.end(), [&](const std::pair<int, int>& loc) { return caret >= loc.first && caret <= loc.second; })) continue;
+        const float x = xOf(b.at), x1 = x + std::max(2.0f, xOf(b.end) - x - 1);
+        for (const int n : b.notes) {
+          const Place p = placeOf(row, n, h, scale);
+          const ImVec2 lo(x, y + p.y), hi(x1, y + p.y + std::max(2.0f, p.h - 1));
+          dl->AddRectFilled(lo, hi, b.colour);
+          dl->AddRect(ImVec2(lo.x - 1, lo.y - 1), ImVec2(hi.x + 1, hi.y + 1), kText);
+        }
+      }
+    }
     y += h + gap;
   }
   if (playhead >= 0) dl->AddRectFilled(ImVec2(xOf(playhead), at.y + head - 4 * scale), ImVec2(xOf(playhead) + std::max(1.0f, scale), bottom), kRec);
   dl->PopClipRect();
   if (under) ImGui::SetTooltip("%s", under->say.c_str());
+  else if (curve) {
+    const double tick = (mouse.x - left) / (right - left) * ticks;
+    const std::string* value = nullptr;
+    for (const auto& [from, text] : curve->values) if (from <= tick) value = &text;
+    const int inBar = static_cast<int>(tick) % barTicks;
+    ImGui::SetTooltip("%s  %s   bar %d, beat %d", curve->label.c_str(), value ? value->c_str() : "", static_cast<int>(tick) / barTicks, inBar / beatTicks + 1);
+  }
 }
 
 }  // namespace wax::app

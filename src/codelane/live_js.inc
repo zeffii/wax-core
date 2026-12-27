@@ -23,8 +23,12 @@ export class Hap {
   withSpan(f) { return new Hap(this.whole && f(this.whole), f(this.part), this.value, this.locs); }
 }
 
+// Limits, so a slip of the keyboard (kick*99999) is a message and not a program that hangs.
+const MOST_CYCLES = 60000, MOST_STEPS = 1024;
+
 // Splits a span at the cycle boundaries, so each piece lies in one cycle.
 function cycleSpans(b, e) {
+  if (e - b > MOST_CYCLES) throw new Error('far too many steps: a * or .fast() is too high');
   const out = [];
   for (let c = floor(b); c < e - EPS; c++) out.push([Math.max(b, c), Math.min(e, c + 1)]);
   return out;
@@ -146,11 +150,11 @@ export class Pattern {
   gate(v) { return this.set('gate', v); }
   legato(v) { return this.gate(v); }
   transpose(n) { return this.set('transpose', n); }
-  note(v) { return this.set('note', mapPattern(asPattern(v), toNote)); }
+  note(v) { return this.set('note', mapPattern(asPattern(v), toNo)js",
+R"js(te)); }
   // A node parameter of the machine: "cutoff" (the first node that has one) or "filt1.cutoff".
   p(name, value) { return this.set(`p:${name}`, value); }
-  // The notes of each chord one after the other, `steps` to a cycle: "u)js",
-R"js(p", "down", "updown", "random".
+  // The notes of each chord one after the other, `steps` to a cycle: "up", "down", "updown", "random".
   arp(steps = 8, mode = 'up') {
     steps = num(steps, 'arp');
     return new Pattern((b, e) => pure(true).fast(steps).query(b, e).flatMap(step => {
@@ -305,7 +309,8 @@ export function mini(source) {
   // a list of steps up to `end` (']' '>' or the end), with ',' between layers
   function layers(end) {
     const out = [steps(end)];
-    while (text[i] === ',') { i++; out.push(steps(end)); }
+    while (text[i] === ',') { i++; out.push()js",
+R"js(steps(end)); }
     return out;
   }
   function steps(end) {
@@ -313,8 +318,7 @@ export function mini(source) {
     for (;;) {
       ws();
       if (i >= text.length || text[i] === end || text[i] === ',' || text[i] === '|') break;
-      const )js",
-R"js([w, p, times] = step();
+      const [w, p, times] = step();
       for (let k = 0; k < times; k++) list.push([w, p]);
     }
     return list;
@@ -337,13 +341,14 @@ R"js([w, p, times] = step();
       if (c === '*') { i++; p = p.fast(number()); }
       else if (c === '/') { i++; p = p.slow(number()); }
       else if (c === '@') { i++; w = number(); }
-      else if (c === '!') { i++; times = /[\d]/.test(text[i] ?? '') ? number() : 2; }
+      else if (c === '!') { i++; times = /[\d]/.test(text[i] ?? '') ? number() : 2; if (times > MOST_STEPS) fail(`!${times} is too many (${MOST_STEPS} at most)`); }
       else if (c === '?') { i++; p = p.degradeBy(/[\d.]/.test(text[i] ?? '') ? number() : 0.5); }
       else if (c === '(') {
         i++; ws(); const k = number(); ws(); if (text[i] !== ',') fail('(k,n) needs a comma'); i++; ws(); const n = number(); ws();
         let r = 0;
         if (text[i] === ',') { i++; ws(); r = number(); ws(); }
         if (text[i] !== ')') fail('a ) is missing'); i++;
+        if (n > MOST_STEPS) fail(`${n} steps are too many (${MOST_STEPS} at most)`);
         p = euclid(p, k, n, r);
       } else break;
     }
@@ -475,7 +480,7 @@ export function evaluate(code) {
 // What a clip plays over `ticks` ticks from its start (one cycle is `barTicks` ticks): notes, their ends, parameter changes.
 // `resolve(machine, name)` gives { slot, min, max } for a parameter ("cutoff" or "filt1.cutoff") of a machine, or throws;
 // `machines` is the set of machine ids there are. Returns { events, steps, problems } with events sorted by time:
-//   { at, type: 'on' | 'off' | 'param', machine, note, vel, track, slot, value }
+//   { at, type: 'on' | 'off' | 'param', machine, note, vel, track, slot, value, name } (`name`: the parameter's, as the code has it)
 // and steps (for the editor): { track, at, end, locs } with `at` and `end` in ticks, and for a step that plays also
 // { machine, notes, off, vel, chord } (`off`: when it is let go; `chord`: its name as written).
 export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit = 50000 }) {
@@ -501,12 +506,12 @@ export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit =
         let target;
         try { target = resolve(machine, name); } catch (err) { problem(track, err.message); continue; }
         const sig = v[`~${key}`];
-        if (sig) signals.set(`${machine}\u0000${name}`, { target, sig, spans: [...(signals.get(`${machine}\u0000${name}`)?.spans ?? []), [at, end]] });
-        events.push({ at, type: 'param', machine, slot: target.slot, value: clamp(Number(value), target.min, target.max), track: t });
+        if (sig) signals.set(`${machine}\u0000${name}`, { target, sig, name, spans: [...(signals.get(`${machine}\u0000${name}`)?.spans ?? []), [at, end]] });
+        events.push({ at, type: 'param', machine, slot: target.slot, value: clamp(Number(value), target.min, target.max), track: t, name });
       }
-      const notes = Array.isArray(v.notes) ? v.notes : [v.note ?? 60];
-      const vel = Math.max(0, Ma)js",
-R"js(th.min(1, (v.velocity ?? 1) * (v.gain ?? 1)));
+      const notes = Array.isArray(v.not)js",
+R"js(es) ? v.notes : [v.note ?? 60];
+      const vel = Math.max(0, Math.min(1, (v.velocity ?? 1) * (v.gain ?? 1)));
       const length = Math.max(0.05, (end - at) * (v.gate ?? 1));
       Object.assign(step, { machine, notes: [], off: Math.min(ticks, at + length), vel, ...(v.chord ? { chord: v.chord } : {}) });
       for (const n0 of notes) {
@@ -518,10 +523,10 @@ R"js(th.min(1, (v.velocity ?? 1) * (v.gain ?? 1)));
       }
       if (events.length > limit) { problem(track, `more than ${limit} events in one clip: make it shorter or simpler`); break; }
     }
-    for (const { target, sig, spans } of signals.values()) {   // a signal moves its parameter every tick while the track's events sound
+    for (const { target, sig, name, spans } of signals.values()) {   // a signal moves its parameter every tick while the track's events sound
       for (const [a, b] of spans) for (let k = Math.ceil(a + 1e-6); k < Math.min(b, ticks); k++) {
         const x = sig.valueAt(k / barTicks);
-        if (x !== undefined) events.push({ at: k, type: 'param', slot: target.slot, value: clamp(Number(x), target.min, target.max), track: t });
+        if (x !== undefined) events.push({ at: k, type: 'param', slot: target.slot, value: clamp(Number(x), target.min, target.max), track: t, name });
       }
     }
   });
@@ -647,7 +652,8 @@ export function livePayload(lane, { songLength, barTicks, instruments, resolve, 
 )js", nullptr};
 const char* const kLiveModule3[] = {R"js(// What a clip of code plays, laid out as a timeline: a row for each track (one per machine when a track plays several), a block for
 // each note, as long as the note is held. The notes of a chord share the chord's own colour, in every track that plays that chord
-// (an arpeggio too); everything else has its track's colour, the one its code has in the editor.
+// (an arpeggio too); everything else has its track's colour, the one its code has in the editor. Under a track's notes, a row for each
+// parameter it moves, as a curve over the values it goes through.
 //
 // Pure functions, no page: the web app draws the result on a canvas (timelineview.js), the native app with its own drawing.
 
@@ -660,10 +666,13 @@ export function chordHex(n) {
   return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
 
-// steps, tracks: what compileClip gives. Returns { rows }, a row being
-//   { label, track, muted, lo, hi, chords, blocks: [{ at, end, notes, vel, colour, chord }] }
-// with `at` and `end` in ticks from the clip's start, lo and hi the row's lowest and highest note, `chords` whether it plays whole chords.
-export function timeline({ steps = [], tracks = [] }) {
+// steps, tracks, events: what compileClip gives. Returns { rows }, a row being
+//   { label, track, muted, lo, hi, chords, blocks: [{ at, end, notes, vel, colour, chord, locs }] }
+// with `at` and `end` in ticks from the clip's start, lo and hi the row's lowest and highest note, `chords` whether it plays whole chords,
+// `locs` where in the code the block comes from ([[from, to]]); or, for a parameter that moves,
+//   { label, track, lo, hi, colour, points: [[at, value]], blocks: [] }
+// with lo and hi the least and most of its values (a value holds until the next point).
+export function timeline({ steps = [], tracks = [], events = [] }) {
   const colourOf = new Map();   // a chord as it is written -> its colour
   const chordColour = name => { if (!colourOf.has(name)) colourOf.set(name, chordHex(colourOf.size)); return colourOf.get(name); };
   const rows = [];
@@ -673,7 +682,7 @@ export function timeline({ steps = [], tracks = [] }) {
     if (!machines.length) { if (track.muted) rows.push({ label: track.name, track: t, muted: true, lo: 0, hi: 0, chords: false, blocks: [] }); return; }
     for (const machine of machines) {
       const blocks = played.filter(s => s.machine === machine)
-        .map(s => ({ at: s.at, end: s.off, notes: s.notes, vel: s.vel, colour: s.chord ? chordColour(s.chord) : TRACK_HEX[t % TRACK_HEX.length], chord: s.chord ?? '' }));
+        .map(s => ({ at: s.at, end: s.off, notes: s.notes, vel: s.vel, colour: s.chord ? chordColour(s.chord) : TRACK_HEX[t % TRACK_HEX.length], chord: s.chord ?? '', locs: s.locs ?? [] }));
       const notes = blocks.flatMap(b => b.notes);
       rows.push({
         label: machines.length > 1 ? `${track.name} ${machine}` : track.name, track: t, muted: false,
@@ -681,13 +690,51 @@ export function timeline({ steps = [], tracks = [] }) {
         chords: blocks.some(b => b.chord && b.notes.length > 1), blocks,
       });
     }
+    rows.push(...curves(events.filter(e => e.type === 'param' && e.track === t), t));
   });
   return { rows };
 }
 
-// How tall each row is, to fit `room` pixels: a row with one pitch is one line, a row with several is three (and a line more for the chords' names).
+// A track's parameter changes as rows, those that stay at one value left out.
+function curves(changes, track) {
+  const byName = new Map();
+  for (const { name, at, value } of changes) {
+    const points = byName.get(name) ?? [];
+    if (points.at(-1)?.[0] === at) points.at(-1)[1] = value;   // (the last one set at a moment counts)
+    else if (points.at(-1)?.[1] !== value) points.push([at, value]);
+    byName.set(name, points);
+  }
+  return [...byName].filter(([, points]) => points.length > 1).map(([name, points]) => {
+    const values = points.map(([, v]) => v);
+    return { label: name, track, muted: false, chords: false, blocks: [], colour: TRACK_HEX[track % TRACK_HEX.length], points, lo: values.reduce((a, b) => Math.min(a, b)), hi: values.reduce((a, b) => Math.max(a, b)) };
+  });
+}
+
+// A value in a few characters: 1400, 63.5, 0.25.
+export const tidyValue = v => String(Math.abs(v) >= 100 ? Math.round(v) : Number(v.toPrecision(3)));
+
+// A curve's corners as [at, height] (0 the least value, 1 the most) up to `ticks`: level until the next point, or straight to it where the
+// points are a tick apart (a wave is read every tick).
+export function curveLine({ points, lo, hi }, ticks) {
+  const height = v => (hi > lo ? (v - lo) / (hi - lo) : 0.5), out = [];
+  points.forEach(([at, v], i) => {
+    if (i && at - points[i - 1][0] > 1.01) out.push([at, height(points[i - 1][1])]);
+    out.push([at, height(v)]);
+  });
+  out.push([ticks, height(points.at(-1)[1])]);
+  return out;
+}
+
+// What a curve's row says at a moment: "cutoff  1400   bar 2, beat 1".
+export function describeCurve(row, at, { barTicks, beatTicks }) {
+  const point = row.points.findLast(([t]) => t <= at);
+  return point ? `${row.label}  ${tidyValue(point[1])}   bar ${Math.floor(at / barTicks)}, beat ${Math.floor(at % barTicks / beatTicks) + 1}` : row.label;
+}
+
+// How tall each row is, to fit `room` pixels: a row with one pitch is one line, one with several is three (and a line more for the chords' names),
+// a parameter's curve one and a half.
 export function rowHeights(rows, room, line = 16) {
-  const lines = rows.map(r => (r.lo === r.hi ? 1 : 3) + (r.chords ? 0.7 : 0));
+  const lines = rows.map(r => (r.points ? 1.5 : r.lo === r.hi ? 1 : 3) + (r.chords ? 0.7 : 0));
   const unit = Math.min(line, room / Math.max(1, lines.reduce((a, b) => a + b, 0)));
   return lines.map(n => n * unit);
 }
@@ -1896,7 +1943,7 @@ const char* const kLiveModule9[] = {R"js(// The native app's door into the web a
 // (src/codelane/live_js.cpp). Each function takes and returns JSON text, so the C++ side needs no JS objects.
 import { livePayload, paramResolver, isPlainName, compiled, starterCode } from './live/lanes.js';
 import { LIBRARY } from './live/compile.js';
-import { timeline, describe } from './live/timeline.js';
+import { timeline, describe, curveLine, tidyValue } from './live/timeline.js';
 import { codeFromPattern } from './live/frompattern.js';
 import { mini } from './live/pattern.js';
 
@@ -1932,7 +1979,7 @@ globalThis.waxCompileClip = (code, optionsText) => {
   const good = lastGood.get(`${o.lane}/${o.clip}`);
   const shown = r.error && good !== undefined ? compiled(good, { ticks: o.ticks, barTicks: o.barTicks, machines, resolve: resolverOf(o), epoch: o.epoch }) : r;
   const size = { barTicks: o.barTicks, beatTicks: o.beatTicks };
-  const rows = timeline(shown).rows.map(row => ({ ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
+  const rows = timeline(shown).rows.map(row => row.points ? { ...row, line: curveLine(row, o.ticks), range: `${tidyValue(row.lo)}-${tidyValue(row.hi)}`, points: row.points.map(([at, v]) => [at, tidyValue(v)]) } : ({ ...row, blocks: row.blocks.map(b => ({ ...b, say: describe(row, b, size) })) }));
   return JSON.stringify({ rows, steps: r.steps, error: r.error, problems: r.problems, tracks: r.tracks, shownTracks: shown.tracks, lastGood: good ?? null });
 };
 

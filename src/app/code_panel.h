@@ -19,7 +19,13 @@ struct CodePanel {
   std::string applied;             // the clip's code as it was loaded or last applied
   Json result;                     // what the applied code makes (steps, tracks, error, problems)
   std::string resultFor;           // (the code and the parameters it was compiled with)
-  std::vector<TimelineRow> rows;   // the timeline of what plays
+  std::vector<TimelineRow> rows;   // the timeline: of the code that plays, or of the draft while the text differs from it
+  Json tracks;                     // the tracks those rows are of, for the text's colours
+  // The draft: the text while it is being changed, compiled a moment after each change only to be drawn.
+  std::string draft;               // the text as last seen
+  double draftAt = 0;              // when it changed
+  bool draftRead = true;           // it has been compiled
+  std::string draftSays;           // what is wrong with it (said when the typing pauses)
   bool wantFocus = false;          // Enter in the grid: the text box takes the keys
   bool tutorial = false;           // the tutorial's button was clicked (the caller opens or closes its window)
   bool leave = false;              // Tab or Esc in the text box: the grid takes the keys again (the caller hands them over)
