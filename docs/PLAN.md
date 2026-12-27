@@ -433,6 +433,23 @@ tick where a note starts (and at the strip's start for notes held into it); note
 the one before is left out. Read lane does it again. Inversions are not kept: Write to lane voices the chords afresh.
 Later: a web port if wanted; per-slot "lock" vs "kept"; bass note / inversions as features; more chord kinds.
 
+## Chord log and habits (native only)
+
+What the chord suggestions learn from the songs themselves. `src/app/chord_log.{h,cpp}` (the log, tested), `Expectation` and `Habits` in
+`src/app/chord_fitness.*`, `tools/wax_app/song_chord_log.cpp` (opening, saving), Config > Chord log (switch and folder).
+- Each save writes `<song file>.json` in the log folder (default `chord-log` in the preferences folder; can be inside a git checkout, committing
+  is left to the user): a line per chord with its notes, name, move, surprise and who made it. It is made afresh from the song, so saving twice
+  counts nothing twice. Moves the user made, saved and later took out are listed under `dropped` (kept as a record, not learned from yet).
+- A move is the chord before and the chord, without the key: `m7 > +5 7`. By the notes, so Am7 with E in the bass is not a C6.
+- Surprise, in bits, is against `Expectation`: ordinary harmony set by hand (root motion, key heard so far, kind, size), frozen, so numbers stay
+  comparable. The default taste was tried for this and was no better than chance. A trained model would replace this class.
+- Who made it: `hand` counts 1, `picked` (a suggestion kept in the builder) 0.3, `filled` (Fill the open ones, or worked out again) and `found`
+  (there when the song was opened: an import, a demo) nothing. "Learn this song" in the builder turns found into hand.
+- `habitBonus` raises a suggestion by how much likelier the user makes that move than anyone would expect, up to 1.5; no log, no change to the
+  ranking. Versions of a song (cloves, cloves2) count once.
+- Strums within a beat are one chord. Read per lane: a chord spread over several lanes, code lanes and generated notes are not read.
+- Next: a small trained model over these logs plus an open set of songs; continuing a pattern from the pattern editor.
+
 ## Node tooltips (native)
 
 Resting the pointer on a graph tile for 1.5 s shows its type, a small picture of what kind of thing it does (24 kinds: drum hit, synth

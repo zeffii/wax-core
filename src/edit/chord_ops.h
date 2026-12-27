@@ -28,6 +28,15 @@ std::vector<ChordNotes> songChords(const Project& project);
 // The notes that start on a lane's row at `tick`, in any order (empty: none, or no pattern there).
 ChordNotes notesInRow(const Lane& lane, const std::vector<Column>& columns, int songLength, int tick);
 
+// What a lane sounds from one moment to the next: a chord wherever a note starts (all the notes held then, lowest first), between the
+// ticks `from` and `to`. What is held into `from` counts as starting there. The same pitch classes again are left out, unless a silence
+// came between. Only the lane's own notes: not those a meta machine plays on others, nor distances from a root.
+struct SoundingChord {
+  int tick = 0;
+  ChordNotes notes;
+};
+std::vector<SoundingChord> soundingChords(const Lane& lane, const std::vector<Column>& columns, int from, int to);
+
 // Whether every note written in a lane is the same one: a drum on its one key, whose hits are no part of a chord.
 bool playsOnePitch(const Lane& lane, const std::vector<Column>& columns);
 

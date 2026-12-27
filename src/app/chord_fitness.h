@@ -10,6 +10,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -81,9 +82,37 @@ Taste tasteFromJson(const Json& json);
 Json tasteToJson(const Taste& taste);
 double score(const Taste& taste, const Features& features);
 
+// A move from one chord to the next, whatever the key: "m7 > +5 9" (minor seventh, up five semitones, ninth). It goes by the notes, not
+// by how they are spelled or stacked (C6 counts as Am7). Empty when either chord is not one of the kinds above.
+std::string moveBetween(const Chord& from, const Chord& to);
+
+// What a plain listener expects next: ordinary harmony (how roots usually move, the key heard so far, how common each kind is), as a chance
+// for every chord. It is not the taste, and never learns, so a move's surprise means the same today and next year. (A trained model can take
+// its place: it only has to answer this one question.)
+class Expectation {
+public:
+  explicit Expectation(const Context& context);
+  double chance(const Chord& chord) const;      // 0 to 1; a tiny one for a chord of no known kind
+  double surprise(const Chord& chord) const;    // the same in bits: 1 is a coin flip, 8 about one chord in 256
+
+private:
+  std::map<std::set<int>, double> chances_;   // by the notes: Am7 and C6 are one chord to the ear
+};
+
+// The moves the user makes, gathered from the chord log (app/chord_log.h): how much each counts, by its text.
+struct Habits {
+  std::map<std::string, double> moves;
+  int songs = 0;
+  bool empty() const { return moves.empty(); }
+};
+// What a habit adds to a suggestion's score, 0 to about 1.5: more for a move made often, and far more for one nobody would expect than for
+// one everybody makes. That is the point: it learns what is particular to the user.
+double habitBonus(const Habits& habits, const std::string& move, double chance);
+
 struct Suggestion {
   Chord chord;
   double score = 0;
+  double habit = 0;  // the part of the score that comes from the user's own moves
   Features features{};
   std::string why;   // the two or three features that raised it most ("fifth down, smooth voices")
   bool wildcard = false;   // not in the top of the list: the best dissonant chord, offered now and then for colour
@@ -91,7 +120,8 @@ struct Suggestion {
 // The best `count` chords for the context, at most two on any one root so the list has range; chords in `skip` (names) left out.
 // When none of them clashes, the last place goes to the best chord that does (a wildcard): dissonance stays rare in the list but
 // always within reach, and keeping it teaches the taste to like it.
-std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int count, const std::vector<std::string>& skip = {});
+// With no habits the ranking is the taste's alone.
+std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int count, const std::vector<std::string>& skip = {}, const Habits& habits = {});
 
 // Learning: the kept (or turned down) suggestion against all those that were shown with it.
 void learnKept(Taste& taste, const Suggestion& kept, const std::vector<Suggestion>& shown);

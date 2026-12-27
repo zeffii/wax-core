@@ -5,10 +5,12 @@
 // per chord, cut where the chords start, reused when a chord comes back the same.
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
 #include "app/chord_fitness.h"
+#include "app/chord_log.h"
 #include "edit/document.h"
 #include "engine/engine.h"
 #include "live/player.h"
@@ -20,6 +22,7 @@ struct ChordSlot {
   std::string chord;                 // empty: open, waiting for a suggestion
   std::string hint;                  // notes the chord should hold ("D F A")
   std::vector<std::string> turnedDown;   // suggestions turned down here, not offered again
+  chords::Origin origin = chords::Origin::Hand;   // who chose its chord (for the chord log)
   bool locked = false;               // its chord (or, for an open slot, its notes) stays as it is: no suggestion, fill or redo changes it
 };
 
@@ -38,6 +41,11 @@ struct ChordBuilder {
   char chordBox[32] = {}, hintBox[64] = {};
   bool tasteLoaded = false;
   chords::Taste taste;
+  chords::Habits habits;             // the user's own moves, from the chord log
+  bool habitsStale = true;           // they need reading again (at the start, and when a song was logged)
+  std::map<std::string, chords::Origin> offered;   // moves written to the song that came from a suggestion or a fill, for the chord log
+  bool learnSong = false;            // "Learn this song" was pressed: the caller logs its chords as the user's own
+  int foundMoves = 0;                // moves that were in the song when it was opened, and are not learned from (set by the caller)
   struct Sound { double at; bool on; int note; };
   std::vector<Sound> queue;          // auditions waiting to sound or stop
   std::string status;

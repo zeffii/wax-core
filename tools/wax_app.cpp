@@ -552,6 +552,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
       const std::vector<std::string> problems = syncLanes(doc, player.engine());
       if (!problems.empty()) session->editStatus = problems.front();
     }
+    if (std::exchange(session->chordBuilder.learnSong, false)) learnOpenedChords(*session);
   }
   if (!session->panel.gateNode.empty()) { app::showGate(session->gate, laneInstrument, session->panel.gateNode); session->panel.gateNode.clear(); }
   if (app::drawGateWindow(session->gate, doc, player.engine())) syncData(doc, player.engine());
@@ -1097,7 +1098,7 @@ int main(int argc, char** argv) {
       static const SDL_DialogFileFilter wavFilter[] = {{"WAV audio", "wav"}};
       static DialogKind saveKind = DialogKind::Save, exportKind = DialogKind::Export, mp4Kind = DialogKind::ExportMp4;
       static const SDL_DialogFileFilter mp4Filter[] = {{"MP4 video", "mp4"}};
-      static DialogKind demosKind = DialogKind::DemosFolder;
+      static DialogKind demosKind = DialogKind::DemosFolder, chordLogKind = DialogKind::ChordLogFolder;
       static DialogKind instExportKind = DialogKind::InstrumentExport, instImportKind = DialogKind::InstrumentImport;
       static const SDL_DialogFileFilter instFilter[] = {{"Wax instruments", "waxi"}, {"All files", "*"}};
       if (gRequest == DialogRequest::Open) SDL_ShowOpenFileDialog(dialogDone, nullptr, window, openFilters, 2, nullptr, false);
@@ -1105,6 +1106,11 @@ int main(int argc, char** argv) {
         static std::string startIn;   // (kept alive while the dialog is open)
         startIn = demosFolder().generic_string();
         SDL_ShowOpenFolderDialog(dialogDone, &demosKind, window, startIn.empty() ? nullptr : startIn.c_str(), false);
+      }
+      else if (gRequest == DialogRequest::ChordLogFolder) {
+        static std::string startIn;   // (kept alive while the dialog is open)
+        startIn = app::chordLogFolder();
+        SDL_ShowOpenFolderDialog(dialogDone, &chordLogKind, window, startIn.empty() ? nullptr : startIn.c_str(), false);
       }
       else if (session && gRequest == DialogRequest::InstrumentExport) {
         static std::string suggestion;   // (kept alive while the dialog is open)
@@ -1143,6 +1149,11 @@ int main(int argc, char** argv) {
           app::saveSettings();
           if (session) session->editStatus = "Demos folder: " + chosen;
         }
+        else if (kind == DialogKind::ChordLogFolder) {
+          app::settings().chordLogFolder = chosen;
+          app::saveSettings();
+          if (session) { session->chordBuilder.habitsStale = true; session->editStatus = "Chord log folder: " + chosen; }
+        }
         else if (kind == DialogKind::InstrumentExport && session) {
           if (chosen.size() < 5 || chosen.substr(chosen.size() - 5) != kInstrumentExt) chosen += kInstrumentExt;
           try {
@@ -1168,6 +1179,7 @@ int main(int argc, char** argv) {
             session->doc->markSaved();
             app::rememberRecent(chosen);
             session->editStatus = "saved " + chosen;
+            logSavedChords(*session);
           } catch (const std::exception& e) {
             session->editStatus = e.what();
           }

@@ -104,7 +104,7 @@ namespace wax::tool {
 using namespace wax;
 
 // File dialogs answer on another thread; the window picks the answer up between frames.
-enum class DialogKind { Open, Save, Export, ExportMp4, DemosFolder, InstrumentExport, InstrumentImport };
+enum class DialogKind { Open, Save, Export, ExportMp4, DemosFolder, ChordLogFolder, InstrumentExport, InstrumentImport };
 struct DialogAnswer {
   std::mutex mutex;
   std::string path;
@@ -112,7 +112,7 @@ struct DialogAnswer {
   bool ready = false;
 };
 inline DialogAnswer gAnswer;
-enum class DialogRequest { None, Open, SaveAs, Export, ExportMp4, New, ClearArrangement, ClearPatterns, DemosFolder, InstrumentExport, InstrumentImport };
+enum class DialogRequest { None, Open, SaveAs, Export, ExportMp4, New, ClearArrangement, ClearPatterns, DemosFolder, ChordLogFolder, InstrumentExport, InstrumentImport };
 inline float gFileX = 0;          // the screen x of the File word, as drawn last frame: the browser's tabs start at the same x
 inline float gIconCentre = 0;      // the screen y of the middle of the transport icons, as drawn last frame: the File word is centred on it
 inline constexpr float kFileGap = 18;   // the space either side of the File word, in web pixels: from the rail's line, and to the Play button
@@ -160,6 +160,9 @@ struct AudibleClock {
     frac = static_cast<float>(std::clamp((heard - history.front().time) / tickSeconds, 0.0, 1.0));
   }
 };
+
+struct Session;
+void rememberChordsAtOpening(Session& session);   // for the chord log (song_chord_log.cpp)
 
 struct Session {
   Project project;
@@ -223,6 +226,7 @@ struct Session {
   app::InterpolateWindow interpolate;   // Ctrl+I in the pattern editor
   app::PresetPopup presetPopup;         // Ctrl+P in a Cmd cell
   app::ChordBuilder chordBuilder;   // the chord progression builder (native only)
+  std::set<std::string> movesAtOpening;   // the chord moves in the song when it was opened: not taken for the user's writing (chord_log.cpp)
   app::ItChanWindow itchan;
   app::MachineHelp machineHelp;
   app::WavetableWindow table;
@@ -281,6 +285,7 @@ struct Session {
     } catch (const RtMidiError&) {
       midi.reset();
     }
+    rememberChordsAtOpening(*this);
   }
   // (Re)opens the sound card with a buffer of this many frames (0: the card's own choice). Notes in the air are let go.
   void openAudio(const Options& options, int bufferFrames) {
@@ -366,6 +371,9 @@ void SDLCALL dialogDone(void* userdata, const char* const* files, int count);
 void drawMeter(const char* id, float level, ImVec2 size);
 void drawMeterVertical(const char* id, float level, ImVec2 size);   // the same, standing up: it fills from the bottom
 std::filesystem::path backupFolder();
+// The chord log (song_chord_log.cpp): the song's chords written to it after a save, and all of them counted as the user's own.
+void logSavedChords(Session& session);
+void learnOpenedChords(Session& session);
 // The folder of demo songs for File > Demos: the one chosen in the menu, or else a "demos" folder next to the app or a webtracker
 // checkout's src/project/demos found from the app or the working folder upward. Empty when there is none.
 std::filesystem::path demosFolder();

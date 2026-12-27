@@ -161,6 +161,7 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
         doc.markSaved();
         app::rememberRecent(session->path);
         session->editStatus = "saved " + session->path;
+        logSavedChords(*session);
       } catch (const std::exception& e) {
         session->editStatus = e.what();
       }

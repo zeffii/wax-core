@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <set>
 #include <sstream>
 
 #include "seq/lane.h"
@@ -81,6 +82,46 @@ ChordNotes notesInRow(const Lane& lane, const std::vector<Column>& columns, int 
     if (const int note = noteOfCellText(cells[c]); note >= 0) notes.push_back(note);
   }
   return notes;
+}
+
+std::vector<SoundingChord> soundingChords(const Lane& lane, const std::vector<Column>& columns, int from, int to) {
+  std::vector<std::size_t> noteCells;
+  for (std::size_t c = 0; c < columns.size(); c++)
+    if (columns[c].kind == ColumnKind::Note && columns[c].target.empty() && !columns[c].rel) noteCells.push_back(c);
+  std::vector<SoundingChord> chords;
+  if (noteCells.empty() || to <= from) return chords;
+
+  std::vector<int> held(noteCells.size(), -1);   // the note each column is holding, -1 when none
+  std::set<int> lastPitches;
+  const auto takeChord = [&](int tick) {
+    ChordNotes notes;
+    for (const int note : held) if (note >= 0) notes.push_back(note);
+    if (notes.empty()) return;
+    std::set<int> pitches;
+    for (const int note : notes) pitches.insert(note % 12);
+    if (pitches == lastPitches) return;
+    lastPitches = pitches;
+    chords.push_back({tick, sortedChord(notes)});
+  };
+
+  const std::vector<RowOwner> owners = rowOwners(lane, to);
+  for (int tick = 0; tick < to && tick < static_cast<int>(owners.size()); tick++) {
+    bool started = false, letGo = false;
+    if (std::find(lane.offs.begin(), lane.offs.end(), tick) != lane.offs.end()) { std::fill(held.begin(), held.end(), -1); letGo = true; }
+    if (const RowOwner& owner = owners[static_cast<std::size_t>(tick)]; owner.pattern >= 0) {
+      const std::vector<std::string> cells = wordsOf(lane.patterns[static_cast<std::size_t>(owner.pattern)].rows[static_cast<std::size_t>(owner.row)]);
+      for (std::size_t c = 0; c < noteCells.size(); c++) {
+        if (noteCells[c] >= cells.size()) continue;
+        const std::string& cell = cells[noteCells[c]];
+        if (const int note = noteOfCellText(cell); note >= 0) { held[c] = note; started = true; }
+        else if (cell == "===" || cell == "^^^") { held[c] = -1; letGo = true; }
+      }
+    }
+    if (tick < from) continue;
+    if (started || tick == from) takeChord(tick);
+    else if (letGo && std::all_of(held.begin(), held.end(), [](int note) { return note < 0; })) lastPitches.clear();
+  }
+  return chords;
 }
 
 bool playsOnePitch(const Lane& lane, const std::vector<Column>& columns) {

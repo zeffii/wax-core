@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cctype>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -12,6 +13,7 @@
 #include "app/song_keys.h"
 #include "app/theme.h"
 #include "app/widgets.h"
+#include "edit/chord_ops.h"
 #include "edit/sequence_ops.h"
 #include "imgui.h"
 
@@ -34,6 +36,8 @@ void loadTaste(ChordBuilder& b) {
   b.taste = settings().chordTaste.empty() ? ch::defaultTaste() : ch::tasteFromJson(Json::parse(settings().chordTaste, nullptr, false));
   b.tasteLoaded = true;
 }
+
+std::filesystem::path folderPath(const std::string& utf8) { return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())); }
 
 void saveTaste(const ChordBuilder& b) {
   settings().chordTaste = ch::tasteToJson(b.taste).dump();
@@ -124,20 +128,6 @@ std::vector<std::vector<int>> voicings(const ChordBuilder& b, int columns) {
   return out;
 }
 
-// The note a cell holds ("C-4" is 60, as noteCell writes it); -1 for a note off or cut, nothing for an empty or other cell.
-std::optional<int> noteOfCell(const std::string& cell) {
-  if (cell == "===" || cell == "^^^") return -1;
-  static const char* const kNames[12] = {"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"};
-  if (cell.size() < 3) return std::nullopt;
-  for (int pc = 0; pc < 12; pc++) {
-    if (cell.compare(0, 2, kNames[pc]) != 0) continue;
-    const std::string octave = cell.substr(2);
-    if (octave.empty() || !std::all_of(octave.begin(), octave.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) return std::nullopt;
-    return (std::stoi(octave) + 1) * 12 + pc;
-  }
-  return std::nullopt;
-}
-
 std::vector<std::string> cellsOf(const std::string& row) {
   std::vector<std::string> out;
   std::size_t at = 0;
@@ -160,61 +150,13 @@ void readFromLane(ChordBuilder& b, Document& doc, const Engine& engine) {
   for (const Lane& l : doc.project().lanes) if (l.id == b.lane) lane = &l;
   if (!lane) return;
   const std::vector<Column>& columns = engine.laneColumns(b.lane);
-  std::vector<std::size_t> noteCells;
-  for (std::size_t i = 0; i < columns.size(); i++) if (columns[i].kind == ColumnKind::Note && columns[i].target.empty()) noteCells.push_back(i);
-  if (noteCells.empty()) return;
-  const int end = b.start + b.bars * ticksPerBar(doc.project().song);
-
-  struct Event { int tick; std::size_t column; int note; };   // note -1: let go
-  std::vector<Event> events;
-  for (const Placement& placement : lane->placements) {
-    const Pattern* pattern = nullptr;
-    for (const Pattern& p : lane->patterns) if (p.id == placement.pattern) pattern = &p;
-    if (!pattern) continue;
-    const int rows = std::min(placement.length, static_cast<int>(pattern->rows.size()));
-    for (int r = 0; r < rows && placement.start + r < end; r++) {
-      const std::vector<std::string> cells = cellsOf(pattern->rows[static_cast<std::size_t>(r)]);
-      for (std::size_t c = 0; c < noteCells.size(); c++) {
-        if (noteCells[c] >= cells.size()) continue;
-        if (const auto note = noteOfCell(cells[noteCells[c]])) events.push_back({placement.start + r, c, *note});
-      }
-    }
-  }
-  std::stable_sort(events.begin(), events.end(), [](const Event& x, const Event& y) { return x.tick < y.tick; });
-
-  std::vector<int> held(noteCells.size(), -1);
-  const auto sounding = [&] {
-    std::vector<int> notes;
-    for (const int n : held) if (n >= 0) notes.push_back(n);
-    std::sort(notes.begin(), notes.end());
-    return notes;
-  };
   std::vector<ChordSlot> slots;
-  std::set<int> lastPitches;
-  const auto addSlot = [&](int tick) {
-    const std::vector<int> notes = sounding();
-    if (notes.empty()) return;
-    std::set<int> pitches;
-    for (const int n : notes) pitches.insert(n % 12);
-    if (pitches == lastPitches) return;
-    lastPitches = pitches;
-    ChordSlot slot{tick - b.start, "", "", {}};
-    if (const auto name = ch::nameOfNotes(notes)) { slot.chord = *name; slot.locked = true; }
-    else slot.hint = ch::hintOfNotes(notes);
+  for (const SoundingChord& sounding : soundingChords(*lane, columns, b.start, b.start + b.bars * ticksPerBar(doc.project().song))) {
+    ChordSlot slot;
+    slot.tick = sounding.tick - b.start;
+    if (const auto name = ch::nameOfNotes(sounding.notes)) { slot.chord = *name; slot.locked = true; }
+    else slot.hint = ch::hintOfNotes(sounding.notes);
     slots.push_back(std::move(slot));
-  };
-  std::size_t i = 0;
-  for (; i < events.size() && events[i].tick < b.start; i++) held[events[i].column] = events[i].note;   // what is held into the strip
-  if (i == events.size() || events[i].tick > b.start) addSlot(b.start);
-  while (i < events.size()) {
-    const int tick = events[i].tick;
-    bool started = false;
-    for (; i < events.size() && events[i].tick == tick; i++) {
-      held[events[i].column] = events[i].note;
-      started |= events[i].note >= 0;
-    }
-    if (started) addSlot(tick);
-    else if (sounding().empty()) lastPitches.clear();   // a silence: a chord after it counts even when it is the same
   }
   if (slots.empty()) return;
   b.slots = std::move(slots);
@@ -230,8 +172,8 @@ void readFromLane(ChordBuilder& b, Document& doc, const Engine& engine) {
 void regenerateFrom(ChordBuilder& b, int from) {
   for (std::size_t i = static_cast<std::size_t>(std::max(0, from)); i < b.slots.size(); i++) {
     if (b.slots[i].locked) continue;
-    const auto top = ch::suggest(b.taste, contextOf(b, static_cast<int>(i)), 1, b.slots[i].turnedDown);
-    if (!top.empty()) b.slots[i].chord = top.front().chord.name;
+    const auto top = ch::suggest(b.taste, contextOf(b, static_cast<int>(i)), 1, b.slots[i].turnedDown, b.habits);
+    if (!top.empty()) { b.slots[i].chord = top.front().chord.name; b.slots[i].origin = ch::Origin::Filled; }
   }
 }
 
@@ -342,15 +284,49 @@ std::optional<Lane> progressionLane(ChordBuilder& b, const Project& project, con
   return copy;
 }
 
+// Which moves of the written lane came from a suggestion or a fill, read back the way the chord log reads them: the log must not take
+// them for the user's own writing. A move into such a chord counts, and so does the one out of it.
+void rememberOffered(ChordBuilder& b, const Lane& lane, const Song& song, const Engine& engine) {
+  const auto originAt = [&](int tick) {
+    for (const ChordSlot& slot : b.slots) if (b.start + slot.tick == tick && !slot.chord.empty()) return slot.origin;
+    return ch::Origin::Hand;
+  };
+  std::optional<ch::Chord> previous;
+  ch::Origin previousOrigin = ch::Origin::Hand;
+  for (const SoundingChord& sounding : soundingChords(lane, engine.laneColumns(b.lane), 0, std::max(song.length, b.start + b.bars * ticksPerBar(song)))) {
+    const std::optional<std::string> name = ch::nameOfNotes(sounding.notes);
+    const std::optional<ch::Chord> chord = name ? ch::chordFromText(*name) : std::nullopt;
+    const ch::Origin origin = originAt(sounding.tick);
+    if (chord && previous) {
+      const ch::Origin made = origin != ch::Origin::Hand ? origin : previousOrigin;
+      if (made != ch::Origin::Hand) b.offered[ch::moveBetween(*previous, *chord)] = made;
+    }
+    previous = chord;
+    previousOrigin = origin;
+  }
+}
+
 bool writeToLane(ChordBuilder& b, Document& doc, const Engine& engine, bool intoNewPattern) {
   const std::optional<Lane> lane = progressionLane(b, doc.project(), engine, intoNewPattern);
   if (!lane) return false;
   const int chords = static_cast<int>(std::count_if(b.slots.begin(), b.slots.end(), [](const ChordSlot& s) { return !s.chord.empty() && chordOf(s); }));
+  rememberOffered(b, *lane, doc.project().song, engine);
   applyReaching(doc, std::make_unique<SetLaneSequence>(*lane, "write the chord progression"), b.start + b.bars * ticksPerBar(doc.project().song) - 1);
   b.status = "Written: " + std::to_string(chords) + " chords into " + b.lane + ".";
   b.written = signatureOf(b);
   b.previewSent = signatureOf(b);   // (the song now holds what is previewed: nothing to send again)
   return true;
+}
+
+// The help text beside "your moves": what they are, and the ones that count most.
+std::string habitsHelp(const ch::Habits& habits) {
+  std::string text = "Chord moves you wrote yourself, from the log each saved song leaves (Config, Chord log).\n"
+                     "They raise suggestions, the unlikely ones most.";
+  std::vector<std::pair<double, std::string>> most;
+  for (const auto& [move, count] : habits.moves) most.push_back({-count, move});
+  std::sort(most.begin(), most.end());
+  for (std::size_t i = 0; i < std::min<std::size_t>(most.size(), 10); i++) text += (i ? "\n" : "\n\n") + most[i].second;
+  return text;
 }
 
 // The strip of bars: click an empty place for a new chord, drag a chord along, right-click to remove it.
@@ -483,6 +459,11 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, Engine& engine, LiveRing& 
   }
   if (!b.open) return false;
   loadTaste(b);
+  if (b.habitsStale) {
+    b.habits = settings().chordLog ? ch::habitsIn(folderPath(chordLogFolder())) : ch::Habits{};
+    b.habitsStale = false;
+    b.stale = true;
+  }
   if (b.readPending) readFromLane(b, doc, engine);
   const Song& song = doc.project().song;
   const float scale = ImGui::GetStyle().FontScaleDpi;
@@ -551,8 +532,8 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, Engine& engine, LiveRing& 
     if (framedButton("Fill the open ones")) {   // each open slot gets the top suggestion, left to right (nothing is learned)
       for (std::size_t i = 0; i < b.slots.size(); i++) {
         if (!b.slots[i].chord.empty() || b.slots[i].locked) continue;
-        const auto top = ch::suggest(b.taste, contextOf(b, static_cast<int>(i)), 1, b.slots[i].turnedDown);
-        if (!top.empty()) b.slots[i].chord = top.front().chord.name;
+        const auto top = ch::suggest(b.taste, contextOf(b, static_cast<int>(i)), 1, b.slots[i].turnedDown, b.habits);
+        if (!top.empty()) { b.slots[i].chord = top.front().chord.name; b.slots[i].origin = ch::Origin::Filled; }
       }
       select(b, b.selected);
     }
@@ -579,6 +560,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, Engine& engine, LiveRing& 
       ImGui::SetNextItemWidth(110 * scale);
       if (ImGui::InputText("##chord", b.chordBox, sizeof b.chordBox, lockedText)) {
         slot.chord = b.chordBox;
+        slot.origin = ch::Origin::Hand;
         slot.locked = !slot.chord.empty();   // a chord typed in is yours: it stays
         b.stale = true;
       }
@@ -597,7 +579,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, Engine& engine, LiveRing& 
       ImGui::SameLine(0, 14 * scale);
       if (!slot.chord.empty() && !slot.locked && framedButton("Open it")) { slot.chord.clear(); b.chordBox[0] = 0; b.stale = true; }
 
-      if (b.stale) { b.shown = ch::suggest(b.taste, contextOf(b, b.selected), 8, slot.turnedDown); b.stale = false; }
+      if (b.stale) { b.shown = ch::suggest(b.taste, contextOf(b, b.selected), 8, slot.turnedDown, b.habits); b.stale = false; }
       ImGui::Spacing();
       ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "fits here");
       const double best = b.shown.empty() ? 1 : std::max(0.01, b.shown.front().score);
@@ -626,6 +608,7 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, Engine& engine, LiveRing& 
         ch::learnKept(b.taste, kept, b.shown);
         saveTaste(b);
         slot.chord = kept.chord.name;
+        slot.origin = ch::Origin::Picked;
         slot.locked = true;   // kept: it stays when a later suggestion is turned down
         int next = -1;   // on to the next open slot
         for (std::size_t i = static_cast<std::size_t>(b.selected) + 1; i < b.slots.size() && next < 0; i++) if (b.slots[i].chord.empty()) next = static_cast<int>(i);
@@ -655,7 +638,18 @@ bool drawChordBuilder(ChordBuilder& b, Document& doc, Engine& engine, LiveRing& 
       return text.c_str();
     }());
     ImGui::PopID();
+    ImGui::SameLine(0, 18 * scale);
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kDimText), "your moves: %d from %d song%s", static_cast<int>(b.habits.moves.size()), b.habits.songs, b.habits.songs == 1 ? "" : "s");
     ImGui::SameLine(0, 14 * scale);
+    ImGui::PushID("habits");
+    helpMark(habitsHelp(b.habits).c_str());
+    ImGui::PopID();
+    if (b.foundMoves > 0) {
+      ImGui::SameLine(0, 14 * scale);
+      if (framedButton("Learn this song")) b.learnSong = true;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%d of its chord moves were there when it was opened, so they do not count as yours.\nPress this if you wrote them.", b.foundMoves);
+    }
+    ImGui::SameLine(0, 18 * scale);
     if (framedButton("Forget")) ImGui::OpenPopup("forget");
     if (ImGui::BeginPopup("forget")) {
       if (framedButton("Forget what it learned")) { b.taste = ch::defaultTaste(); saveTaste(b); b.stale = true; ImGui::CloseCurrentPopup(); }

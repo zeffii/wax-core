@@ -311,6 +311,18 @@ void drawConfigScreen(FrameContext& f) {
   ImGui::EndDisabled();
   page.endSection();
 
+  page.section("Chord log", "What the chord suggestions learn from: the chords of the songs you save.");
+  toggle("Log a song's chords when it is saved", "One small text file per song: its chords, how unexpected each move is, and whether you wrote it, picked it from the suggestions, or it was there when the song was opened. Only what you wrote or picked is learned from.", cfg.chordLog);
+  {
+    const char* word = "Choose...";
+    page.row("Folder", "To keep the log in a repo, choose a folder inside a git checkout. Wax writes the files; committing them is up to you.", ImGui::CalcTextSize(word).x);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y);
+    if (app::textButton(word, false, true)) gRequest = DialogRequest::ChordLogFolder;
+    page.endRow();
+  }
+  page.note(app::chordLogFolder().c_str());
+  page.endSection();
+
   if (app::fileAssociationSupported()) {
     page.section("Files", "Double-clicking a .wax file in the file manager.");
     static std::string associationNote;   // what the last press of the button did

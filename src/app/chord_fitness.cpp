@@ -270,7 +270,92 @@ double score(const Taste& taste, const Features& features) {
   return s;
 }
 
-std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int count, const std::vector<std::string>& skip) {
+namespace {
+
+// Ordinary harmony, set by hand: rough shares, not measured from a collection of songs.
+// How often a chord's root moves up by 0 to 11 semitones: a fourth up most, then a fifth, a tone; a tritone or a semitone hardly ever.
+constexpr double kRootMoves[12] = {0.10, 0.015, 0.12, 0.04, 0.04, 0.28, 0.01, 0.17, 0.05, 0.08, 0.09, 0.015};
+// How common each of the kinds is, in the order of kinds(): plain triads and sevenths, then the rest.
+constexpr double kKindShares[] = {0.30, 0.24, 0.10, 0.07, 0.10, 0.02, 0.015, 0.015, 0.015, 0.025, 0.01, 0.005, 0.015, 0.008, 0.01, 0.01, 0.02, 0.008, 0.002, 0.002};
+constexpr double kOutsideKey = 0.2;        // each note outside the key makes a chord this much rarer
+constexpr double kOtherSize = 0.5;         // so does each note more or fewer than the chord before
+constexpr double kSameChord = 0.1;         // and being the same chord again
+constexpr double kNotesToHearAKey = 9;     // about three chords; with fewer heard, the key counts for less
+constexpr double kNeverExpected = 1e-4;    // the chance given to a chord of no known kind
+
+// A chord as its notes are most commonly read: the notes of C6 are far more often an Am7. Which note is lowest does not matter.
+struct Reading {
+  int root;
+  const Kind* kind;
+};
+std::optional<Reading> commonReading(const Chord& chord) {
+  const std::set<int> have = pitchClasses(chord);
+  std::optional<Reading> best;
+  double bestShare = 0;
+  for (int root = 0; root < 12; root++)
+    for (std::size_t k = 0; k < kinds().size(); k++)
+      if (kKindShares[k] > bestShare && pitchClasses(makeChord(root, kinds()[k])) == have) { best = Reading{root, &kinds()[k]}; bestShare = kKindShares[k]; }
+  return best;
+}
+
+}  // namespace
+
+std::string moveBetween(const Chord& from, const Chord& to) {
+  const std::optional<Reading> before = commonReading(from), after = commonReading(to);
+  if (!before || !after) return {};
+  const auto word = [](const Kind* kind) { return std::string(*kind->suffix ? kind->suffix : "major"); };
+  return word(before->kind) + " > +" + std::to_string((after->root - before->root + 12) % 12) + " " + word(after->kind);
+}
+
+Expectation::Expectation(const Context& context) {
+  const std::set<int> key = keyOf(context);
+  const double heard = std::accumulate(context.keyPitches.begin(), context.keyPitches.end(), 0.0);
+  const double keyCounts = std::min(1.0, heard / kNotesToHearAKey);
+  const std::set<int> before = context.previous ? pitchClasses(*context.previous) : std::set<int>{};
+  const std::optional<Reading> reading = context.previous ? commonReading(*context.previous) : std::nullopt;
+  const int from = reading ? reading->root : context.previous ? context.previous->root : 0;
+  double sum = 0;
+  for (int root = 0; root < 12; root++) {
+    for (std::size_t k = 0; k < kinds().size(); k++) {
+      const Chord chord = makeChord(root, kinds()[k]);
+      const std::set<int> pitches = pitchClasses(chord);
+      double weight = kKindShares[k];
+      if (context.previous) {
+        weight *= kRootMoves[(root - from + 12) % 12];
+        weight *= std::pow(kOtherSize, std::abs(static_cast<double>(pitches.size()) - static_cast<double>(before.size())));
+        if (pitches == before) weight *= kSameChord;
+      }
+      if (!key.empty()) {
+        const auto outside = std::count_if(pitches.begin(), pitches.end(), [&](int pitch) { return key.count(pitch) == 0; });
+        weight *= std::pow(kOutsideKey, static_cast<double>(outside) * keyCounts);
+      }
+      chances_[pitches] += weight;
+      sum += weight;
+    }
+  }
+  for (auto& [pitches, chance] : chances_) chance /= sum;
+}
+
+double Expectation::chance(const Chord& chord) const {
+  const auto found = chances_.find(pitchClasses(chord));
+  return found == chances_.end() ? kNeverExpected : found->second;
+}
+
+double Expectation::surprise(const Chord& chord) const { return -std::log2(std::max(1e-9, chance(chord))); }
+
+double habitBonus(const Habits& habits, const std::string& move, double chance) {
+  const auto found = habits.moves.find(move);
+  if (move.empty() || found == habits.moves.end()) return 0;
+  const double times = found->second;
+  constexpr double kExpectedWeight = 4;   // the plain expectation counts as much as four moves of the user's
+  const double lift = std::log2(1 + times / (kExpectedWeight * std::max(1e-9, chance)));   // how much likelier the user makes it
+  const double trust = times / (times + 2);   // once may be a slip, five times is not
+  return 0.25 * std::min(lift, 6.0) * trust;
+}
+
+std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int count, const std::vector<std::string>& skip, const Habits& habits) {
+  const bool useHabits = !habits.empty() && context.previous.has_value();
+  const std::optional<Expectation> expected = useHabits ? std::optional<Expectation>(context) : std::nullopt;
   std::vector<Suggestion> all;
   for (int root = 0; root < 12; root++) {
     for (const Kind& kind : kinds()) {
@@ -279,6 +364,10 @@ std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int 
       if (std::find(skip.begin(), skip.end(), s.chord.name) != skip.end()) continue;
       s.features = featuresOf(s.chord, context);
       s.score = score(taste, s.features);
+      if (useHabits) {
+        s.habit = habitBonus(habits, moveBetween(*context.previous, s.chord), expected->chance(s.chord));
+        s.score += s.habit;
+      }
       all.push_back(std::move(s));
     }
   }
@@ -295,7 +384,8 @@ std::vector<Suggestion> suggest(const Taste& taste, const Context& context, int 
     std::vector<std::pair<double, int>> parts;   // why: what raised it most
     for (int i = 0; i < kFeatureCount; i++) parts.push_back({taste.weights[static_cast<std::size_t>(i)] * s.features[static_cast<std::size_t>(i)], i});
     std::sort(parts.begin(), parts.end(), std::greater<>());
-    for (std::size_t k = 0; k < 3 && parts[k].first > 0.05; k++) s.why += (k ? ", " : "") + std::string(featureName(parts[k].second));
+    if (s.habit > 0) s.why = "a move of yours";
+    for (std::size_t k = 0; k < 3 && parts[k].first > 0.05; k++) s.why += (s.why.empty() ? "" : ", ") + std::string(featureName(parts[k].second));
     out.push_back(std::move(s));
   }
   const auto clashing = [](const Suggestion& s) { return s.features[kClash] > 0; };
