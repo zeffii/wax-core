@@ -1,13 +1,13 @@
 {
   "song": "padsynth.wax",
-  "version": "0.823.0",
+  "version": "0.921.0",
   "sampleRate": 44100,
   "frames": 705664,
   "seconds": 16.001,
-  "peak": 1.184397,
+  "peak": 1.186423,
   "tail": 6,
   "seed": 2654435769,
-  "sha256": "d027b4a29e6372b18232eb6cfbf8eb549f7e3d88f60adae89302dda318ef2007",
+  "sha256": "412679c1e780eb1b1f26e74378be52d2b5bd283ea5b44e978704e1f5dd617c33",
   "nodeTypes": [
     "bus-in",
     "out",

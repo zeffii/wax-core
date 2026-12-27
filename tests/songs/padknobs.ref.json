@@ -1,13 +1,13 @@
 {
   "song": "padknobs.wax",
-  "version": "0.919.0",
+  "version": "0.921.0",
   "sampleRate": 44100,
   "frames": 1652736,
   "seconds": 37.477,
   "peak": 0.136721,
   "tail": 6,
   "seed": 2654435769,
-  "sha256": "c1d9f3492beefad965a30ccc0f05144c650aa74d6ce6e1f1106173f78b13a186",
+  "sha256": "3086d398852b466813ec0d2db784f0ca73bdf499be330e59c4ecc0e73b9991aa",
   "nodeTypes": [
     "bus-in",
     "clap",
