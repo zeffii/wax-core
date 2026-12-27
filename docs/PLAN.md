@@ -370,6 +370,7 @@ Gaps against the web's graph rail:
 - IT channel Off column (web build 847): `offset` (a 4-hex Off column after Vol, a fraction of the slot's sample) and `blockCount` (Cmd FF; below FFFF, Off is an exact frame: blocks of 65536 frames plus Off's four hex digits; F0 back to a fraction), as the sampler's. The effect O wins on its row. Older songs get the column (and FF, F0) on loading, on both sides (project.cpp upgradeItLayout, the web's file.js); the importers write the blank Off cell. Bit-exact (tests/songs/itchanoffset).
 
 - Piano 3 (native first, 2026-12-22): a whole grand in one node, with one simulated soundboard and the knock on its own path with its own room (docs/piano3.md). No web version yet.
+- Brass (native first, spec only, 2026-12-27): lips on a tube, one model for trumpet, bugle, trombone and tuba, driven by drawings of breath, lips and tongue. Design, first measurements and open questions in docs/brass.md. Nothing built.
 - Orrery (native first, 2026-12-22): a synth whose waveform is a swaying ring pressed by four orbiting LFOs; steps 1 to 3 of docs/orrery.md are built (ring, strike, orbiters and their phase resets, space, two per-partial filters, the modulation matrix and its window). No web version or render reference yet.
 - Djembe (web 848): ported bit-exact (tests/songs/djembe.wax). Pitch drawing in the envelope window with flat/drop/rise/wobble presets. Building blocks (goblet body, jingle rattle) not split out as separate nodes yet.
 
