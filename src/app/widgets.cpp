@@ -228,6 +228,31 @@ void setCodeTextSize(float size) {
   saveSettings();
 }
 
+void pushLiftedGround() {
+  const ImVec4 bg = ImGui::ColorConvertU32ToFloat4(kBg), accent = ImGui::ColorConvertU32ToFloat4(kAccent);
+  const auto mix = [](float a, float b) { return a + (b - a) * 0.12f; };
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(mix(bg.x, accent.x), mix(bg.y, accent.y), mix(bg.z, accent.z), 1));
+}
+void popLiftedGround() { ImGui::PopStyleColor(); }
+
+void drawHatchedShadow() {
+  const float scale = ImGui::GetStyle().FontScaleDpi, drop = std::round(12 * scale), step = 4 * scale;
+  const ImVec2 lo = ImGui::GetWindowPos(), size = ImGui::GetWindowSize(), hi(lo.x + size.x, lo.y + size.y);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  // an L beside the window: the strip under it, then the one at its right
+  const ImVec2 strips[2][2] = {{ImVec2(lo.x + drop, hi.y), ImVec2(hi.x + drop, hi.y + drop)}, {ImVec2(hi.x, lo.y + drop), ImVec2(hi.x + drop, hi.y)}};
+  dl->PushClipRectFullScreen();   // (it lies outside the window)
+  for (const auto& [from, to] : strips) {
+    dl->PushClipRect(from, to, true);
+    dl->AddRectFilled(from, to, kBg);
+    // lines that rise to the right, on one grid for both strips so they meet at the corner
+    const float first = std::floor((from.x + from.y - lo.x - lo.y) / step) * step + lo.x + lo.y;
+    for (float sum = first; sum < to.x + to.y; sum += step) dl->AddLine(ImVec2(sum - to.y, to.y), ImVec2(sum - from.y, from.y), textAlpha(150), std::max(1.0f, scale));
+    dl->PopClipRect();
+  }
+  dl->PopClipRect();
+}
+
 void pushReadingText() {
   ImGuiIO& io = ImGui::GetIO();
   if (io.KeyCtrl && io.MouseWheel != 0 && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {

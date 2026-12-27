@@ -178,7 +178,9 @@ void drawTutorialWindow(TutorialWindow& window) {
   const ImVec2 screen = ImGui::GetIO().DisplaySize;
   ImGui::SetNextWindowSize(ImVec2(std::min(720 * scale, screen.x * 0.9f), screen.y * 0.75f), ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowPos(ImVec2(screen.x * 0.16f, screen.y * 0.1f), ImGuiCond_FirstUseEver);
+  pushLiftedGround();
   if (ImGui::Begin("Strudel in Wax###tutorial", &window.open, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse)) {
+    drawHatchedShadow();
     pushReadingText();
     const float width = ImGui::GetContentRegionAvail().x - 4 * scale;
     Kind before = Kind::Title;
@@ -220,6 +222,7 @@ void drawTutorialWindow(TutorialWindow& window) {
     popReadingText();
   }
   ImGui::End();
+  popLiftedGround();
 }
 
 }  // namespace wax::app
