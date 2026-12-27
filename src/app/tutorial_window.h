@@ -12,7 +12,7 @@ namespace wax::app {
 
 // A paragraph, heading, list item... of the text.
 struct TutorialBlock {
-  enum class Kind { Title, Heading, Text, Item, Example, Show, Table } kind = Kind::Text;
+  enum class Kind { Title, Heading, SubHeading, Text, Item, Example, Show, Table } kind = Kind::Text;
   std::string text;                                  // Item: without its mark
   std::string mark;                                  // Item: "1." or a dot
   std::vector<std::vector<std::string>> rows;        // Table: the cells, the header first

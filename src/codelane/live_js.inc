@@ -393,10 +393,34 @@ export function chordNotes(token) {
   return chordMidi(s, { octave: 3 });
 }
 
+// A chord of one's own: const dark = notes("c3 eb3 ab3 d4"). It is played by its name, chord("<dark C3:m9>"), or as itself, chord(dark).
+export class OwnChord {
+  constructor(notes, name) { this.notes = notes; this.name = name; }   // name: the notes as written, until evaluate() knows the const it is in
+}
+
+// The notes of a chord of one's own: a list of them, or text with spaces or commas between. A chord's name stands for all its notes ("f1 C3:m9").
+function ownChord(...given) {
+  const words = given.flat().flatMap(part => String(part).replace(/[[\],]/g, ' ').trim().split(/\s+/)).filter(Boolean);
+  if (!words.length) throw new Error('notes needs the notes of the chord: notes("c3 eb3 g3")');
+  const all = words.flatMap(word => (word.includes(':') ? chordNotes(word) : [P.toNote(word)]));
+  return new OwnChord([...new Set(all)].sort((a, b) => a - b), words.join(' '));
+}
+
+// The chord() of a clip. `own` finds a chord the clip made itself by its name; it is asked when the pattern plays, when all of them are known.
+const chordPattern = own => pat => P.asPattern(pat).fmap(v => {
+  const made = v instanceof OwnChord ? v : own.get(String(v));
+  if (made) return { notes: made.notes, chord: made.name };   // (its name goes along, for the timeline)
+  let notes;
+  try { notes = chordNotes(v); } catch (err) {
+    throw new Error(`${err.message}. A chord is a name such as C3:m9, or one of your own: const ${/^[A-Za-z_]\w*$/.test(String(v)) ? v : 'dark'} = notes("c3 eb3 g3")`);
+  }
+  return { notes, chord: String(v) };
+});
+
 export const LIBRARY = {
   s: control('s', String), sound: control('s', String),
   note: control('note', P.toNote), n: control('note', P.toNote),
-  chord: pat => P.asPattern(pat).fmap(v => ({ notes: chordNotes(v), chord: String(v) })),   // (its name goes along, for the timeline)
+  chord: chordPattern(new Map()), notes: ownChord,
   seq: P.seq, fastcat: P.fastcat, cat: P.cat, slowcat: P.slowcat, stack: P.stack, timecat: P.timecat, silence: P.silence, pure: P.pure, mini: P.mini,
   sine: P.sine, cosine: P.cosine, saw: P.saw, isaw: P.isaw, tri: P.tri, square: P.square, rand: P.rand, ramp: P.ramp,
   fast: curried('fast'), slow: curried('slow'), early: curried('early'), late: curried('late'), degradeBy: curried('degradeBy'),
@@ -462,7 +486,9 @@ function statementLines(code, name) {
 // A track is a const holding a pattern; its name starting with _ mutes it.
 export function evaluate(code) {
   const names = declaredNames(code);
-  const lib = { ...LIBRARY, __s: tagged };
+  const ownChords = new Map();   // name -> OwnChord, filled once the code has run
+  const lib = { ...LIBRARY, chord: chordPattern(ownChords), __s: tagged };
+  if (names.includes('notes')) delete lib.notes;   // (clips older than notes() may have a const of that name)
   let scope;
   try {
     const run = new Function(...Object.keys(lib), `"use strict";\n${tagStrings(code)}\n;return { ${names.join(', ')} };`);   // eslint-disable-line no-new-func
@@ -473,6 +499,7 @@ export function evaluate(code) {
   const tracks = [];
   for (const name of names) {
     const value = scope[name];
+    if (value instanceof OwnChord) { value.name = name; ownChords.set(name, value); }
     if (!(value instanceof P.Pattern)) continue;
     tracks.push({ name, muted: name.startsWith('_'), lines: statementLines(code, name), pattern: value });
   }
@@ -486,7 +513,8 @@ export function evaluate(code) {
 // `machines` is the set of machine ids there are. Returns { events, steps, problems } with events sorted by time:
 //   { at, type: 'on' | 'off' | 'param', machine, note, vel, track, slot, value, name } (`name`: the parameter's, as the code has it)
 // and steps (for the editor): { track, at, end, locs } with `at` and `end` in ticks, and for a step that plays also
-// { machine, notes, off, vel, chord } (`off`: when it is let go; `chord`: its name as written).
+// { machine, notes, off, vel, chord } (`off`: when it is let go; `chord`: its na)js",
+R"js(me as written).
 export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit = 50000 }) {
   const events = [], steps = [], problems = [];
   const cycles = ticks / barTicks;
@@ -513,8 +541,7 @@ export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit =
         if (sig) signals.set(`${machine}\u0000${name}`, { target, sig, name, spans: [...(signals.get(`${machine}\u0000${name}`)?.spans ?? []), [at, end]] });
         events.push({ at, type: 'param', machine, slot: target.slot, value: clamp(Number(value), target.min, target.max), track: t, name });
       }
-      const notes = Array.isArray(v.not)js",
-R"js(es) ? v.notes : [v.note ?? 60];
+      const notes = Array.isArray(v.notes) ? v.notes : [v.note ?? 60];
       const vel = Math.max(0, Math.min(1, (v.velocity ?? 1) * (v.gain ?? 1)));
       const length = Math.max(0.05, v.ticks !== undefined ? Number(v.ticks) || 0 : (end - at) * (v.gate ?? 1));
       Object.assign(step, { machine, notes: [], off: Math.min(ticks, at + length), vel, ...(v.chord ? { chord: v.chord } : {}) });
@@ -1159,6 +1186,28 @@ const arp = chord("<C3:m9 Ab2:maj7>").arp(16, "updown")
 ::show 1 | chord("C3:m9").arp(8, "updown") | Up and down.::
 ::show 1 | chord("C3:m9").arp(8, "random") | In any order.::
 
+### Chords of your own
+
+```4
+const dark = notes("c3 eb3 ab3 d4");
+const lift = notes("bb2 f3 g3 c4");
+
+const pad = chord("<dark lift dark C3:m9>").sound("pad");
+```
+
+Name the notes with `notes`, then use the name like any other chord. It gets a colour and a label too.
+
+```2
+const dark = notes("c3 eb3 ab3 d4");
+const lift = notes("bb2 f3 g3 c4");
+
+const arp = chord("<dark lift>").arp(16, "updown")
+  .sound("arp").gate(0.6);
+```
+
+::show 1 | chord(notes("c3 g3 d4")).arp(8, "up") | Without a name.::
+::show 1 | chord(notes("f2 C3:m9")) | A known chord with a bass note under it.::
+
 ## How long a note is held
 
 ```4
@@ -1284,7 +1333,8 @@ Right-click a cell in the pattern editor and pick **As code** to get your own pa
 
 ## A driving track, piece by piece
 
-**1. Three phrases: walk, rest, and a walk that leans.**
+**1. Three phrases: walk, re)js",
+R"js(st, and a walk that leans.**
 
 ```4
 const walk = "c2 ~ ~ c2 ~ ~ eb2 ~";
@@ -1308,8 +1358,7 @@ const bass = note(cat(walk, rest, lean, lean))
   .sound("bass").gate(0.5);
 ```
 
-**3. Add hats, a chord every four bars, and one s)js",
-R"js(low filter move:**
+**3. Add hats, a chord every four bars, and one slow filter move:**
 
 ```8
 const walk = "c2 ~ ~ c2 ~ ~ eb2 ~";
@@ -1385,6 +1434,7 @@ One rhythm is spelled differently on strudel.cc. There, `(3,8)` gives this, whic
 | Tempo | The song's BPM | `setcpm(127/4)` for 127 BPM |
 | Stop | F8 | Ctrl+. |
 | Note length | `.ticks(8)` or `.gate(0.25)` | `.clip(0.25)` |
+| A chord by its notes | `const dark = notes("c3 eb3 ab3")` | `const dark = "[c3,eb3,ab3]"`, played with `note(dark)` |
 )js", nullptr};
 const char* const kLiveModule7[] = {R"js(// Chord arithmetic for the chord pool. A note is "st": the semitone count above C-0, the same number the pattern's
 // note cells use (noteSemitones in cells.js), so C-4 is 48. Everything here is pure; the popup and the pattern view use it.

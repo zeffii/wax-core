@@ -165,6 +165,7 @@ std::vector<TutorialBlock> readTutorial(const std::string& markdown) {
       i--;
     } else if (startsWith(line, "# ")) add(Kind::Title, line.substr(2));
     else if (startsWith(line, "## ")) add(Kind::Heading, line.substr(3));
+    else if (startsWith(line, "### ")) add(Kind::SubHeading, line.substr(4));
     else if (const std::string mark = itemMark(line); !mark.empty()) add(Kind::Item, line.substr(mark.size() + 1)).mark = mark;
     else add(Kind::Text, line);
   }
@@ -188,7 +189,7 @@ void drawTutorialWindow(TutorialWindow& window) {
     for (const TutorialBlock& block : window.blocks) {
       ImGui::PushID(id);
       const bool runsOn = block.kind == before && block.kind == Kind::Item;
-      if (id > 0) ImGui::Dummy(ImVec2(0, (block.kind == Kind::Heading ? 14 : runsOn ? -2 : 3) * scale));
+      if (id > 0) ImGui::Dummy(ImVec2(0, (block.kind == Kind::Heading ? 14 : block.kind == Kind::SubHeading ? 8 : runsOn ? -2 : 3) * scale));
       const bool justCopied = window.copied == id && ImGui::GetTime() - window.copiedAt < 1.2;
       bool copied = false;
       switch (block.kind) {
@@ -199,6 +200,7 @@ void drawTutorialWindow(TutorialWindow& window) {
           if (block.kind == Kind::Title) ImGui::TextLinkOpenURL("Open it as a web page, where the examples play and can be changed", kPageUrl);
           break;
         }
+        case Kind::SubHeading: drawRichText("**" + block.text + "**", width); break;
         case Kind::Text: drawRichText(block.text, width); break;
         case Kind::Item: {
           const float indent = ImGui::CalcTextSize("00. ").x;
