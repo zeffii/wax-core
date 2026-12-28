@@ -306,7 +306,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   ImGui::SameLine();
   helpMark("One cycle is one bar. Each const that holds a pattern with a machine is a track: s(\"kick*4\") plays the machine kick, note(\"c2 d#2\").sound(\"bass\") notes on bass, "
            "chord(\"<F#3:m7 D3:maj7>\") chords. In the strings: ~ rest, [a b] one step, <a b> one per cycle, *2 /2, (3,8) Euclidean, ? sometimes, @2 wider, !2 twice, , layers. "
-           "Then .gain .velocity .hold .ticks .transpose .slow .fast .rev .every(4, fast(2)) .during(\"4-12\") .swing .humanize .arp(8, \"updown\"), and any parameter of the machine by its "
+           "Then .at(\"4 16 24\") for the ticks to play on, .gain .velocity .hold .ticks .transpose .slow .fast .rev .every(4, fast(2)) .during(\"4-12\") .swing .humanize .arp(8, \"updown\"), and any parameter of the machine by its "
            "name: .cutoff(800), .p(\"filt1.cutoff\", saw.range(200, 2000).slow(8)). A name starting with _ mutes the track.");
   return applied;
 }

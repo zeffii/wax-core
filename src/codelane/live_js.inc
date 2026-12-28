@@ -26,6 +26,10 @@ export class Hap {
 // Limits, so a slip of the keyboard (kick*99999) is a message and not a program that hangs.
 const MOST_CYCLES = 60000, MOST_STEPS = 1024;
 
+// A cycle's length in the song's ticks, for what is written in ticks (.at). The clip being worked out sets it before its patterns are asked.
+let ticksPerCycle = 32;
+export function setTicksPerCycle(ticks) { ticksPerCycle = ticks; }
+
 // Splits a span at the cycle boundaries, so each piece lies in one cycle.
 function cycleSpans(b, e) {
   if (e - b > MOST_CYCLES) throw new Error('far too many steps: a * or .fast() is too high');
@@ -112,6 +116,52 @@ export class Pattern {
   }
   // For a parameter: it follows this pattern all the time a note sounds, not only where the note starts.
   held() { return new Pattern((b, e) => this.query(b + 1e-7, e + 1e-7), { signal: true }); }
+  // Played on the ticks named: "4 16 24", counted from 0 at the start of a loop of `loop` ticks (a bar, unless it is given). A loop plays one cycle
+  // of this pattern: its first tick the first event, its second the second, and round again when there are more ticks than events. Each lasts
+  // until the next one; the last until the next loop's first. The ticks are a pattern too, one cycle of it a loop: "<[4 16 24] [0 8]>".
+  at(places, loop, ...more) {
+    if (more.length) throw new Error('at takes its ticks in one string: .at("4 16 24")');
+    const list = asPattern(places), given = loop === undefined ? null : num(loop, 'at');
+    if (given !== null && given < 1) throw new Error('the loop of .at is at least 1 tick long');
+    // the ticks of loop number k: [{ at (in cycles), locs }], in the order of time
+    const placesOf = (k, length) => list.onsets(k, k + 1).map(h => {
+      const tick = Number(String(h.value));
+      if (!Number.isFinite(tick)) throw new Error(`.at needs ticks, not "${h.value}"`);
+      if (tick < 0) throw new Error(`.at: ticks count from 0, not ${tick}`);
+      if (tick >= length) throw new Error(`.at: tick ${tick} is past the end, the loop is ${length} ticks. Give a longer one: .at("...", ${(floor(tick / ticksPerCycle) + 1) * ticksPerCycle})`);
+      return { at: (k * length + tick) / ticksPerCycle, locs: h.locs };
+    }).sort((x, y) => x.at - y.at).filter((p, i, all) => !i || !same(p.at, all[i - 1].at));
+    // what this pattern plays in cycle c, in turn: each entry the events that start together
+    const turnsOf = c => {
+      const turns = [];
+      for (const h of this.query(c, c + 1).filter(x => x.whole).sort((x, y) => x.whole[0] - y.whole[0])) {
+        const last = turns[turns.length - 1];
+)js",
+R"js(        if (last && same(last[0].whole[0], h.whole[0])) last.push(h); else turns.push([h]);
+      }
+      return turns;
+    };
+    return new Pattern((b, e) => {
+      if (this.signal) throw new Error('.at places notes and steps, not a wave');
+      const length = given ?? ticksPerCycle, cycles = length / ticksPerCycle;
+      if ((e - b) / cycles > MOST_CYCLES) throw new Error('far too many steps: the loop of .at is too short');
+      const out = [], places = new Map(), turns = new Map();
+      const kept = (map, k, make) => { if (!map.has(k)) map.set(k, make(k)); return map.get(k); };
+      const inLoop = k => (k < 0 ? [] : kept(places, k, n => placesOf(n, length)));
+      for (let k = floor(b / cycles) - 1; k * cycles < e - EPS; k++) {   // (from the loop before: its last one may still sound)
+        const here = inLoop(k);
+        here.forEach((place, i) => {
+          const end = here[i + 1]?.at ?? inLoop(k + 1)[0]?.at ?? (k + 1) * cycles;
+          const from = Math.max(b, place.at), to = Math.min(e, end);
+          if (to <= from + EPS) return;
+          const events = kept(turns, k, turnsOf);
+          if (!events.length) return;
+          for (const h of events[i % events.length]) out.push(new Hap([place.at, end], [from, to], h.value, [...h.locs, ...place.locs]));
+        });
+      }
+      return out;
+    });
+  }
   // The pattern sampled n times a cycle (for a signal: n even steps).
   segment(n) { n = num(n, 'segment'); return pure(true).fast(n).withStructureOf(this); }
 
@@ -149,8 +199,7 @@ export class Pattern {
   vel(v) { return this.velocity(v); }
   // How much of its step a note is held: 0.5 is half of it, 2 runs on into the next. (gate: its first name; legato: Tidal's and Strudel's.)
   hold(v) { return this.set('hold', v); }
-  gate(v) { r)js",
-R"js(eturn this.hold(v); }
+  gate(v) { return this.hold(v); }
   legato(v) { return this.hold(v); }
   // How long a note is held in the song's ticks, whatever its step's length (in place of hold, a part of the step). Wax's own: Strudel has no ticks.
   ticks(v) { return this.set('ticks', v); }
@@ -241,7 +290,8 @@ export function slowcat(...pats) {
   }));
 }
 export const cat = slowcat;
-export function stack(...pats) { const list = pats.map(asPattern); return new Pattern((b, e) => list.flatMap(p => p.query(b, e))); }
+export function stack(...pats) { const list = pats.map(asPatte)js",
+R"js(rn); return new Pattern((b, e) => list.flatMap(p => p.query(b, e))); }
 // k hits spread as evenly as can be over n steps (Bjorklund), turned by r.
 export function euclidBits(k, n, r = 0) {
   if (n <= 0) return [];
@@ -300,8 +350,7 @@ export function toNote(v) {
 // *n faster, /n slower, (k,n,r) Euclidean, ? half of the time (?0.3: 30%), @w a step w steps wide, !n the step n times.
 // Each step remembers where it is in the text (loc), counted from `base` (where the string starts in the code).
 export function mini(source) {
-  const text = String(source), base = source?.lo)js",
-R"js(c ?? null;
+  const text = String(source), base = source?.loc ?? null;
   let i = 0;
   const fail = msg => { throw new Error(`in "${text}" at ${i + 1}: ${msg}`); };
   const ws = () => { while (i < text.length && /\s/.test(text[i])) i++; };
@@ -520,6 +569,7 @@ R"js(me as written).
 export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit = 50000 }) {
   const events = [], steps = [], problems = [];
   const cycles = ticks / barTicks;
+  P.setTicksPerCycle(barTicks);
   tracks.forEach((track, t) => {
     if (track.muted) return;
     let haps;
@@ -1248,6 +1298,31 @@ const arp = chord("<dark lift>").arp(16, "updown")
 ::show 1 | chord(notes("c3 g3 d4")).arp(8, "up") | Without a name.::
 ::show 1 | chord(notes("f2 C3:m9")) | A known chord with a bass note under it.::
 
+## On the ticks you name
+
+When you know the ticks, name them. They count from 0 at the start of the bar, as the rows of a pattern do.
+
+::show 1 | note("c2").at("4 16 24") | On ticks 4, 16 and 24.::
+::show 1 | note("c2").at("4 16 24").ticks(2) | The same, each held for 2 ticks.::
+
+The first tick plays the first note or chord, the second tick the second. When there are more ticks than notes, it goes round again.
+
+::show 1 | chord("C3:m9 G#2:maj7 A#2:7").at("4 16 24") | Three chords, three ticks.::
+::show 4 | chord("<C3:m9!3 G#2:maj7>").at("4 16 24").ticks(3) | One chord a bar: every tick of the bar plays it.::
+
+The ticks take turns with `< >`, like everything else:
+
+::show 2 | s("kick").at("<[0 12 20] [0 6 12 26]>").ticks(2) | Another rhythm in the second bar.::
+
+A loop is one bar long, unless you give its length in ticks:
+
+::show 2 | s("kick").at("0 12 28 40 58", 64).ticks(2) | Two bars, written as one.::
+::show 3 | note("c2 d#2 g2").at("0 8 16", 24) | A loop of 24 ticks moves against the bar.::
+
+A length written before `.at` stays with its own note:
+
+::show 1 | note("c2 c2 c2").ticks("1 3 8").at("4 16 24") | 1, 3 and 8 ticks, in that order.::
+
 ## How long a note is held
 
 ```4
@@ -1276,7 +1351,8 @@ A value has its own place in the bar, and each note takes the one that holds as 
 ::show 1 | note("d2@3 a2@5 d2@3 a2@5").velocity("0.9@3 0.3@5 0.9@3 0.3@5") | The same widths as the notes: now each has its own.::
 
 ::show 1 | s("hat*8").swing(0.3) | `.swing` makes every second one late.::
-::show 1 | s("hat*8").humanize(0.6) | `.humanize` moves each a little, early or late.::
+::show 1 | s("hat*8").huma)js",
+R"js(nize(0.6) | `.humanize` moves each a little, early or late.::
 
 A setting is read when a note starts, so it can have fewer or more steps than the notes.
 
@@ -1312,8 +1388,7 @@ const bass = note("c2").sound("bass")
 
 `.held()` moves the parameter in steps while one long note sounds.
 
-If two nodes in a machine share a name, )js",
-R"js(say which: `.p("filt1.cutoff", 800)`.
+If two nodes in a machine share a name, say which: `.p("filt1.cutoff", 800)`.
 
 ## Change over time
 
@@ -1438,6 +1513,7 @@ This one fits the `groove` clip, which is eight bars long.
 ::show 1 | s("kick@3 kick") | A step three wide::
 ::show 1 | s("kick(3,8)") | 3 hits over 8 steps::
 ::show 1 | s("kick(3,8,5)") | The same, turned by 5 steps::
+::show 1 | s("kick").at("4 16 24").ticks(2) | On ticks 4, 16 and 24::
 ::show 1 | s("kick*8?") | Dropped half of the time::
 ::show 1 | s("kick*4, [~ hat]*4") | Both at once::
 ::show 2 | s(cat("kick*4", "kick ~")) | One phrase per bar::
@@ -1463,6 +1539,7 @@ These make no sound, so there is nothing to draw.
 | `a ] is missing` | A bracket was opened and not closed. |
 | `no node of "kick" has a parameter "cutoff"` | That machine has no such control. |
 | `.fast is not a function` | A bare string has no functions. Wrap it: `mini("c2 d#2").fast(2)`. |
+| `.at: tick 40 is past the end` | A bar has 32 ticks here. Give a longer loop: `.at("0 40", 64)`. |
 | `far too many steps` | A `*` or `.fast()` is much too high. |
 | No error and no sound | The line needs a `const name =` in front, or its name starts with `_`. |
 
@@ -1479,6 +1556,7 @@ One rhythm is spelled differently on strudel.cc. There, `(3,8)` gives this, whic
 | Sounds | The machines in your song | Samples such as `bd`, `sd`, `hh` |
 | Tempo | The song's BPM | `setcpm(127/4)` for 127 BPM |
 | Stop | F8 | Ctrl+. |
+| On named ticks | `.at("4 16 24")` | No such thing: `"~@4 c2@12 c2@8 c2@8"` |
 | Note length | `.ticks(8)` or `.hold(0.25)` | `.clip(0.25)` |
 | A chord by its notes | `const dark = notes("c3 d#3 g#3")` | `const dark = "[c3,d#3,g#3]"`, played with `note(dark)` |
 )js", nullptr};
