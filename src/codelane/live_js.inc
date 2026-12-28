@@ -201,8 +201,9 @@ R"js(        if (last && same(last[0].whole[0], h.whole[0])) last.push(h); else 
   hold(v) { return this.set('hold', v); }
   gate(v) { return this.hold(v); }
   legato(v) { return this.hold(v); }
-  // How long a note is held in the song's ticks, whatever its step's length (in place of hold, a part of the step). Wax's own: Strudel has no ticks.
-  ticks(v) { return this.set('ticks', v); }
+  // How long a note is held in the song's ticks, whatever its step's length (in place of hold, a part of the step). Wax's own: Strudel has no ticks. (ticks: its first name.)
+  dur(v) { return this.set('dur', v); }
+  ticks(v) { return this.dur(v); }
   transpose(n) { return this.set('transpose', n); }
   note(v) { return this.set('note', mapPattern(asPattern(v), toNote)); }
   // A node parameter of the machine: "cutoff" (the first node that has one) or "filt1.cutoff".
@@ -290,8 +291,8 @@ export function slowcat(...pats) {
   }));
 }
 export const cat = slowcat;
-export function stack(...pats) { const list = pats.map(asPatte)js",
-R"js(rn); return new Pattern((b, e) => list.flatMap(p => p.query(b, e))); }
+export)js",
+R"js( function stack(...pats) { const list = pats.map(asPattern); return new Pattern((b, e) => list.flatMap(p => p.query(b, e))); }
 // k hits spread as evenly as can be over n steps (Bjorklund), turned by r.
 export function euclidBits(k, n, r = 0) {
   if (n <= 0) return [];
@@ -595,7 +596,7 @@ export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit =
       }
       const notes = Array.isArray(v.notes) ? v.notes : [v.note ?? 60];
       const vel = Math.max(0, Math.min(1, (v.velocity ?? 1) * (v.gain ?? 1)));
-      const length = Math.max(0.05, v.ticks !== undefined ? Number(v.ticks) || 0 : (end - at) * (v.hold ?? 1));
+      const length = Math.max(0.05, v.dur !== undefined ? Number(v.dur) || 0 : (end - at) * (v.hold ?? 1));
       Object.assign(step, { machine, notes: [], off: Math.min(ticks, at + length), vel, ...(v.chord ? { chord: v.chord } : {}) });
       for (const n0 of notes) {
         const note = Math.round(Number(n0) + Number(v.transpose ?? 0));
@@ -1177,7 +1178,7 @@ They combine. Read it from the inside out:
 
 The rule is the same for everything you can put in a string: notes, chords, how long, how loud, a knob.
 
-::show 2 | note("c3*6").ticks("<2 4>*6") | How long: 2 ticks, 4 ticks, in turn.::
+::show 2 | note("c3*6").dur("<2 4>*6") | How long: 2 ticks, 4 ticks, in turn.::
 ::show 2 | note("c3*6").velocity("<0.9 0.4>*6") | How loud: hard, soft, in turn.::
 ::show 2 | note("c3*6").velocity("0.9 0.4") | Hard for half a bar, soft for the other half.::
 
@@ -1185,7 +1186,7 @@ The rule is the same for everything you can put in a string: notes, chords, how 
 
 ```2
 const pad = chord("<C#3:m9 E3:maj7>(6,24)")
-  .sound("pad").ticks("<2 4>*6");
+  .sound("pad").dur("<2 4>*6");
 ```
 
 | Part | What it says |
@@ -1195,7 +1196,7 @@ const pad = chord("<C#3:m9 E3:maj7>(6,24)")
 | `<C#3:m9 E3:maj7>` | These two take turns, one per bar. |
 | `(6,24)` | Six hits spread over 24 steps. |
 | `.sound("pad")` | The machine called pad plays it. |
-| `.ticks("<2 4>*6")` | Held for 2 ticks, then 4, in turn, six times a bar. |
+| `.dur("<2 4>*6")` | Held for 2 ticks, then 4, in turn, six times a bar. |
 
 ## Start from your own pattern
 
@@ -1303,40 +1304,42 @@ const arp = chord("<dark lift>").arp(16, "updown")
 When you know the ticks, name them. They count from 0 at the start of the bar, as the rows of a pattern do.
 
 ::show 1 | note("c2").at("4 16 24") | On ticks 4, 16 and 24.::
-::show 1 | note("c2").at("4 16 24").ticks(2) | The same, each held for 2 ticks.::
+::show 1 | note("c2").at("4 16 24").dur(2) | The same, each held for 2 ticks.::
 
 The first tick plays the first note or chord, the second tick the second. When there are more ticks than notes, it goes round again.
 
 ::show 1 | chord("C3:m9 G#2:maj7 A#2:7").at("4 16 24") | Three chords, three ticks.::
-::show 4 | chord("<C3:m9!3 G#2:maj7>").at("4 16 24").ticks(3) | One chord a bar: every tick of the bar plays it.::
+::show 4 | chord("<C3:m9!3 G#2:maj7>").at("4 16 24").dur(3) | One chord a bar: every tick of the bar plays it.::
 
 The ticks take turns with `< >`, like everything else:
 
-::show 2 | s("kick").at("<[0 12 20] [0 6 12 26]>").ticks(2) | Another rhythm in the second bar.::
+::show 2 | s("kick").at("<[0 12 20] [0 6 12 26]>").dur(2) | Another rhythm in the second bar.::
 
 A loop is one bar long, unless you give its length in ticks:
 
-::show 2 | s("kick").at("0 12 28 40 58", 64).ticks(2) | Two bars, written as one.::
+::show 2 | s("kick").at("0 12 28 40 58", 64).dur(2) | Two bars, written as one.::
 ::show 3 | note("c2 d#2 g2").at("0 8 16", 24) | A loop of 24 ticks moves against the bar.::
 
 A length written before `.at` stays with its own note:
 
-::show 1 | note("c2 c2 c2").ticks("1 3 8").at("4 16 24") | 1, 3 and 8 ticks, in that order.::
+::show 1 | note("c2 c2 c2").dur("1 3 8").at("4 16 24") | 1, 3 and 8 ticks, in that order.::
 
 ## How long a note is held
 
 ```4
 const pad = chord("<C3:m9 G#2:maj7 D#3:maj7 A#2:7>")
-  .sound("pad").ticks("<8 24 16 32>");
+  .sound("pad").dur("<8 24 16 32>");
 ```
 
-`.ticks` counts in the tracker's ticks. A beat is 8 of them here, and a bar is 32.
+`.dur` is how long a note is held, in the tracker's ticks. A beat is 8 of them here, and a bar is 32.
 
 ::show 1 | note("c2 c2") | Held for the whole step.::
 ::show 1 | note("c2 c2").hold(0.5) | `.hold(0.5)` is half the step.::
 ::show 1 | note("c2 c2 c2 c2").hold(0.5) | Shorter steps, shorter notes.::
-::show 1 | note("c2 c2").ticks(4) | `.ticks(4)` is always 4 ticks.::
-::show 1 | note("c2 c2 c2 c2").ticks(4) | Shorter steps, the same notes.::
+::show 1 | note("c2 c2").dur(4) | `.dur(4)` is always 4 ticks.::
+::show 1 | note("c2 c2 c2 c2").dur(4) | Shorter steps, the same notes.::
+
+`.ticks` is the old name of `.dur`, and still works.
 
 A machine's own release still rings after the block ends. Turn its `rel` down for a clean gap.
 
@@ -1350,9 +1353,9 @@ A value has its own place in the bar, and each note takes the one that holds as 
 ::show 1 | note("d2@3 a2@5 d2@3 a2@5").velocity("0.9 0.3 0.9 0.3") | Quarters: no note starts while 0.3 holds, so all four are loud.::
 ::show 1 | note("d2@3 a2@5 d2@3 a2@5").velocity("0.9@3 0.3@5 0.9@3 0.3@5") | The same widths as the notes: now each has its own.::
 
-::show 1 | s("hat*8").swing(0.3) | `.swing` makes every second one late.::
-::show 1 | s("hat*8").huma)js",
-R"js(nize(0.6) | `.humanize` moves each a little, early or late.::
+::show 1 | s("hat*8").swing(0.3) | `.swing` makes ev)js",
+R"js(ery second one late.::
+::show 1 | s("hat*8").humanize(0.6) | `.humanize` moves each a little, early or late.::
 
 A setting is read when a note starts, so it can have fewer or more steps than the notes.
 
@@ -1513,7 +1516,7 @@ This one fits the `groove` clip, which is eight bars long.
 ::show 1 | s("kick@3 kick") | A step three wide::
 ::show 1 | s("kick(3,8)") | 3 hits over 8 steps::
 ::show 1 | s("kick(3,8,5)") | The same, turned by 5 steps::
-::show 1 | s("kick").at("4 16 24").ticks(2) | On ticks 4, 16 and 24::
+::show 1 | s("kick").at("4 16 24").dur(2) | On ticks 4, 16 and 24::
 ::show 1 | s("kick*8?") | Dropped half of the time::
 ::show 1 | s("kick*4, [~ hat]*4") | Both at once::
 ::show 2 | s(cat("kick*4", "kick ~")) | One phrase per bar::
@@ -1523,7 +1526,7 @@ This one fits the `groove` clip, which is eight bars long.
 ::show 2 | note("c2 d#2 g2 ~").slow(2) | Half as fast::
 ::show 2 | note("c2 d#2 g2 ~").rev() | Backwards::
 ::show 1 | note("c2 c2").hold(0.5) | Held for part of the step::
-::show 1 | note("c2 c2").ticks(8) | Held for 8 ticks::
+::show 1 | note("c2 c2").dur(8) | Held for 8 ticks::
 ::show 1 | s("hat*8").velocity("[0.2 1]*4") | Note loudness (`.gain` is the whole track's)::
 ::show 1 | s("hat*8").swing(0.3) | Late off-beats::
 ::show 4 | note("c2*4").cutoff(sine.range(200, 2000).slow(4)) | A smooth sweep over four bars::
@@ -1557,7 +1560,7 @@ One rhythm is spelled differently on strudel.cc. There, `(3,8)` gives this, whic
 | Tempo | The song's BPM | `setcpm(127/4)` for 127 BPM |
 | Stop | F8 | Ctrl+. |
 | On named ticks | `.at("4 16 24")` | No such thing: `"~@4 c2@12 c2@8 c2@8"` |
-| Note length | `.ticks(8)` or `.hold(0.25)` | `.clip(0.25)` |
+| Note length | `.dur(8)` or `.hold(0.25)` | `.clip(0.25)` |
 | A chord by its notes | `const dark = notes("c3 d#3 g#3")` | `const dark = "[c3,d#3,g#3]"`, played with `note(dark)` |
 )js", nullptr};
 const char* const kLiveModule7[] = {R"js(// Chord arithmetic for the chord pool. A note is "st": the semitone count above C-0, the same number the pattern's
