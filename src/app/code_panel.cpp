@@ -7,6 +7,7 @@
 #include "app/theme.h"
 #include "app/widgets.h"
 #include "app/config.h"
+#include "codelane/comment_lines.h"
 #include "codelane/live_js.h"
 #include "imgui_internal.h"   // (ClearActiveID: Tab and Esc hand the keys back to the grid)
 #include "edit/sequence_ops.h"
@@ -67,8 +68,26 @@ bool ctrlEnterPressed() {
   return (io.KeyCtrl || io.KeySuper) && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
 }
 
+bool commentPressed() {
+  const ImGuiIO& io = ImGui::GetIO();
+  return (io.KeyCtrl || io.KeySuper) && !io.KeyAlt && (ImGui::IsKeyPressed(ImGuiKey_Slash) || ImGui::IsKeyPressed(ImGuiKey_KeypadDivide));
+}
+
+// Ctrl+/: the selected lines are commented out, or back in. (Done as typing is, so Ctrl+Z takes it back.)
+void commentLines(ImGuiInputTextCallbackData* data) {
+  const bool selected = data->HasSelection();   // (without one, the selection's places are left over from before)
+  const int from = selected ? std::min(data->SelectionStart, data->SelectionEnd) : data->CursorPos, to = selected ? std::max(data->SelectionStart, data->SelectionEnd) : data->CursorPos;
+  const std::optional<codelane::CommentChange> change = codelane::toggleComment(std::string(data->Buf, static_cast<std::size_t>(data->BufTextLen)), from, to);
+  if (!change || data->BufTextLen - (change->end - change->start) + static_cast<int>(change->text.size()) >= data->BufSize) return;
+  data->DeleteChars(change->start, change->end - change->start);
+  data->InsertChars(change->start, change->text.c_str());
+  data->SelectionStart = change->from;
+  data->SelectionEnd = data->CursorPos = change->to;
+}
+
 // The keys the panel handles itself type nothing: Tab leaves the box, Ctrl+Enter applies the code. (A tab in pasted text becomes a space.)
-int keepPanelKeysOut(ImGuiInputTextCallbackData* data) {
+int handleCodeKeys(ImGuiInputTextCallbackData* data) {
+  if (data->EventFlag == ImGuiInputTextFlags_CallbackAlways && commentPressed()) commentLines(data);
   if (data->EventFlag != ImGuiInputTextFlags_CallbackCharFilter) return 0;
   if (data->EventChar == '\t') {
     if (ImGui::IsKeyPressed(ImGuiKey_Tab)) return 1;
@@ -199,9 +218,9 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   ImGui::PushStyleColor(ImGuiCol_InputTextCursor, kText);
   if (p.wantFocus) { ImGui::SetKeyboardFocusHere(); p.wantFocus = false; }
   // ImGui's box lets go of the keys on Ctrl+Enter unless that key is its new line, so it is made one (and the filter drops it): the caret stays in the code.
-  ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackCharFilter;
+  ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackCharFilter | ImGuiInputTextFlags_CallbackAlways;
   if (ctrlEnterPressed()) flags |= ImGuiInputTextFlags_CtrlEnterForNewLine;
-  ImGui::InputTextMultiline("##clipcode", p.buffer.data(), p.buffer.size(), ImVec2(-1, boxHeight), flags, keepPanelKeysOut, nullptr);
+  ImGui::InputTextMultiline("##clipcode", p.buffer.data(), p.buffer.size(), ImVec2(-1, boxHeight), flags, handleCodeKeys, nullptr);
   ImGui::PopStyleColor(2);
   ImGuiWindow* box = ImGui::FindWindowByName((std::string(ImGui::GetCurrentWindow()->Name) + "/##clipcode_" + [] { char id[16]; std::snprintf(id, sizeof id, "%08X", ImGui::GetID("##clipcode")); return std::string(id); }()).c_str());
   const std::string now = p.buffer.data();
@@ -302,7 +321,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
     ImGui::TextColored(dim, "%s", p.draftSays.c_str());
     ImGui::PopTextWrapPos();
   } else ImGui::NewLine();
-  ImGui::TextColored(dim, "Ctrl+Enter apply   Tab, Esc grid   Ctrl + - 0 text size");
+  ImGui::TextColored(dim, "Ctrl+Enter apply   Tab, Esc grid   Ctrl + - 0 text size   Ctrl+/ comment out");
   ImGui::SameLine();
   helpMark("One cycle is one bar. Each const that holds a pattern with a machine is a track: s(\"kick*4\") plays the machine kick, note(\"c2 d#2\").sound(\"bass\") notes on bass, "
            "chord(\"<F#3:m7 D3:maj7>\") chords. In the strings: ~ rest, [a b] one step, <a b> one per cycle, *2 /2, (3,8) Euclidean, ? sometimes, @2 wider, !2 twice, , layers. "

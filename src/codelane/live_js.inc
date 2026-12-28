@@ -511,8 +511,13 @@ const tagged = (at, text) => { const s = new String(text); s.loc = at; return s;
 // The names a piece of code declares at its top level (const, let, var at the start of a line).
 export function declaredNames(code) {
   const names = [];
-  for (const m of code.matchAll(/^[ \t]*(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=/gm)) if (!names.includes(m[1])) names.push(m[1]);
+  for (const m of blankComments(code).matchAll(/^[ \t]*(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=/gm)) if (!names.includes(m[1])) names.push(m[1]);
   return names;
+}
+
+// The code with its comments as spaces, every other character in its place: a const that is commented out is none.
+function blankComments(code) {
+  return code.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, part => (part[0] === '/' ? part.replace(/[^\n]/g, ' ') : part));
 }
 
 // The 1-based line of an error thrown from code made by new Function, or null.
@@ -523,12 +528,12 @@ function errorLine(err) {
 
 // Where each track's statement sits in the code (its first and last line, 1-based), for colouring it in the editor.
 function statementLines(code, name) {
-  const lines = code.split('\n');
+  const lines = blankComments(code).split('\n'), written = code.split('\n');
   const first = lines.findIndex(l => new RegExp(`^[ \\t]*(?:const|let|var)[ \\t]+${name.replace(/\$/g, '\\$')}[ \\t]*=`).test(l));
   if (first < 0) return null;
   let last = first;
   for (let k = first + 1; k < lines.length; k++) {
-    if (/^[ \t]*(?:const|let|var)[ \t]/.test(lines[k]) || !lines[k].trim()) break;
+    if (/^[ \t]*(?:const|let|var)[ \t]/.test(lines[k]) || !written[k].trim()) break;   // (a line commented out inside the statement does not end it)
     last = k;
   }
   return [first + 1, last + 1];
@@ -561,12 +566,12 @@ export function evaluate(code) {
 // ---- events ----
 
 // What a clip plays over `ticks` ticks from its start (one cycle is `barTicks` ticks): notes, their ends, parameter changes.
-// `resolve(machine, name)` gives { slot, min, max } for a parameter ("cutoff" or "filt1.cutoff") of a machine, or throws;
+// `resolve(machine, name)` gives { slot, min, max } for a parameter ("cutoff" or "filt1.cutoff") of a machine, or thr)js",
+R"js(ows;
 // `machines` is the set of machine ids there are. Returns { events, steps, problems } with events sorted by time:
 //   { at, type: 'on' | 'off' | 'param', machine, note, vel, track, slot, value, name } (`name`: the parameter's, as the code has it)
 // and steps (for the editor): { track, at, end, locs } with `at` and `end` in ticks, and for a step that plays also
-// { machine, notes, off, vel, chord } (`off`: when it is let go; `chord`: its na)js",
-R"js(me as written).
+// { machine, notes, off, vel, chord } (`off`: when it is let go; `chord`: its name as written).
 export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit = 50000 }) {
   const events = [], steps = [], problems = [];
   const cycles = ticks / barTicks;
@@ -1220,6 +1225,8 @@ const kick = s("kick*4");
 3. Open the Pattern screen and press Enter to edit the code.
 4. Paste the line above over everything and press F5 to play. While it plays, Ctrl+Enter makes a change heard.
 
+Ctrl+/ comments out the line of the cursor, or every selected line, and brings it back. Use it to try a line without one of its settings.
+
 The same picture is drawn under your own code while you type. Put the cursor on a step to see its notes outlined. A mistake never stops the music: the last code that worked keeps playing.
 
 ## One bar, split up
@@ -1324,6 +1331,11 @@ A length written before `.at` stays with its own note:
 
 ::show 1 | note("c2 c2 c2").dur("1 3 8").at("4 16 24") | 1, 3 and 8 ticks, in that order.::
 
+A setting that should change from hit to hit goes after `.at`. Before it, one note has one value, and every hit repeats that:
+
+::show 1 | note("c2").cutoff("300 900 2000").at("4 16 24") | Before: all three at 300.::
+::show 1 | note("c2").at("4 16 24").cutoff("300 900 2000") | After: each reads the value of its own moment.::
+
 ## How long a note is held
 
 ```4
@@ -1346,15 +1358,15 @@ A machine's own release still rings after the block ends. Turn its `rel` down fo
 ## Loudness and feel
 
 ::show 1 | s("hat*8") | All alike.::
-::show 1 | s("hat*8").velocity("[0.2 1]*4") | A soft one on the beat, a loud one between.::
+::show 1 | s("hat*8").velocity("[0.2 1]*4") | A soft one on the beat, a loud one betw)js",
+R"js(een.::
 
 A value has its own place in the bar, and each note takes the one that holds as it starts. With uneven notes, some values are never used:
 
 ::show 1 | note("d2@3 a2@5 d2@3 a2@5").velocity("0.9 0.3 0.9 0.3") | Quarters: no note starts while 0.3 holds, so all four are loud.::
 ::show 1 | note("d2@3 a2@5 d2@3 a2@5").velocity("0.9@3 0.3@5 0.9@3 0.3@5") | The same widths as the notes: now each has its own.::
 
-::show 1 | s("hat*8").swing(0.3) | `.swing` makes ev)js",
-R"js(ery second one late.::
+::show 1 | s("hat*8").swing(0.3) | `.swing` makes every second one late.::
 ::show 1 | s("hat*8").humanize(0.6) | `.humanize` moves each a little, early or late.::
 
 A setting is read when a note starts, so it can have fewer or more steps than the notes.

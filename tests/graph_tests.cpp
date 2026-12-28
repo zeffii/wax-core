@@ -1,4 +1,5 @@
 // Tests: graph.
+#include "codelane/comment_lines.h"
 #include "codelane/live_js.h"
 #include "tests/support.h"
 
@@ -114,6 +115,23 @@ WAX_TEST("graph", testRewire) {
             doc.project().instruments[1].graph.connections.size() == original.instruments[1].graph.connections.size() && !doc.canUndo(),
         "undo puts the node and its wires back");
   std::printf("ok: rewiring\n");
+}
+
+// Ctrl+/ in the code panel, on the web's own cases.
+WAX_TEST("graph", testCommentLines) {
+  const auto toggled = [](const std::string& code, int from, int to) {
+    const auto c = wax::codelane::toggleComment(code, from, to);
+    if (!c) return std::string("nothing");
+    std::string all = code.substr(0, static_cast<std::size_t>(c->start)) + c->text + code.substr(static_cast<std::size_t>(c->end));
+    return all.insert(static_cast<std::size_t>(c->to), "]").insert(static_cast<std::size_t>(c->from), "[");
+  };
+  check(toggled("a\n  .b()\nc", 5, 5) == "a\n  // .[]b()\nc", "comment: the line of the caret, the mark at its indent");
+  check(toggled("a\n  // .b()\nc", 8, 8) == "a\n  .[]b()\nc", "comment: and back");
+  check(toggled("  a\n\n    b\nc", 0, 11) == "[  // a\n\n  //   b\n]c", "comment: several lines, not the blank one, nor the line the selection only reaches");
+  check(toggled("// a\nb", 0, 6) == "[// // a\n// b]", "comment: with one line still in, all of them go out");
+  check(toggled("//a\n// b", 0, 8) == "[a\nb]", "comment: back without a space too");
+  check(toggled("a\n\nb", 2, 2) == "nothing", "comment: a blank line stays blank");
+  check(toggled("", 0, 0) == "nothing", "comment: an empty clip");
 }
 
 // A pattern written as code (the web's translator, run by the native app's own engine), and the tutorial's text and pictures.

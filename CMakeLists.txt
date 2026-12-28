@@ -58,6 +58,7 @@ add_library(waxcore
   src/seq/automation.cpp src/seq/curve_edit.cpp
   src/seq/lane.cpp
   src/seq/interp_curve.cpp
+  src/codelane/comment_lines.cpp
   src/codelane/live_js.cpp
   src/engine/runtime.cpp
   src/engine/carve.cpp
