@@ -1267,6 +1267,12 @@ A machine's own release still rings after the block ends. Turn its `rel` down fo
 
 ::show 1 | s("hat*8") | All alike.::
 ::show 1 | s("hat*8").velocity("[0.2 1]*4") | A soft one on the beat, a loud one between.::
+
+A value has its own place in the bar, and each note takes the one that holds as it starts. With uneven notes, some values are never used:
+
+::show 1 | note("d2@3 a2@5 d2@3 a2@5").velocity("0.9 0.3 0.9 0.3") | Quarters: no note starts while 0.3 holds, so all four are loud.::
+::show 1 | note("d2@3 a2@5 d2@3 a2@5").velocity("0.9@3 0.3@5 0.9@3 0.3@5") | The same widths as the notes: now each has its own.::
+
 ::show 1 | s("hat*8").swing(0.3) | `.swing` makes every second one late.::
 ::show 1 | s("hat*8").humanize(0.6) | `.humanize` moves each a little, early or late.::
 
@@ -1304,7 +1310,8 @@ const bass = note("c2").sound("bass")
 
 `.held()` moves the parameter in steps while one long note sounds.
 
-If two nodes in a machine share a name, say which: `.p("filt1.cutoff", 800)`.
+If two nodes in a machine share a name, )js",
+R"js(say which: `.p("filt1.cutoff", 800)`.
 
 ## Change over time
 
@@ -1312,8 +1319,7 @@ If two nodes in a machine share a name, say which: `.p("filt1.cutoff", 800)`.
 ::show 8 | s("[~ hat]*4").during("2-4 6-8") | From bar 2 up to bar 4, and from 6 up to 8.::
 ::show 4 | s("hat*8?") | Each hit is dropped half of the time.::
 ::show 4 | s("hat*8?0.2") | Each is dropped 20% of the time.::
-::show 4 | note("c2*8").sometimesBy()js",
-R"js(0.2, transpose(12)) | About one in five goes up an octave.::
+::show 4 | note("c2*8").sometimesBy(0.2, transpose(12)) | About one in five goes up an octave.::
 
 Bars are counted from 0. Chance is fixed: a clip drops the same hits every time it plays, so a take you like stays.
 
@@ -1365,7 +1371,7 @@ const bass = note(riff).sound("bass").gate(0.5)
 
 ```1
 const dun = note("d2@3 a2@5 d2@3 a2@5").sound("bass")
-  .velocity("0.9 0.5 0.8 0.4");
+  .velocity("0.9@3 0.5@5 0.8@3 0.4@5");
 ```
 
 Right-click a cell in the pattern editor and pick **As code** to get your own pattern written like this. Copy it and paste it into a clip. The part between the quotes makes a good phrase.
