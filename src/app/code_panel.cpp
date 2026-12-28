@@ -127,6 +127,21 @@ bool isCodeLane(const Project& project, const std::string& laneId) {
   return false;
 }
 
+bool keepTypedCode(CodePanel& p, Document& doc) {
+  if (p.buffer.empty() || p.clip.empty()) return false;
+  const std::string typed = p.buffer.data();
+  if (typed == p.applied) return false;
+  for (const Lane& lane : doc.project().lanes) {
+    if (lane.id != p.lane) continue;
+    const Pattern* clip = seq::patternOf(lane, p.clip);
+    if (!clip || clip->code.value_or("") != p.applied) return false;   // (gone, or changed from elsewhere: an undo)
+    doc.apply(std::make_unique<SetClipCode>(p.lane, p.clip, typed));
+    p.applied = typed;
+    return true;
+  }
+  return false;
+}
+
 bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std::string& laneId, int caretTick, int playTick) {
   const Project& project = doc.project();
   const Lane* lane = nullptr;
@@ -135,11 +150,13 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
   const Placement* placement = seq::placementAt(*lane, caretTick);
   const Pattern* clip = placement ? seq::patternOf(*lane, placement->pattern) : nullptr;
   const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(kDimText);
+  // the box was left, or the caret has moved to another clip: what was typed goes into the clip it was typed in
+  const bool kept = (!clip || p.lane != laneId || p.clip != clip->id || ImGui::GetActiveID() != ImGui::GetID("##clipcode")) && keepTypedCode(p, doc);
   if (!clip) {
     ImGui::TextColored(dim, "%s - no clip here", laneId.c_str());
     ImGui::TextColored(dim, "Enter in the grid puts a clip here.");
     p.clip.clear();
-    return false;
+    return kept;
   }
   const std::string held = clip->code.value_or("");
   const bool boxActive = ImGui::GetActiveID() == ImGui::GetID("##clipcode");
@@ -156,7 +173,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
 
   // the head: whose clip it is, and whether the text is the code playing
   ImGui::TextColored(dim, "%s - %s", laneId.c_str(), clip->name.c_str());
-  if (!clean) { ImGui::SameLine(0, 16 * ImGui::GetStyle().FontScaleDpi); ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAccent), "edited - Ctrl+Enter applies"); }
+  if (!clean) { ImGui::SameLine(0, 16 * ImGui::GetStyle().FontScaleDpi); ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAccent), playTick >= 0 ? "edited - Ctrl+Enter plays it now" : "edited"); }
   {   // the tutorial, and the timeline on or off, at the right
     const float width = ImGui::CalcTextSize("timeline").x, gap = 16 * ImGui::GetStyle().FontScaleDpi;
     ImGui::SameLine(std::max(0.0f, ImGui::GetContentRegionMax().x - width - gap - ImGui::CalcTextSize("tutorial").x));
@@ -254,7 +271,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
     drawTimeline(p.rows, ticks, codelane::barTicks(project), project.song.ticksPerBeat, timeRoom, playing ? playTick - placement->start : -1, caretInCode());
   }
 
-  bool applied = false;
+  bool applied = kept;
   if (ImGui::GetActiveID() == ImGui::GetID("##clipcode") || boxActive) {
     const ImGuiIO& io = ImGui::GetIO();
     if ((io.KeyCtrl || io.KeySuper) && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {

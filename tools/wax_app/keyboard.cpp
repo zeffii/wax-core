@@ -4,6 +4,18 @@
 
 namespace wax::tool {
 
+void keepCode(Session* session) {
+  if (!app::keepTypedCode(session->codePanel, *session->doc)) return;
+  const std::vector<std::string> problems = syncLanes(*session->doc, session->player->engine());
+  if (!problems.empty()) session->editStatus = problems.front();
+}
+
+void playSong(Session* session, int from) {
+  keepCode(session);
+  session->player->ring().push({LiveCommand::Play, from, 1});
+  session->pausedAt = -1;
+}
+
 void pauseSong(Session* session) {
   session->pausedAt = session->player->tick();
   session->player->ring().push({LiveCommand::Stop, 0, 1});
@@ -96,18 +108,37 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
     if (!curveKeys.say.empty()) session->editStatus = curveKeys.say;
     if (curveKeys.used) return false;   // (the curve edit is applied and synced already)
   }
+  if (!menuOpen) {   // the transport's keys work from a text box too (the code of a code lane, as the web): they type nothing
+    if (ImGui::IsKeyPressed(ImGuiKey_Pause, false)) {   // pause, or carry on from the pause
+      if (player.playing()) pauseSong(session);
+      else if (session->pausedAt >= 0) playSong(session, session->pausedAt);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) playSong(session, std::max(0, session->pausedAt));
+    if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) { playFromRequest = editor.tick(); session->pausedAt = -1; }   // from the cursor
+    if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) keepCode(session), player.ring().push({LiveCommand::Row, editor.tick(), 1});   // the row under the cursor, once, all lanes together
+    if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) { player.ring().push({LiveCommand::Stop, 0, 1}); session->pausedAt = -1; }
+    if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) follow = !follow;
+  }
+  // Saving, from anywhere (as the web).
+  if (ctrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false)) gRequest = DialogRequest::SaveAs;
+  else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) requestSave = true;
+  if (requestSave) {
+    requestSave = false;
+    keepCode(session);
+    if (session->path.empty()) gRequest = DialogRequest::SaveAs;   // a new song has no file yet
+    else try {
+      saveProject(doc.project(), session->path);
+      doc.markSaved();
+      app::rememberRecent(session->path);
+      session->editStatus = "saved " + session->path;
+      logSavedChords(*session);
+    } catch (const std::exception& e) {
+      session->editStatus = e.what();
+    }
+  }
   if (!io.WantTextInput && !menuOpen) {
     if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket, false)) octave = std::max(0, octave - 1);
     if (ImGui::IsKeyPressed(ImGuiKey_RightBracket, false)) octave = std::min(9, octave + 1);
-    if (ImGui::IsKeyPressed(ImGuiKey_Pause, false)) {   // pause, or carry on from the pause
-      if (player.playing()) pauseSong(session);
-      else if (session->pausedAt >= 0) { player.ring().push({LiveCommand::Play, session->pausedAt, 1}); session->pausedAt = -1; }
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) { player.ring().push({LiveCommand::Play, std::max(0, session->pausedAt), 1}); session->pausedAt = -1; }
-    if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) { playFromRequest = editor.tick(); session->pausedAt = -1; }   // from the cursor
-    if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) player.ring().push({LiveCommand::Row, editor.tick(), 1});   // the row under the cursor, once, all lanes together
-    if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) { player.ring().push({LiveCommand::Stop, 0, 1}); session->pausedAt = -1; }
-    if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) follow = !follow;
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
       if (ctrl && !io.KeyShift && !io.KeyAlt) {   // Ctrl+Enter in the sequence: the pattern under the cursor on its own (solo-edit); where none is: "No pattern here."
         if (session->screen == Screen::Song) {
@@ -151,21 +182,6 @@ bool handleKeyboard(Session* session, KeyboardEnv& env) {
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z)) { if (io.KeyShift) doc.redo(); else doc.undo(); edited = true; }
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y)) { doc.redo(); edited = true; }
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O, false)) gRequest = DialogRequest::Open;
-    if (ctrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false)) gRequest = DialogRequest::SaveAs;
-    else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) requestSave = true;
-    if (requestSave) {
-      requestSave = false;
-      if (session->path.empty()) gRequest = DialogRequest::SaveAs;   // a new song has no file yet
-      else try {
-        saveProject(doc.project(), session->path);
-        doc.markSaved();
-        app::rememberRecent(session->path);
-        session->editStatus = "saved " + session->path;
-        logSavedChords(*session);
-      } catch (const std::exception& e) {
-        session->editStatus = e.what();
-      }
-    }
     if (session->screen == Screen::Song || session->screen == Screen::Pattern) app::laneSoloKeys(songEnv);   // Alt+S solo, Alt+M silence the cursor lane
     if (io.KeyAlt && !ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_B, false)) session->showBrowser = !session->showBrowser;   // the browser
     if (io.KeyAlt && ctrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_H, false)) session->machineHelp.open = !session->machineHelp.open;   // Ctrl+Alt+H: the machine help

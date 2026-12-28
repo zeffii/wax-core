@@ -388,6 +388,8 @@ Project blankProject();
 void drawPatternMenu(Session* session, Document& doc, Player& player);
 std::string laneMachine(const Document& doc, const std::string& laneId);
 std::string changeNoteColumns(Session* session, Document& doc, Player& player, const std::string& machineId, int direction);
+void keepCode(Session* session);    // code typed in a code lane and not applied yet goes into the song: before it plays or is saved
+void playSong(Session* session, int from);   // plays the song from a tick
 void pauseSong(Session* session);   // stops the song where it is; playing on starts from there
 KeyFocus keyFocusOf(const Session& session);
 bool enterPatternUnderCaret(Session* session, std::string& selectedLane);   // (keyboard.cpp) Enter, or a double-click, on a pattern in the sequence

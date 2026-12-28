@@ -1,6 +1,7 @@
 // The code lane editor beside the pattern grid (port of webtracker src/live/panel.js): while the caret is in a code lane it shows the
 // clip under the caret, each track in its own colour, and while the song plays the steps sounding now are lit. Ctrl+Enter applies
-// the code (one undo step) and the caret stays, Tab or Esc goes back to the grid; a mistake marks its line and the last code that worked keeps playing.
+// the code (one undo step) and the caret stays, Tab or Esc goes back to the grid. What was typed is never left out of the song: it is applied as
+// well when the box is left, when the song starts and when it is saved (keepTypedCode). A mistake marks its line and the last code that worked keeps playing.
 #pragma once
 
 #include <string>
@@ -36,5 +37,8 @@ bool isCodeLane(const Project& project, const std::string& laneId);
 
 // Draws the panel in the space it is called in. `playTick`: the tick sounding, or -1 when stopped. True when the clip's code was applied.
 bool drawCodePanel(CodePanel& panel, Document& doc, const Engine& engine, const std::string& laneId, int caretTick, int playTick);
+
+// Applies what was typed and not applied yet. True when that changed the clip's code (the caller sends the lanes to the engine).
+bool keepTypedCode(CodePanel& panel, Document& doc);
 
 }  // namespace wax::app

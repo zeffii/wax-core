@@ -4,6 +4,7 @@
 // keyjazz from the computer keyboard or a MIDI controller. Drop a .wax file on the window to open it.
 // Without a sound card (or with --null) it still runs; --screenshot draws some frames, saves the last, and quits,
 // which is how the window is looked at on a machine without a screen (SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software).
+#include "codelane/live_js.h"
 #include "wax_app/app_state.h"
 #include "app/shortcut_sheet.h"
 #include "build_info.h"   // (generated in the build folder: WAX_BUILD_DATE, WAX_BUILD_HASH)
@@ -327,7 +328,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
 
   // The screens, as in the web app's rail: Song (the arrangement), Pattern, Instrument, Info, Config. F1, F2, F3, F10 and F11 switch.
   const float scale = ImGui::GetStyle().FontScaleDpi;
-  if (!io.WantTextInput) {
+  {   // (the F keys work from a text box too, as the web: they type nothing)
     if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
       if (io.KeyShift) {   // Shift+F1: the help of the node picked in the graph
         for (const Instrument& inst : doc.project().instruments) {
@@ -338,7 +339,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
         session->screen = Screen::Song;
       }
     }
-    if (session->screen == Screen::Instrument && ctrl && io.KeyAlt && !io.KeyShift) {   // Ctrl+Alt+Up/Down: a Note + Vol pair more or fewer for the machine on show
+    if (!io.WantTextInput && session->screen == Screen::Instrument && ctrl && io.KeyAlt && !io.KeyShift) {   // Ctrl+Alt+Up/Down: a Note + Vol pair more or fewer for the machine on show
       const int direction = ImGui::IsKeyPressed(ImGuiKey_UpArrow) ? 1 : ImGui::IsKeyPressed(ImGuiKey_DownArrow) ? -1 : 0;
       if (direction != 0) session->editStatus = changeNoteColumns(session, doc, player, session->panel.instrument, direction);
     }
@@ -347,7 +348,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) session->screen = Screen::Sample;
     if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) session->screen = Screen::Info;
     if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) session->screen = Screen::Config;
-    if (io.KeyAlt && !ctrl) {   // Alt+Up / Alt+Down: the tempo a bpm up or down (Alt+Shift: ten), on every screen, as in the web
+    if (!io.WantTextInput && io.KeyAlt && !ctrl) {   // Alt+Up / Alt+Down: the tempo a bpm up or down (Alt+Shift: ten), on every screen, as in the web
       const double step = io.KeyShift ? 10 : 1;
       if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) nudgeTempo(session, step);
       if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) nudgeTempo(session, -step);
@@ -446,14 +447,23 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     case Screen::Config: drawConfigScreen(frame); break;
   }
   ImGui::EndChild();
-  // The keys play the machine being worked on: the lane's machine, or the one picked in the browser.
-  if (!laneInstrument.empty() && laneInstrument != session->keyjazzInstrument &&
-      std::find(session->playable.begin(), session->playable.end(), laneInstrument) != session->playable.end()) {
+  // The keys play the machine being worked on: the lane's machine, or the one picked in the browser. A code lane has no sound of its own: there they
+  // stay on the machine they last played, or else the song's first that sounds.
+  const auto soundsItself = [&](const std::string& id) {
+    const Instrument* machine = doc.project().findInstrument(id);
+    return machine && !codelane::isCodeMachine(*machine) && std::find(session->playable.begin(), session->playable.end(), id) != session->playable.end();
+  };
+  std::string keysPlay = laneInstrument;
+  if (!laneInstrument.empty() && !soundsItself(laneInstrument)) {
+    keysPlay = session->keyjazzInstrument;
+    if (!soundsItself(keysPlay)) { const auto first = std::find_if(session->playable.begin(), session->playable.end(), soundsItself); keysPlay = first == session->playable.end() ? std::string() : *first; }
+  }
+  if (!keysPlay.empty() && keysPlay != session->keyjazzInstrument && soundsItself(keysPlay)) {
     // Only the keys held down are let go (on the machine they were played on): AllOff would also cut what the song is playing on it.
     for (const auto& [key, note] : held) player.ring().push({LiveCommand::NoteOff, note, 0});
     held.clear();
-    session->keyjazzInstrument = laneInstrument;
-    player.setInstrument(laneInstrument);
+    session->keyjazzInstrument = keysPlay;
+    player.setInstrument(keysPlay);
   }
   if (session->screen == Screen::Song || session->screen == Screen::Pattern) {   // the floating parameter windows: the cursor lane's machine, and the pinned ones
     const ImGuiViewport* view = ImGui::GetMainViewport();
@@ -528,7 +538,7 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
   }
   if (std::exchange(session->strip.squelch.runStop, false)) {   // a squelch panel's RUN / STOP: the song's
     if (playing) pauseSong(session);
-    else { player.ring().push({LiveCommand::Play, std::max(0, session->pausedAt), 1}); session->pausedAt = -1; }
+    else playSong(session, std::max(0, session->pausedAt));
   }
   app::drawTutorialWindow(session->tutorial);
   {
@@ -1189,6 +1199,7 @@ int main(int argc, char** argv) {
         } else if (session) {
           if (chosen.size() < 4 || chosen.substr(chosen.size() - 4) != ".wax") chosen += ".wax";
           try {
+            keepCode(session.get());
             saveProject(session->doc->project(), chosen);
             session->path = chosen;
             session->doc->markSaved();
@@ -1208,7 +1219,7 @@ int main(int argc, char** argv) {
       if (title != shownTitle) { shownTitle = title; SDL_SetWindowTitle(window, title.c_str()); }
     }
     if (session && playFromRequest >= 0) {
-      session->player->ring().push({LiveCommand::Play, playFromRequest, 1});
+      playSong(session.get(), playFromRequest);
       playFromRequest = -1;
     }
     ImGui::Render();

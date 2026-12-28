@@ -162,7 +162,7 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave) {
   const bool playing = player.playing();
   if (app::iconButton("play", playing ? "Stop (F8)" : session->pausedAt >= 0 ? "Carry on from the pause (F5)" : "Play (F5)", playing, 20 * app::kTickScale, true)) {
     if (playing) { player.ring().push({LiveCommand::Stop, 0, 1}); session->pausedAt = -1; }
-    else { player.ring().push({LiveCommand::Play, std::max(0, session->pausedAt), 1}); session->pausedAt = -1; }
+    else playSong(session, std::max(0, session->pausedAt));
   }
   gIconCentre = (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) / 2;
   const float transportTop = ImGui::GetItemRectMin().y;
@@ -170,7 +170,7 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave) {
   ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, transportTop));   // (the whole row of icons at Play's height)
   if (app::iconButton("pause", "Pause (Pause key): stop here; Play (or Pause again) carries on from the same place", session->pausedAt >= 0, 20 * app::kTickScale, true)) {
     if (playing) { session->pausedAt = player.tick(); player.ring().push({LiveCommand::Stop, 0, 1}); }
-    else if (session->pausedAt >= 0) { player.ring().push({LiveCommand::Play, session->pausedAt, 1}); session->pausedAt = -1; }
+    else if (session->pausedAt >= 0) playSong(session, session->pausedAt);
   }
   ImGui::SameLine();
   ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, transportTop));   // (the whole row of icons at Play's height)
