@@ -80,12 +80,12 @@ public:
     labels(kTopLabels, std::size(kTopLabels));
 
     const struct { const char* param; const char* label; } top[] = {{"tune", "TUNING"}, {"cutoff", "CUT OFF FREQ."}, {"res", "RESONANCE"}, {"envmod", "ENV MOD"}, {"decay", "DECAY"}, {"accent", "ACCENT"}};
-    for (int i = 0; i < 6; i++) knob(top[i].param, top[i].label, 331 + 81.65f * static_cast<float>(i), 82, KnobShape::Small, 37, 9);
+    for (int i = 0; i < 6; i++) knob(top[i].param, top[i].label, 330.55f + 81.65f * static_cast<float>(i), 82, KnobShape::Small, 37, 9);
     // squelch has no tempo or pattern group: those two knobs turn what it does have
     knob("slide", "SLIDE", 167, 217, KnobShape::Round, 145, 12);
-    knob("drive", "DRIVE", 330.5f, 217, KnobShape::Bar, 145, 12);
+    knob("drive", "DRIVE", 330, 217, KnobShape::Bar, 145, 12);
     modeKnob();
-    knob("level", "VOLUME", 963.5f, 217, KnobShape::Round, 145, 12);
+    knob("level", "VOLUME", 963, 217, KnobShape::Round, 145, 12);
     letters(122, 263, "SHORT", 9, kLetters, true);
     letters(211, 263, "LONG", 9, kLetters, true);
     waveSwitch();
@@ -226,7 +226,7 @@ private:
 
   // The mode: the knob points at one of four dots, and the names beside them can be clicked too.
   void modeKnob() {
-    knob("mode", "MODE", 493.5f, 217, KnobShape::Bar, 145, 12);
+    knob("mode", "MODE", 493, 217, KnobShape::Bar, 145, 12);
     for (int i = 0; i < 4; i++) {
       ImGui::PushID(i);
       if (pressable("mode", kModes[i].x, kModes[i].y, 48, 18)) set("mode", i, false);
@@ -241,7 +241,8 @@ private:
     const auto at = [&](float a, float b) { return pos(x + a * c - b * d, y + a * d + b * c); };
     const auto draw = [&](const KnobStroke* strokes, std::size_t count) { for (std::size_t i = 0; i < count; i++) dl_->AddLine(at(strokes[i].x1, strokes[i].y1), at(strokes[i].x2, strokes[i].y2), kStroke, 1); };
     const auto pointer = [&](float from, float to) {
-      const ImVec2 corners[4] = {at(-2.5f, -from), at(2.5f, -from), at(2.5f, -to), at(-2.5f, -to)};
+      ImVec2 corners[4] = {at(-2.5f, -from), at(2.5f, -from), at(2.5f, -to), at(-2.5f, -to)};
+      for (ImVec2& corner : corners) { corner.x += 0.5f; corner.y += 0.5f; }   // (AddLine moves its lines by half a pixel, a filled shape stays where it is)
       dl_->AddConvexPolyFilled(corners, 4, kSolid);
     };
     if (shape == KnobShape::Small) { draw(kSmallKnob, std::size(kSmallKnob)); pointer(9, 19.5f); }
