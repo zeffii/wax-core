@@ -147,10 +147,12 @@ export class Pattern {
   gain(v) { return this.set('gain', v); }
   velocity(v) { return this.set('velocity', v); }
   vel(v) { return this.velocity(v); }
-  gate(v) { return this.set('gate', v); }
-  legato(v) { return this.gate(v); }
-  // How long a note is held in the song's ticks, whatever its step's length (in place of gate, a part of the step). )js",
-R"js(Wax's own: Strudel has no ticks.
+  // How much of its step a note is held: 0.5 is half of it, 2 runs on into the next. (gate: its first name; legato: Tidal's and Strudel's.)
+  hold(v) { return this.set('hold', v); }
+  gate(v) { r)js",
+R"js(eturn this.hold(v); }
+  legato(v) { return this.hold(v); }
+  // How long a note is held in the song's ticks, whatever its step's length (in place of hold, a part of the step). Wax's own: Strudel has no ticks.
   ticks(v) { return this.set('ticks', v); }
   transpose(n) { return this.set('transpose', n); }
   note(v) { return this.set('note', mapPattern(asPattern(v), toNote)); }
@@ -298,11 +300,11 @@ export function toNote(v) {
 // *n faster, /n slower, (k,n,r) Euclidean, ? half of the time (?0.3: 30%), @w a step w steps wide, !n the step n times.
 // Each step remembers where it is in the text (loc), counted from `base` (where the string starts in the code).
 export function mini(source) {
-  const text = String(source), base = source?.loc ?? null;
+  const text = String(source), base = source?.lo)js",
+R"js(c ?? null;
   let i = 0;
   const fail = msg => { throw new Error(`in "${text}" at ${i + 1}: ${msg}`); };
-  const ws = () => { while (i < text.length && /\s/.test(text[i])) i++; )js",
-R"js(};
+  const ws = () => { while (i < text.length && /\s/.test(text[i])) i++; };
   const number = () => {
     const m = /^-?\d*\.?\d+/.exec(text.slice(i));
     if (!m) fail('a number was expected');
@@ -543,7 +545,7 @@ export function clipEvents(tracks, { ticks, barTicks, machines, resolve, limit =
       }
       const notes = Array.isArray(v.notes) ? v.notes : [v.note ?? 60];
       const vel = Math.max(0, Math.min(1, (v.velocity ?? 1) * (v.gain ?? 1)));
-      const length = Math.max(0.05, v.ticks !== undefined ? Number(v.ticks) || 0 : (end - at) * (v.gate ?? 1));
+      const length = Math.max(0.05, v.ticks !== undefined ? Number(v.ticks) || 0 : (end - at) * (v.hold ?? 1));
       Object.assign(step, { machine, notes: [], off: Math.min(ticks, at + length), vel, ...(v.chord ? { chord: v.chord } : {}) });
       for (const n0 of notes) {
         const note = Math.round(Number(n0) + Number(v.transpose ?? 0));
@@ -1214,7 +1216,7 @@ Root, octave, colon, type. The first and third bars are the same chord, so they 
 
 ```2
 const arp = chord("<C3:m9 G#2:maj7>").arp(16, "updown")
-  .sound("arp").gate(0.6);
+  .sound("arp").hold(0.6);
 ```
 
 `.arp` plays the notes one at a time, here 16 to the bar. The colours still tell which chord they come from.
@@ -1240,7 +1242,7 @@ const dark = notes("c3 d#3 g#3 d4");
 const lift = notes("a#2 f3 g3 c4");
 
 const arp = chord("<dark lift>").arp(16, "updown")
-  .sound("arp").gate(0.6);
+  .sound("arp").hold(0.6);
 ```
 
 ::show 1 | chord(notes("c3 g3 d4")).arp(8, "up") | Without a name.::
@@ -1256,8 +1258,8 @@ const pad = chord("<C3:m9 G#2:maj7 D#3:maj7 A#2:7>")
 `.ticks` counts in the tracker's ticks. A beat is 8 of them here, and a bar is 32.
 
 ::show 1 | note("c2 c2") | Held for the whole step.::
-::show 1 | note("c2 c2").gate(0.5) | `.gate(0.5)` is half the step.::
-::show 1 | note("c2 c2 c2 c2").gate(0.5) | Shorter steps, shorter notes.::
+::show 1 | note("c2 c2").hold(0.5) | `.hold(0.5)` is half the step.::
+::show 1 | note("c2 c2 c2 c2").hold(0.5) | Shorter steps, shorter notes.::
 ::show 1 | note("c2 c2").ticks(4) | `.ticks(4)` is always 4 ticks.::
 ::show 1 | note("c2 c2 c2 c2").ticks(4) | Shorter steps, the same notes.::
 
@@ -1283,7 +1285,7 @@ A setting is read when a note starts, so it can have fewer or more steps than th
 Any parameter of the machine goes by its own name. If it moves, it is drawn as a curve under the notes, with the range it covers.
 
 ```4
-const bass = note("c2*8").sound("bass").gate(0.5)
+const bass = note("c2*8").sound("bass").hold(0.5)
   .cutoff("<400 900 2000 900>");
 ```
 
@@ -1355,14 +1357,14 @@ A phrase that has its own settings starts with `_`, so that it doesn't play by i
 
 ```8
 const riff = "c2 ~ ~ c2 ~ ~ d#2 ~";
-const bass = note(riff).sound("bass").gate(0.5);
+const bass = note(riff).sound("bass").hold(0.5);
 ```
 
 The riff alone, for eight bars. Now the same rhythm, with the notes and the filter moving over it:
 
 ```8
 const riff = "c2 ~ ~ c2 ~ ~ d#2 ~";
-const bass = note(riff).sound("bass").gate(0.5)
+const bass = note(riff).sound("bass").hold(0.5)
   .transpose("<0 0 3 0 0 -2 0 5>")
   .cutoff(rand.range(300, 1200));
 ```
@@ -1388,7 +1390,7 @@ const rest = "~";
 const kick = s("kick*4").gain(0.9);
 const clap = s("~ ~ ~ clap").gain(0.5);
 const bass = note(cat(walk, rest, walk, lean))
-  .sound("bass").gate(0.5);
+  .sound("bass").hold(0.5);
 ```
 
 **2. Swap one piece.** Only the third bar changes, and only its last note:
@@ -1399,7 +1401,7 @@ const lean = "c2 ~ ~ c2 ~ ~ ~ a#1";
 const rest = "~";
 
 const bass = note(cat(walk, rest, lean, lean))
-  .sound("bass").gate(0.5);
+  .sound("bass").hold(0.5);
 ```
 
 **3. Add hats, a chord every four bars, and one slow filter move:**
@@ -1415,7 +1417,7 @@ const kick = s("kick*4").gain(0.9);
 const clap = s("~ ~ ~ clap").gain(0.5);
 const hats = s(cat(off, off, off, pick)).gain(0.6);
 const bass = note(cat(walk, rest, walk, lean))
-  .sound("bass").gate(0.5)
+  .sound("bass").hold(0.5)
   .cutoff(sine.range(250, 1400).slow(8));
 const pad  = chord("<C3:m9 ~ ~ ~>")
   .sound("pad").gain(0.6);
@@ -1444,7 +1446,7 @@ This one fits the `groove` clip, which is eight bars long.
 ::show 2 | note("c2 d#2 g2 ~").fast(2) | Twice as fast::
 ::show 2 | note("c2 d#2 g2 ~").slow(2) | Half as fast::
 ::show 2 | note("c2 d#2 g2 ~").rev() | Backwards::
-::show 1 | note("c2 c2").gate(0.5) | Held for part of the step::
+::show 1 | note("c2 c2").hold(0.5) | Held for part of the step::
 ::show 1 | note("c2 c2").ticks(8) | Held for 8 ticks::
 ::show 1 | s("hat*8").velocity("[0.2 1]*4") | Note loudness (`.gain` is the whole track's)::
 ::show 1 | s("hat*8").swing(0.3) | Late off-beats::
@@ -1477,7 +1479,7 @@ One rhythm is spelled differently on strudel.cc. There, `(3,8)` gives this, whic
 | Sounds | The machines in your song | Samples such as `bd`, `sd`, `hh` |
 | Tempo | The song's BPM | `setcpm(127/4)` for 127 BPM |
 | Stop | F8 | Ctrl+. |
-| Note length | `.ticks(8)` or `.gate(0.25)` | `.clip(0.25)` |
+| Note length | `.ticks(8)` or `.hold(0.25)` | `.clip(0.25)` |
 | A chord by its notes | `const dark = notes("c3 d#3 g#3")` | `const dark = "[c3,d#3,g#3]"`, played with `note(dark)` |
 )js", nullptr};
 const char* const kLiveModule7[] = {R"js(// Chord arithmetic for the chord pool. A note is "st": the semitone count above C-0, the same number the pattern's
