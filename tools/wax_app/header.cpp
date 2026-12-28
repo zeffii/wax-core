@@ -65,7 +65,7 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave) {
     if (ImGui::BeginPopup("filemenu")) {
       dimAroundPopups();   // the rest of the interface dims while the menu is open
       // Rows in the normal text colour (a grey row would look unavailable), the shortcuts dim and right-aligned.
-      const float menuWidth = app::menuWidth({{"Open...", "Ctrl+O"}, {"New", ""}, {"New From Existing", ""}, {"Save", "Ctrl+S"}, {"Save as...", "Ctrl+Shift+S"}, {"Export WAV...", ""}, {"Export MP4 for X...", ""}, {"Export instrument...", ""}, {"Import instrument...", ""}, {"Backups...", ""}, {"Recent", ""}, {"Demos", ""}});
+      const float menuWidth = app::menuWidth({{"Open...", "Ctrl+O"}, {"New", ""}, {"New From Existing", ""}, {"Save", "Ctrl+S"}, {"Save as...", "Ctrl+Shift+S"}, {"Export WAV...", ""}, {"Export MP4 for X...", ""}, {"Export instrument...", ""}, {"Import instrument...", ""}, {"Extract drums...", ""}, {"Backups...", ""}, {"Recent", ""}, {"Demos", ""}});
       if (app::menuRow("Open...", "Ctrl+O", menuWidth)) { gRequest = DialogRequest::Open; ImGui::CloseCurrentPopup(); }
       if (app::menuRow("New", "", menuWidth)) { gRequest = DialogRequest::New; ImGui::CloseCurrentPopup(); }
       if (ImGui::BeginMenu("New From Existing")) {   // keep the instruments and samples, clear part of the song (as the web app's)
@@ -84,6 +84,8 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave) {
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("Saves the machine the Instrument screen shows, with the samples it plays, to a .waxi file");
       if (app::menuRow("Import instrument...", "", menuWidth)) { gRequest = DialogRequest::InstrumentImport; ImGui::CloseCurrentPopup(); }
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("Adds the machine of a .waxi file (and its samples) to this song, with a lane of its own");
+      if (app::menuRow("Extract drums...", "", menuWidth)) { gDrums.open = true; ImGui::CloseCurrentPopup(); }
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the kicks, snares, claps, hats and rides out of a folder of drum loops");
       if (app::menuRow("Backups...", "", menuWidth)) { ImGui::CloseCurrentPopup(); session->backupsOpen = true; }
       if (!app::settings().recentFiles.empty() && ImGui::BeginMenu("Recent")) {   // the recent songs, a submenu; one that has moved shows dim (opening it only warns)
         for (const std::string& file : app::settings().recentFiles) {

@@ -75,6 +75,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
     if (slots.loadSlot >= 0 && session->screen != Screen::Sample) slots.loadSlot = -1;   // (it waits only while the Sample screen is shown)
     session->sampleBrowser.keys = slots.loadSlot >= 0;
     const app::SampleBrowserResult picked = app::drawSampleBrowser(session->sampleBrowser, player.preview(), std::filesystem::path(options.path).parent_path(), app::settings().sampleAskMB, session->screen == Screen::Sample ? session->sampleView.selected : std::string());
+    if (picked.drums) { gDrums.open = true; gDrums.loops = session->sampleBrowser.folder; }
     if (picked.cancel) { slots.loadSlot = -1; slots.quietFrame = ImGui::GetFrameCount(); slots.status = "Load cancelled."; }
     if (picked.load) {
       try {

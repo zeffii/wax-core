@@ -585,3 +585,4 @@ Steps (each its own build, web first, then native, parity test per step):
    beside the settings (`%APPDATA%/wax/bild/`, the same place on other systems as the settings); the web app in the browser's storage,
    plus Export (download) and Import (a file). The builder node gets a menu listing that folder's patches: picking one loads it into
    the node (its values with it). Decided 2026-12-20.
+- Extract drums (File > Extract drums..., or Drums... in the sample browser): every hit of the loops in a folder cut out, named and kept once, in kicks, snares, claps, hats, rides and perc folders of a store (src/drums, src/app/drum_window.cpp; how the naming is fitted: tools/drums/README.md). Native only.

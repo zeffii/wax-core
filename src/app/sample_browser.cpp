@@ -132,6 +132,8 @@ void toggleBookmark(const std::string& path) {
 
 }  // namespace
 
+void showSampleFolder(SampleBrowserState& state, const fs::path& folder) { state.folder = folder; list(state); }
+
 bool sampleBrowserWantsB() { return ImGui::GetFrameCount() - gKeyFrame <= 1; }
 
 SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& preview, const fs::path& start, double limitMB, const std::string& replaceId) {
@@ -185,6 +187,9 @@ SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& previe
 
   ImGui::SameLine(0, 10 * scale);
   if (bookmarkButton("##markhere", bookmarkIndex(state.folder.string()) >= 0, "Bookmark this folder")) toggleBookmark(state.folder.string());
+  ImGui::SameLine(0, 10 * scale);
+  if (textButton("Drums...")) result.drums = true;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Take the drum sounds out of the loops in this folder");
 
   // the keys, while a sample slot waits for a file: Up/Down pick (and preview), Enter opens a folder or loads the file, Backspace goes up, Esc stops
   const auto pick = [&](int i) {

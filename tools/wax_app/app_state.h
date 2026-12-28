@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "app/meta_editor.h"
+#include "app/drum_window.h"
 #include "app/bild_popup.h"
 #include "app/draw_stats.h"
 #include "app/lane_rows.h"
@@ -104,7 +105,7 @@ namespace wax::tool {
 using namespace wax;
 
 // File dialogs answer on another thread; the window picks the answer up between frames.
-enum class DialogKind { Open, Save, Export, ExportMp4, DemosFolder, ChordLogFolder, InstrumentExport, InstrumentImport };
+enum class DialogKind { Open, Save, Export, ExportMp4, DemosFolder, ChordLogFolder, DrumLoops, DrumStore, InstrumentExport, InstrumentImport };
 struct DialogAnswer {
   std::mutex mutex;
   std::string path;
@@ -112,12 +113,13 @@ struct DialogAnswer {
   bool ready = false;
 };
 inline DialogAnswer gAnswer;
-enum class DialogRequest { None, Open, SaveAs, Export, ExportMp4, New, ClearArrangement, ClearPatterns, DemosFolder, ChordLogFolder, InstrumentExport, InstrumentImport };
+enum class DialogRequest { None, Open, SaveAs, Export, ExportMp4, New, ClearArrangement, ClearPatterns, DemosFolder, ChordLogFolder, DrumLoops, DrumStore, InstrumentExport, InstrumentImport };
 inline float gFileX = 0;          // the screen x of the File word, as drawn last frame: the browser's tabs start at the same x
 inline float gIconCentre = 0;      // the screen y of the middle of the transport icons, as drawn last frame: the File word is centred on it
 inline constexpr float kFileGap = 18;   // the space either side of the File word, in web pixels: from the rail's line, and to the Play button
 inline std::string gOpenRecent;   // a song the File menu's recent list asked to open
 inline std::string gOpenBackup;   // a snapshot the File menu asked to open (the main loop does it: it replaces the session)
+inline app::DrumWindow gDrums;    // the Extract drums window: the app's, not a song's, so its work goes on when another song is opened
 inline DialogRequest gRequest = DialogRequest::None;   // set by the keys, carried out by the main loop (it has the window)
 
 struct Options {

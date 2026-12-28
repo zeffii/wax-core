@@ -24,6 +24,7 @@ The old `--it`, `--xm` and `--samples` still work. The exit code is the number o
 | curves | tests/curves_tests.cpp | splines, curve and drawing editing |
 | graph | tests/graph_tests.cpp | editing an instrument: nodes, wires, exposure, presets, new machines |
 | samples | tests/samples_tests.cpp | sample editing and loading, spectrogram, onsets, the live sampler, tap |
+| drums | tests/drums_tests.cpp | drum loops cut into hits, named, each sound once, written into folders |
 | import | tests/import_tests.cpp | opening .xm and .it files |
 | nodes | tests/nodes_tests.cpp | things inside single nodes (the built-in rooms) and native-only additions |
 | piano3 | tests/piano3_tests.cpp | Piano 3 (native only): the convolutions, the knock, its damping, low cut and how it closes in, comb and room, brightness, overtones, open strings, keys coming up, dampers and pedal, evenness |

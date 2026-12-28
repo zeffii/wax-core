@@ -38,6 +38,7 @@ struct SampleBrowserState {
 struct SampleBrowserResult {
   bool load = false;                // the picked file should be loaded into the project
   bool replace = false;             // ...into the sample named in `replaceId` instead of as a new one
+  bool drums = false;               // "Drums...": the drum sounds of the folder shown are wanted (drum_window.h)
   bool cancel = false;              // Esc while the browser had the keys
   std::filesystem::path file;
 };
@@ -45,6 +46,9 @@ struct SampleBrowserResult {
 // Draws the browser in `height` pixels of the current window. `start` is the folder to open at first. `limitMB`: files over this size wait for a click.
 // `replaceId`: the sample the Sample screen has chosen; when not empty a "Replace" button offers to put the file into it (levels kept, loops and markers gone).
 SampleBrowserResult drawSampleBrowser(SampleBrowserState& state, Preview& preview, const std::filesystem::path& start, double limitMB, const std::string& replaceId = std::string());
+
+// Shows another folder in the browser.
+void showSampleFolder(SampleBrowserState& state, const std::filesystem::path& folder);
 
 // True while the mouse is over a bookmark button: the B key marks or unmarks that folder, so it is not a piano key then.
 bool sampleBrowserWantsB();

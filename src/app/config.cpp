@@ -11,23 +11,18 @@
 
 namespace wax::app {
 
+std::string preferencesPath(const char* name) {
+  char* dir = SDL_GetPrefPath("wax", "wax-app");
+  const std::string path = dir ? std::string(dir) + name : std::string();
+  if (dir) SDL_free(dir);
+  return path;
+}
+
 namespace {
 
 using Json = nlohmann::json;
 
-std::string configPath() {
-  char* dir = SDL_GetPrefPath("wax", "wax-app");
-  const std::string path = dir ? std::string(dir) + "config.json" : std::string();
-  if (dir) SDL_free(dir);
-  return path;
-}
-
-std::string defaultChordLogFolder() {
-  char* dir = SDL_GetPrefPath("wax", "wax-app");
-  const std::string path = dir ? std::string(dir) + "chord-log" : std::string();
-  if (dir) SDL_free(dir);
-  return path;
-}
+std::string configPath() { return preferencesPath("config.json"); }
 
 std::string hexOf(ImU32 colour) {
   char text[16];
@@ -47,7 +42,7 @@ Settings gSettings;
 
 Settings& settings() { return gSettings; }
 
-std::string chordLogFolder() { return gSettings.chordLogFolder.empty() ? defaultChordLogFolder() : gSettings.chordLogFolder; }
+std::string chordLogFolder() { return gSettings.chordLogFolder.empty() ? preferencesPath("chord-log") : gSettings.chordLogFolder; }
 
 void loadSettings() {
   std::ifstream file(configPath());
@@ -130,6 +125,7 @@ void loadSettings() {
   if (data.contains("sampleBookmarks") && data["sampleBookmarks"].is_array())
     for (const Json& f : data["sampleBookmarks"]) if (f.is_string()) s.sampleBookmarks.push_back(f.get<std::string>());
   s.demosFolder = data.value("demosFolder", s.demosFolder);
+  s.drumStore = data.value("drumStore", s.drumStore);
   s.chordLog = data.value("chordLog", s.chordLog);
   s.chordLogFolder = data.value("chordLogFolder", s.chordLogFolder);
   if (data.contains("chordTaste") && data["chordTaste"].is_object()) s.chordTaste = data["chordTaste"].dump();
@@ -145,7 +141,7 @@ void saveSettings() {
   Json data = {{"wireAudio", hexOf(s.wireAudio)}, {"wireControl", hexOf(s.wireControl)}, {"wireStereo", hexOf(s.wireStereo)},
                {"wireParam", hexOf(s.wireParam)}, {"wireDashed", s.wireDashed}, {"follow", s.follow}, {"arrangementRow", s.arrangementRow}, {"insertCut", s.insertCut}, {"patternAll", s.patternAll}, {"noteRoll", s.noteRoll}, {"noteRollOctaves", s.noteRollOctaves}, {"hideEmpty", s.hideEmpty}, {"soloHatch", s.soloHatch}, {"seqNames", s.seqNames}, {"patternText", s.patternText}, {"editStep", s.editStep}, {"videoRowStep", s.videoRowStep}, {"mixerHeight", s.mixerHeight}, {"stripHeight", s.stripHeight}, {"stripShown", s.stripShown}, {"windowWidth", s.windowWidth}, {"windowHeight", s.windowHeight}, {"windowMaximised", s.windowMaximised}, {"windowX", s.windowX}, {"windowY", s.windowY}, {"notePreview", s.notePreview}, {"tintPatterns", s.tintPatterns}, {"panelBorders", s.panelBorders}, {"delayComp", s.delayComp}, {"sampleStrip", s.sampleStrip}, {"uiFont", s.uiFont}, {"seqOverview", s.seqOverview}, {"patternOverview", s.patternOverview}, {"minimapOn", s.minimapOn}, {"minimapLengths", s.minimapLengths}, {"minimapCaps", s.minimapCaps}, {"minimapParams", s.minimapParams}, {"pinnedMachines", s.pinnedMachines},
                {"backupOn", s.backupOn}, {"backupMinutes", s.backupMinutes}, {"backupKeep", s.backupKeep}, {"rowWrap", s.rowWrap}, {"graphPullOut", s.graphPullOut}, {"graphGrid", s.graphGrid}, {"patternBackdrop", s.patternBackdrop}, {"patternDots", s.patternDots}, {"codeText", s.codeText}, {"helpText", s.helpText}, {"codeTimeline", s.codeTimeline}, {"graphGridSize", s.graphGridSize}, {"graphGridMajor", s.graphGridMajor}, {"graphSnap", s.graphSnap}, {"wireStraight", s.wireStraight}, {"pvHideCc", s.pvHideCc}, {"threads", s.threads}, {"laneWrap", s.laneWrap}, {"sliceSensitivity", s.sliceSensitivity}, {"sliceMinGap", s.sliceMinGap}, {"sliceReplace", s.sliceReplace}, {"sliceWhole", s.sliceWhole},
-               {"waveHideLoop", s.waveHideLoop}, {"waveHideSel", s.waveHideSel}, {"waveHideSus", s.waveHideSus}, {"hexMode", s.hexMode}, {"sampleAskMB", s.sampleAskMB}, {"recentFiles", s.recentFiles}, {"sampleBookmarks", s.sampleBookmarks}, {"tickLines", s.tickLines}, {"tickSnap", s.tickSnap}, {"demosFolder", s.demosFolder}, {"chordLog", s.chordLog}, {"chordLogFolder", s.chordLogFolder}};
+               {"waveHideLoop", s.waveHideLoop}, {"waveHideSel", s.waveHideSel}, {"waveHideSus", s.waveHideSus}, {"hexMode", s.hexMode}, {"sampleAskMB", s.sampleAskMB}, {"recentFiles", s.recentFiles}, {"sampleBookmarks", s.sampleBookmarks}, {"tickLines", s.tickLines}, {"tickSnap", s.tickSnap}, {"demosFolder", s.demosFolder}, {"drumStore", s.drumStore}, {"chordLog", s.chordLog}, {"chordLogFolder", s.chordLogFolder}};
   if (!s.chordTaste.empty()) data["chordTaste"] = Json::parse(s.chordTaste, nullptr, false);
   std::ofstream(path, std::ios::trunc) << data.dump(1) << "\n";
 }
@@ -156,7 +152,9 @@ void resetSettings() {
   const std::string demos = gSettings.demosFolder;                       // ...and where the demo songs are
   const std::string taste = gSettings.chordTaste;                        // ...and what the chord builder learned
   const std::string logFolder = gSettings.chordLogFolder;                // ...and where the chord log is
+  const std::string drums = gSettings.drumStore;                         // ...and where the extracted drums are
   gSettings = Settings();
+  gSettings.drumStore = drums;
   gSettings.recentFiles = recent;
   gSettings.sampleBookmarks = marked;
   gSettings.chordTaste = taste;

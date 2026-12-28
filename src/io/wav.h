@@ -1,6 +1,8 @@
-// Stereo sound files: written as 32-bit float (what the reference renders are), read from 16, 24 or 32-bit float WAVs.
+// Stereo sound files: written as 32-bit float (what the reference renders are), read from 8, 16, 24 and 32-bit
+// and 32-bit float WAVs.
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -16,9 +18,13 @@ struct StereoAudio {
 
 // Throws std::runtime_error when the file cannot be read or is not a WAV this reads. A mono file fills both sides.
 StereoAudio readWav(const std::string& path);
+StereoAudio readWavFile(const std::filesystem::path& path);   // (the same, for a name in any alphabet)
 
 // 32-bit float, no clipping.
 void writeWav(const std::string& path, const StereoAudio& audio);
+
+// 24-bit, as sample files usually are; one channel when both sides are the same. Clips beyond full scale.
+std::vector<unsigned char> wav24Bytes(const StereoAudio& audio);
 
 // How two renders differ.
 struct AudioDifference {

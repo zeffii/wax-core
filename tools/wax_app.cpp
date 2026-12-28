@@ -531,6 +531,12 @@ void drawFrame(Session* session, const Options& options, const std::string& stat
     else { player.ring().push({LiveCommand::Play, std::max(0, session->pausedAt), 1}); session->pausedAt = -1; }
   }
   app::drawTutorialWindow(session->tutorial);
+  {
+    const app::DrumWindowResult wanted = app::drawDrumWindow(gDrums);
+    if (wanted.chooseLoops) gRequest = DialogRequest::DrumLoops;
+    if (wanted.chooseStore) gRequest = DialogRequest::DrumStore;
+    if (!wanted.show.empty()) { app::showSampleFolder(session->sampleBrowser, wanted.show); session->screen = Screen::Sample; }
+  }
   app::drawPatternCodeWindow(session->patternCode, doc, player.engine());
   {   // the Chord Palette (native only): Ctrl+Alt+C opens and closes it over the Pattern screen
     app::ChordPalette& palette = session->chordPalette;
@@ -1098,7 +1104,7 @@ int main(int argc, char** argv) {
       static const SDL_DialogFileFilter wavFilter[] = {{"WAV audio", "wav"}};
       static DialogKind saveKind = DialogKind::Save, exportKind = DialogKind::Export, mp4Kind = DialogKind::ExportMp4;
       static const SDL_DialogFileFilter mp4Filter[] = {{"MP4 video", "mp4"}};
-      static DialogKind demosKind = DialogKind::DemosFolder, chordLogKind = DialogKind::ChordLogFolder;
+      static DialogKind demosKind = DialogKind::DemosFolder, chordLogKind = DialogKind::ChordLogFolder, drumLoopsKind = DialogKind::DrumLoops, drumStoreKind = DialogKind::DrumStore;
       static DialogKind instExportKind = DialogKind::InstrumentExport, instImportKind = DialogKind::InstrumentImport;
       static const SDL_DialogFileFilter instFilter[] = {{"Wax instruments", "waxi"}, {"All files", "*"}};
       if (gRequest == DialogRequest::Open) SDL_ShowOpenFileDialog(dialogDone, nullptr, window, openFilters, 2, nullptr, false);
@@ -1111,6 +1117,13 @@ int main(int argc, char** argv) {
         static std::string startIn;   // (kept alive while the dialog is open)
         startIn = app::chordLogFolder();
         SDL_ShowOpenFolderDialog(dialogDone, &chordLogKind, window, startIn.empty() ? nullptr : startIn.c_str(), false);
+      }
+      else if (gRequest == DialogRequest::DrumLoops || gRequest == DialogRequest::DrumStore) {
+        static std::string startIn;   // (kept alive while the dialog is open)
+        const bool loops = gRequest == DialogRequest::DrumLoops;
+        const std::u8string from = (loops ? gDrums.loops : app::drumStore().parent_path()).u8string();
+        startIn.assign(from.begin(), from.end());
+        SDL_ShowOpenFolderDialog(dialogDone, loops ? &drumLoopsKind : &drumStoreKind, window, startIn.empty() ? nullptr : startIn.c_str(), false);
       }
       else if (session && gRequest == DialogRequest::InstrumentExport) {
         static std::string suggestion;   // (kept alive while the dialog is open)
@@ -1149,6 +1162,8 @@ int main(int argc, char** argv) {
           app::saveSettings();
           if (session) session->editStatus = "Demos folder: " + chosen;
         }
+        else if (kind == DialogKind::DrumLoops) { gDrums.loops = pathFromUtf8(chosen); gDrums.done = false; }
+        else if (kind == DialogKind::DrumStore) { app::settings().drumStore = chosen; app::saveSettings(); }
         else if (kind == DialogKind::ChordLogFolder) {
           app::settings().chordLogFolder = chosen;
           app::saveSettings();

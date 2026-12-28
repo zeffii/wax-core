@@ -76,6 +76,7 @@ struct Settings {
   std::string demosFolder;  // File > Demos: the folder of demo songs (empty: looked for next to the app and in a webtracker checkout)
   std::string chordTaste;   // the chord progression builder's learned taste (JSON text: weights and counts), one for every song
   bool chordLog = true;     // saving a song also writes its chords to the chord log, which the chord suggestions learn from (app/chord_log.h)
+  std::string drumStore;       // where extracted drums go (empty: "drums" in the preferences folder)
   std::string chordLogFolder;   // where the log is kept (empty: "chord-log" in the preferences folder); can be a git checkout
   std::vector<std::string> sampleBookmarks;   // folders the user marked in the sample browser, shown first there, in the order they were marked
   std::vector<std::string> recentFiles;   // the File menu's recent songs, newest first (at most kRecentMax)
@@ -84,6 +85,7 @@ struct Settings {
 };
 
 Settings& settings();
+std::string preferencesPath(const char* name);   // a file or folder of the preferences folder, or empty when there is none
 std::string chordLogFolder();   // the folder in use: the chosen one, or the one in the preferences folder (empty when there is none)
 void loadSettings();
 void saveSettings();
