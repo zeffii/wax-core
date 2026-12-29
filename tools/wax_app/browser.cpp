@@ -276,6 +276,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
         char text[16]; std::snprintf(text, sizeof text, "%d", voices);
         const int step = name == kMaster ? 0 : app::spinBox("##voices", text, 56 * scale);
         bool setup = false;
+        const bool voicesHeld = step && app::spinBoxHeld();
         if (step && voices + step >= 1 && voices + step <= 16) { voices += step; setup = true; }
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "tracks");
@@ -284,7 +285,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
           char tracks[16]; std::snprintf(tracks, sizeof tracks, "%d", current->noteColumns);
           const int more = app::spinBox("##tracks", tracks, 56 * scale);
           if (more && current->noteColumns + more >= 1 && current->noteColumns + more <= 8) {
-            doc.apply(std::make_unique<SetNoteColumns>(name, current->noteColumns + more));
+            doc.apply(std::make_unique<SetNoteColumns>(name, current->noteColumns + more), app::spinBoxHeld());
             const std::vector<std::string> problems = syncLanes(doc, player.engine());
             session->editStatus = problems.empty() ? std::string() : problems.front();
           }
@@ -297,7 +298,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
           const int more = app::spinBox("##tune", tuneText, 56 * scale);
           const int next = current->graph.tune + more * (ImGui::GetIO().KeyShift ? 12 : 1);   // (Shift: an octave a step)
           if (more && next >= -48 && next <= 48) {
-            doc.apply(std::make_unique<SetInstrumentTune>(name, next));
+            doc.apply(std::make_unique<SetInstrumentTune>(name, next), app::spinBoxHeld());
             const std::vector<std::string> problems = syncGraphs(doc, player.engine());
             session->editStatus = problems.empty() ? std::string() : problems.front();
           }
@@ -308,12 +309,12 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
           ImGui::SameLine();
           char previewText[16]; std::snprintf(previewText, sizeof previewText, "%d", current->previewMs);
           const int more = app::spinBox("##previewms", previewText, 72 * scale);
-          if (more && current->previewMs + more * 250 >= 0 && current->previewMs + more * 250 <= 10000) doc.apply(std::make_unique<SetInstrumentPreview>(name, current->previewMs + more * 250));
+          if (more && current->previewMs + more * 250 >= 0 && current->previewMs + more * 250 <= 10000) doc.apply(std::make_unique<SetInstrumentPreview>(name, current->previewMs + more * 250), app::spinBoxHeld());
         }
         bool sleeps = !never;
         if (app::checkbox("sleep when quiet", &sleeps)) { never = !sleeps; setup = true; }
         if (setup) {
-          doc.apply(std::make_unique<SetInstrumentSetup>(name, voices, never));
+          doc.apply(std::make_unique<SetInstrumentSetup>(name, voices, never), voicesHeld);
           const std::vector<std::string> problems = syncGraphs(doc, player.engine());
           session->editStatus = problems.empty() ? std::string() : problems.front();
         }

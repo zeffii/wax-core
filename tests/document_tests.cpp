@@ -487,6 +487,30 @@ WAX_TEST("document", testSongSettings) {
   std::printf("ok: song settings\n");
 }
 
+// A spin box's arrow held down is many edits: one undo takes them all back, with whatever they cut away.
+WAX_TEST("document", testHeldArrowIsOneUndo) {
+  wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/dvii.wax"));
+  const std::string before = wax::serializeProject(doc.project());
+  const std::string machine = doc.project().instruments.back().id;
+  const int length = doc.project().song.length, tracks = doc.project().instruments.back().noteColumns;
+  const auto hold = [&](auto makeEdit, const char* what) {
+    for (int i = 1; i <= 3; i++) doc.apply(makeEdit(i), i > 1);
+    check(wax::serializeProject(doc.project()) != before, what);
+    const std::string after = wax::serializeProject(doc.project());
+    doc.undo();
+    check(wax::serializeProject(doc.project()) == before, what);
+    doc.redo();
+    check(wax::serializeProject(doc.project()) == after, what);
+    doc.undo();
+  };
+  hold([&](int i) { return std::make_unique<wax::SetSongLength>(length / 16 * 16 - i * 16); }, "song length held");
+  hold([&](int i) { return std::make_unique<wax::SetInstrumentTune>(machine, i); }, "tune held");
+  hold([&](int i) { return std::make_unique<wax::SetInstrumentPreview>(machine, 1000 + i * 250); }, "preview time held");
+  hold([&](int i) { return std::make_unique<wax::SetInstrumentSetup>(machine, 9 + i, false); }, "voices held");
+  hold([&](int i) { return std::make_unique<wax::SetNoteColumns>(machine, tracks <= 4 ? tracks + i : tracks - i); }, "tracks held");
+  std::printf("ok: held arrow is one undo\n");
+}
+
 WAX_TEST("document", testTempoSurvivesPlay) {
   wax::Document doc(wax::loadProject(std::string(WAX_TEST_SONGS) + "/dvii.wax"));
   wax::Engine engine(doc.project(), 44100);

@@ -55,8 +55,13 @@ bool flatButton(const char* label, bool enabled = true, ImU32 colour = 0);
 void helpMark(const char* text);
 
 // A spin box: the value in an inset box with a pair of small arrows stacked at its right edge, as in a classic number field. The caller
-// formats the value. Returns +1 or -1 when an arrow is clicked (the mouse wheel over the box counts too), else 0.
+// formats the value. Returns +1 or -1 when an arrow is clicked (the mouse wheel over the box counts too), else 0. An arrow held down goes on
+// stepping by itself after kHoldDelay, faster and faster (never more than one step a frame, so a limit the caller checks is never jumped over);
+// it waits while the pointer is off the arrow.
 int spinBox(const char* id, const char* text, float width);
+// Whether the step the last spinBox returned came from holding, not from the click: pass it on as an edit's `foldIntoPrevious`, so a whole
+// hold is one undo step.
+bool spinBoxHeld();
 
 // A translucent area (under a curve, say) filled without the faint lines along the seams of its triangles: ImGui cuts a concave outline into
 // triangles and antialiases the edge of each, so where two share an edge a see-through colour shows a thin line. Here the fill is not

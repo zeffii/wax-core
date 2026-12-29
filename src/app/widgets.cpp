@@ -167,6 +167,27 @@ bool checkbox(const char* label, bool* value) {
   return changed;   // (the row is a little shorter than a full-size tick box's; moving the cursor on instead would need an item to grow the window)
 }
 
+namespace {
+
+constexpr float kHoldDelay = 0.7f;                         // seconds an arrow is held before it steps by itself
+constexpr float kHoldFirstRate = 8, kHoldTopRate = 60;     // steps a second: at first (doubling every second), and at most
+bool gSpinHeld = false;                                    // the last spinBox's step came from holding
+
+// Whether the held arrow drawn last steps this frame. One mouse holds one arrow, so one count does for all of them.
+bool holdSteps() {
+  static float due = 1;   // the part of a step that has built up
+  const float held = ImGui::GetIO().MouseDownDuration[ImGuiMouseButton_Left] - kHoldDelay;
+  if (held < 0) { due = 1; return false; }   // (full, so the first step comes the moment the delay is over)
+  due += std::min(kHoldTopRate, kHoldFirstRate * std::exp2(held)) * ImGui::GetIO().DeltaTime;
+  if (due < 1) return false;
+  due = std::min(due - 1, 1.0f);   // (after a slow frame it does not rush to catch up)
+  return true;
+}
+
+}  // namespace
+
+bool spinBoxHeld() { return gSpinHeld; }
+
 int spinBox(const char* id, const char* text, float width) {
   const float scale = ImGui::GetStyle().FontScaleDpi;
   const float h = ImGui::GetFrameHeight(), arrowW = 14 * scale;
@@ -175,16 +196,21 @@ int spinBox(const char* id, const char* text, float width) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 split(max.x - arrowW, (min.y + max.y) / 2);
   int step = 0;
+  gSpinHeld = false;
+  const auto arrow = [&](int direction) {   // the arrow just made: a click steps at once, holding it repeats
+    if (ImGui::IsItemClicked()) step = direction;
+    else if (ImGui::IsItemActive() && ImGui::IsItemHovered() && holdSteps()) { step = direction; gSpinHeld = true; }
+  };
   ImGui::InvisibleButton("box", ImVec2(width - arrowW, h));
   if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) step = ImGui::GetIO().MouseWheel > 0 ? 1 : -1;
   ImGui::SameLine(0, 0);
   ImGui::InvisibleButton("up", ImVec2(arrowW, h / 2));
   const bool upHot = ImGui::IsItemHovered(), upDown = ImGui::IsItemActive();
-  if (ImGui::IsItemClicked()) step = 1;
+  arrow(1);
   ImGui::SetCursorScreenPos(ImVec2(split.x, split.y));
   ImGui::InvisibleButton("down", ImVec2(arrowW, h / 2));
   const bool downHot = ImGui::IsItemHovered(), downDown = ImGui::IsItemActive();
-  if (ImGui::IsItemClicked()) step = -1;
+  arrow(-1);
   const float r = cornerRadius(3 * scale);
   dl->AddRectFilled(min, max, kField, r);
   if (themeIsSkin()) dl->AddRectFilled(min, ImVec2(split.x, max.y), kSheet);   // the value on a small screen of its own

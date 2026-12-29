@@ -176,6 +176,12 @@ public:
   void apply(Project& project) override;
   void revert(Project& project) override;
   std::string label() const override { return "Voices and sleep of " + instrument_; }
+  bool absorb(const Edit& next) override {   // (a held arrow: one undo step)
+    const auto* other = dynamic_cast<const SetInstrumentSetup*>(&next);
+    if (!other || other->instrument_ != instrument_) return false;
+    voices_ = other->voices_; neverSleeps_ = other->neverSleeps_;
+    return true;
+  }
   std::string graphInstrument() const override { return instrument_; }
 
 private:
@@ -191,6 +197,12 @@ public:
   void apply(Project& project) override;
   void revert(Project& project) override;
   std::string label() const override { return "Tune of " + instrument_; }
+  bool absorb(const Edit& next) override {   // (a held arrow: one undo step)
+    const auto* other = dynamic_cast<const SetInstrumentTune*>(&next);
+    if (!other || other->instrument_ != instrument_) return false;
+    semitones_ = other->semitones_;
+    return true;
+  }
   std::string graphInstrument() const override { return instrument_; }
 
 private:
@@ -205,6 +217,12 @@ public:
   void apply(Project& project) override;
   void revert(Project& project) override;
   std::string label() const override { return "Preview time of " + instrument_; }
+  bool absorb(const Edit& next) override {   // (a held arrow: one undo step)
+    const auto* other = dynamic_cast<const SetInstrumentPreview*>(&next);
+    if (!other || other->instrument_ != instrument_) return false;
+    milliseconds_ = other->milliseconds_;
+    return true;
+  }
 
 private:
   std::string instrument_;
@@ -299,6 +317,12 @@ public:
   void apply(Project& project) override;
   void revert(Project& project) override;
   std::string label() const override { return "Tracks of " + instrument_; }
+  bool absorb(const Edit& next) override {   // (a held arrow: one undo step)
+    const auto* other = dynamic_cast<const SetNoteColumns*>(&next);
+    if (!other || other->instrument_ != instrument_) return false;
+    columns_ = other->columns_;
+    return true;
+  }
   bool allLanes() const override { return true; }
 
 private:
@@ -989,6 +1013,12 @@ public:
   void apply(Project& project) override;
   void revert(Project& project) override;
   std::string label() const override { return "Song length"; }
+  bool absorb(const Edit& next) override {   // (a held arrow: one undo step)
+    const auto* other = dynamic_cast<const SetSongLength*>(&next);
+    if (!other) return false;
+    ticks_ = other->ticks_;
+    return true;
+  }
   bool allLanes() const override { return true; }
   bool songLoop() const override { return true; }
 

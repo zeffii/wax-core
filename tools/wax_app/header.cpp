@@ -222,7 +222,7 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave) {
       return player.engine().registry().slotOf(address) >= 0 ? player.engine().registry().get(address) : spec->def;
     };
     auto setTempo = [&](const char* param, double value) {
-      doc.apply(std::make_unique<SetParam>("master", "m", param, value), false);
+      doc.apply(std::make_unique<SetParam>("master", "m", param, value), app::spinBoxHeld());
       syncParams(doc, player.engine());
     };
     char text[32];
@@ -234,12 +234,12 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave) {
     std::snprintf(text, sizeof text, "%2d", static_cast<int>(tpb));
     if (const int d = stepper("lcd_tpb", "tpb", text, 1)) setTempo("tpb", std::clamp(tpb + d, 1.0, 24.0));
     std::snprintf(text, sizeof text, "%2d", song.beatsPerBar);
-    if (const int d = stepper("lcd_bar", "bar", text, 1)) doc.apply(std::make_unique<SetBeatsPerBar>(std::clamp(song.beatsPerBar + d, 1, 16)), false);
+    if (const int d = stepper("lcd_bar", "bar", text, 1)) doc.apply(std::make_unique<SetBeatsPerBar>(std::clamp(song.beatsPerBar + d, 1, 16)), app::spinBoxHeld());
     const int seconds = static_cast<int>(song.length * 60.0 / std::max(1, song.ticksPerBeat) / std::max(20.0, song.bpm));
     std::snprintf(text, sizeof text, "%d", song.length);
     if (const int d = stepper("lcd_len", "len", text, 16)) {   // a row (16 ticks) a click
       if (song.length + d >= 16 && song.length + d <= 65536) {
-        doc.apply(std::make_unique<SetSongLength>(song.length + d), false);
+        doc.apply(std::make_unique<SetSongLength>(song.length + d), app::spinBoxHeld());
         syncLanes(doc, player.engine());
         syncLoop(doc, player.engine());
       }
