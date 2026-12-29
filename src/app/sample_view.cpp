@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <stdexcept>
 
 #include "app/config.h"
@@ -565,7 +566,7 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
   for (const bool sus : {false, true}) {
     ImGui::BeginGroup();
     const int base = sus ? kSusOn : kLoopOn;
-    const ImU32 colour = sus ? kSusColour : kLoopColour;
+    const ImU32 colour = writingInk(sus ? kSusColour : kLoopColour);
     fieldRow(base, sus ? "sustain" : "loop", loopActive(s, sus) ? "on" : "off", loopActive(s, sus) ? colour : kDimText);
     fieldRow(base + 1, "start", framesText(base + 1), colour);
     fieldRow(base + 2, "end", framesText(base + 2), colour);
@@ -622,6 +623,8 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
   const auto frameToX = [&](double f) { return origin.x + static_cast<float>((f - span.from) / (span.to - span.from)) * size.x; };
   const auto xToFrame = [&](float x) { return static_cast<int>(std::lround(span.from + std::clamp((x - origin.x) / size.x, 0.0f, 1.0f) * (span.to - span.from))); };
   ImDrawList* draw = ImGui::GetWindowDrawList();
+  std::optional<ScreenInk> ink(std::in_place);
+  if (themeIsSkin()) draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), kSheet);
   draw->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
   const float mid = origin.y + size.y / 2;
   draw->AddLine(ImVec2(origin.x, mid), ImVec2(origin.x + size.x, mid), dimAlpha(60));
@@ -708,6 +711,8 @@ bool drawSampleScreen(SampleView& v, Document& document, Preview& preview, Recor
   }
   draw->AddLine(ImVec2(frameToX(v.head), origin.y), ImVec2(frameToX(v.head), origin.y + size.y), textAlpha(150));
   draw->PopClipRect();
+  sunkenEdge(draw, origin, ImVec2(origin.x + size.x, origin.y + size.y));
+  ink.reset();
 
   // ---- the mouse on the waveform ----
   const auto nearestSlice = [&](float x, float within) {

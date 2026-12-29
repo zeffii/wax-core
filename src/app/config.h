@@ -46,6 +46,7 @@ struct Settings {
   bool minimapLengths = true, minimapCaps = true, minimapParams = true;   // the picture's note lengths, note off / cut marks, parameter strip
   std::vector<std::string> pinnedMachines;   // the machines whose parameter windows are kept open (the web's floatPins); one that is not in the song is skipped
   std::string uiFont = "plex";     // the UI's typeface: "proggy" or "plex" (IBM Plex Mono)
+  bool skinFont = true;             // a skin ("khaki") is drawn in its own typeface, not in uiFont
   bool sampleStrip = true;     // the Instrument screen's strip of sample pictures (graph toolbar)
   bool codeTimeline = true;    // the code lane editor shows its timeline under the code
   bool delayComp = true;       // delay compensation (as the web's Config, Playing): quicker paths wait for the slowest

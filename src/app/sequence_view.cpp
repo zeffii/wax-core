@@ -1,10 +1,13 @@
 #include "app/sequence_view.h"
+
+#include "imgui_internal.h"
 #include "seq/loop.h"
 #include "seq/automation.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <vector>
 
 #include "app/pattern_colour.h"
@@ -437,6 +440,7 @@ SequenceClick drawSequenceView(const Project& project, const SequenceState& stat
     draw->AddRectFilled(ImVec2(at.x, at.y + g.headHeight), ImVec2(at.x + size.x, at.y + size.y), kSheet);
   }
   frameCurves(curves, project, g, state.selectedLane);
+  std::optional<ScreenInk> ink(std::in_place);   // the sheet is a screen, the lane heads are not
 
   // the click target covers the whole sheet
   ImGui::SetCursorScreenPos(g.origin);
@@ -451,8 +455,13 @@ SequenceClick drawSequenceView(const Project& project, const SequenceState& stat
   drawLanes(draw, g, project, curves, state, pictures);
   if (!strip.over) result.curve = curves.interact(targets);
   drawPlayhead(draw, g, state);
+  ink.reset();
   drawHead(draw, g, project, state.selectedLane);
-  if (strip.shown) drawOverview(draw, g, strip, project, state);
+  {   // the screen's edge, under the heads and beside the scroll bars
+    const ImRect inner = ImGui::GetCurrentWindow()->InnerRect;
+    sunkenEdge(draw, ImVec2(inner.Min.x, inner.Min.y + g.headHeight), inner.Max);
+  }
+  if (strip.shown) { const ScreenInk overviewInk; drawOverview(draw, g, strip, project, state); }
   ImGui::EndChild();
   return result;
 }

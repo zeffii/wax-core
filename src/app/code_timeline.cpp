@@ -93,6 +93,8 @@ void drawTimeline(const std::vector<TimelineRow>& rows, int ticks, int barTicks,
   ImFont* font = ImGui::GetFont();
   const float textSize = 10 * scale, left = at.x + label, right = at.x + size.x - 2 * scale, bottom = at.y + size.y - gap;
   const auto xOf = [&](double tick) { return left + static_cast<float>(tick / ticks) * (right - left); };
+  const ScreenInk ink;
+  if (themeIsSkin()) dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), kSheet);
   dl->PushClipRect(at, ImVec2(at.x + size.x, at.y + size.y), true);
 
   // the rows' beds and names

@@ -194,6 +194,7 @@ HeaderState drawHeader(Session* session, bool& follow, bool& requestSave) {
   {   // the project name: it is the file name when you save
     if (!session->nameFocused) std::snprintf(session->projectName, sizeof session->projectName, "%s", song.name.c_str());
     ImGui::SetNextItemWidth(150 * ImGui::GetStyle().FontScaleDpi);
+    const app::ScreenInk ink;
     ImGui::InputTextWithHint("##projectname", "untitled", session->projectName, sizeof session->projectName);
     session->nameFocused = ImGui::IsItemActive();
     if (ImGui::IsItemDeactivatedAfterEdit() && session->projectName != song.name) doc.apply(std::make_unique<SetSongName>(session->projectName));

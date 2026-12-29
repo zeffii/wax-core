@@ -46,14 +46,17 @@ ToolbarBox toolbarBox(ImVec2 areaMin, ImVec2 areaMax, float scale, int switches)
 void drawToolbar(ImDrawList* dl, const ToolbarBox& box, const std::vector<ToolbarSwitch>& switches, float scale, bool active) {
   if (box.max.x <= box.min.x) return;
   const ImVec2 mouse = ImGui::GetIO().MousePos;
-  dl->AddRectFilled(box.min, box.max, withAlpha(kPanel, 235), 5 * scale);
-  dl->AddRect(box.min, box.max, lineAlpha(160), 5 * scale);
+  dl->AddRectFilled(box.min, box.max, withAlpha(kPanel, 235), cornerRadius(5 * scale));
+  if (themeIsSkin()) raisedEdge(dl, box.min, box.max);
+  else dl->AddRect(box.min, box.max, lineAlpha(160), 5 * scale);
   for (std::size_t i = 0; i < switches.size(); i++) {
     const ToolbarSwitch& sw = switches[i];
     const ImVec2 lo(box.min.x + (kPad + static_cast<float>(i) * (kButton + kGap)) * scale, box.min.y + kPad * scale), hi(lo.x + kButton * scale, lo.y + kButton * scale);
     const bool on = sw.isOn(), over = active && mouse.x >= lo.x && mouse.x <= hi.x && mouse.y >= lo.y && mouse.y <= hi.y;
-    if (on) dl->AddRectFilled(lo, hi, accentAlpha(48), 3 * scale);
-    if (over) dl->AddRect(lo, hi, accentAlpha(160), 3 * scale);
+    if (on) dl->AddRectFilled(lo, hi, accentAlpha(48), cornerRadius(3 * scale));
+    if (on) sunkenEdge(dl, lo, hi);
+    else raisedEdge(dl, lo, hi);
+    if (over) dl->AddRect(lo, hi, accentAlpha(160), cornerRadius(3 * scale));
     const float unit = kButton * scale * 0.6f / 16;   // the icon fills about 60% of the button
     sw.icon(dl, ImVec2(lo.x + (kButton * scale - 16 * unit) / 2, lo.y + (kButton * scale - 16 * unit) / 2), unit, on ? kAccent : kDimText);
     if (over) {

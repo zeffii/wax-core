@@ -17,6 +17,32 @@ void setTheme(int index);
 bool setThemeByName(const char* name);
 // True when the current theme has a light background.
 bool themeIsLight();
+
+// A skin is a theme that goes further than colours: square corners, bevelled edges, its own typeface (fonts.h), and dark "screens" set into
+// light panels, with an ink of their own. "khaki" is the one there is (theme.cpp, kSkins). On a plain theme everything below does nothing,
+// so a view can call it without asking which it is.
+bool themeIsSkin();
+
+// While one of these lives, the colours below and ImGui's text and field colours are the skin's screen ones: make one just before drawing
+// what stands on kSheet (a grid, a wave, a value in its box). A PushStyleColor made while it lives must be popped before it goes.
+class ScreenInk {
+ public:
+  ScreenInk();
+  ~ScreenInk();
+  ScreenInk(const ScreenInk&) = delete;
+  ScreenInk& operator=(const ScreenInk&) = delete;
+
+ private:
+  bool changed_ = false;
+};
+
+// The skin's bevels, one line wide, just inside the box: a raised one is a button or a panel, a sunken one holds a screen or a value.
+void raisedEdge(ImDrawList* dl, ImVec2 min, ImVec2 max);
+void sunkenEdge(ImDrawList* dl, ImVec2 min, ImVec2 max);
+// A corner's radius: as given on the plain themes, square on a skin.
+float cornerRadius(float radius);
+// A fixed colour made for a dark ground (the pale blue of a loop, say), for writing with: as it is, or much darker on a skin's panels.
+ImU32 writingInk(ImU32 colour);
 // The caret on a note: a yellowish green, the same in every theme (a darker one on the light themes), so it stands apart from the accent
 // colours, slate's teal too.
 inline ImU32 noteCaretColour() { return themeIsLight() ? IM_COL32(20, 125, 20, 255) : IM_COL32(125, 240, 50, 255); }

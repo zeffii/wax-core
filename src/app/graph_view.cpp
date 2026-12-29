@@ -645,9 +645,10 @@ bool drawGraphView(GraphViewState& state, Document& doc, const std::string& inst
       dl->AddConcavePolyFilled(poly.data(), 6, flat);
       if (chosen) dl->AddPolyline(poly.data(), 6, kAccent, ImDrawFlags_Closed, lineWidth);
     } else {
-      const float rounding = (t.shape == TileShape::Rounded ? 10.0f : 2.0f) * scale;
+      const float rounding = cornerRadius((t.shape == TileShape::Rounded ? 10.0f : 2.0f) * scale);
       dl->AddRectFilled(t.min, t.max, kBg, rounding);
       dl->AddRectFilled(t.min, t.max, flat, rounding);
+      raisedEdge(dl, t.min, t.max);
       if (chosen) dl->AddRect(t.min, t.max, kAccent, rounding, 0, lineWidth);
     }
     // the name sits above the shape (a route dot shows it only when chosen)

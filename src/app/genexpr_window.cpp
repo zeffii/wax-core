@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 
 #include "app/config.h"
@@ -178,11 +179,13 @@ bool drawGenExprWindow(GenExprWindow& w, Document& doc, const Engine&) {
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.95f * settings().codeText);
     const ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackCharFilter | ImGuiInputTextFlags_CallbackAlways;
     const ImGuiID codeId = ImGui::GetID("##code");
+    std::optional<ScreenInk> ink(std::in_place);
     ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));   // the text is drawn again, coloured, just after
     ImGui::PushStyleColor(ImGuiCol_InputTextCursor, kText);
     const bool edited = ImGui::InputTextMultiline("##code", w.buffer.data(), w.buffer.size(), ImVec2(-1, boxHeight), flags, editCallback, &w);
     ImGui::PopStyleColor(2);
     drawColouredCode(codeId, "##code", w.buffer.data());
+    ink.reset();
     ImGui::PopFont();
     if (edited || !chosen.empty()) w.changedAt = ImGui::GetTime() - (chosen.empty() ? 0 : kFollowSeconds);   // (a template applies at once)
 

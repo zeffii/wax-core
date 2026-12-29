@@ -72,6 +72,8 @@ void codeTextSizeKeys(bool hasKeyboard);
 void pushLiftedGround();
 void popLiftedGround();
 void drawHatchedShadow();
+// A skin's bevel round the window being drawn (after Begin); nothing on a plain theme.
+void drawRaisedWindow();
 
 // The text of a window to read in (the tutorial, the help windows): bigger than the rest by settings().helpText, which Ctrl+wheel over the
 // window changes. Between Begin and End, around the window's contents.

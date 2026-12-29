@@ -64,7 +64,9 @@ bool button(const char* id, const char* text, bool on, float width, float scale)
   const bool hovered = ImGui::IsItemHovered();
   const ImU32 edge = on || hovered ? kAccent : kLine;
   if (on) draw->AddRectFilled(at, ImVec2(at.x + width, at.y + height), kAccent);
-  draw->AddRect(at, ImVec2(at.x + width, at.y + height), edge);
+  if (!themeIsSkin()) draw->AddRect(at, ImVec2(at.x + width, at.y + height), edge);
+  else if (on) sunkenEdge(draw, at, ImVec2(at.x + width, at.y + height));
+  else raisedEdge(draw, at, ImVec2(at.x + width, at.y + height));
   const float w = ImGui::CalcTextSize(text).x;
   draw->AddText(ImVec2(at.x + (width - w) * 0.5f, at.y + scale), on ? kField : kText, text);
   return ImGui::IsItemClicked();
@@ -231,7 +233,8 @@ bool drawMixer(MixerState& state, Document& doc, Engine& engine, const std::stri
         cx.setParam(lane.instrument, out->id, "gain", kGainDefault, false);
       }
       const double shown = current(engine, base + "gain", gain);
-      draw->AddRectFilled(ImVec2(track.x + 4 * scale, track.y), ImVec2(track.x + trackWidth - 4 * scale, track.y + trackHeight), dimAlpha(26));
+      draw->AddRectFilled(ImVec2(track.x + 4 * scale, track.y), ImVec2(track.x + trackWidth - 4 * scale, track.y + trackHeight), themeIsSkin() ? kSheet : dimAlpha(26));
+      sunkenEdge(draw, ImVec2(track.x + 4 * scale, track.y), ImVec2(track.x + trackWidth - 4 * scale, track.y + trackHeight));
       for (const int db : kMajorDb) {
         const float y = track.y + trackHeight * static_cast<float>(1 - posOfDb(db));
         draw->AddLine(ImVec2(track.x + trackWidth - 5 * scale, y), ImVec2(track.x + trackWidth, y), textAlpha(db == 0 ? 140 : 100));
@@ -259,6 +262,12 @@ bool drawMixer(MixerState& state, Document& doc, Engine& engine, const std::stri
         if (held >= 1.0f && inMix) draw->AddCircleFilled(ImVec2(track.x + trackWidth * 0.5f, track.y - 4 * scale), 2.5f * scale, IM_COL32(226, 90, 74, 255));
       }
       const float capY = track.y + trackHeight * static_cast<float>(1 - posOfGain(shown));
+      if (themeIsSkin()) {   // a block to take hold of, as wide as the track
+        const ImVec2 lo(track.x + scale, capY - 5 * scale), hi(track.x + trackWidth - scale, capY + 5 * scale);
+        draw->AddRectFilled(lo, hi, kField);
+        raisedEdge(draw, lo, hi);
+        draw->AddRectFilled(ImVec2(lo.x + 3 * scale, capY - 0.5f * scale), ImVec2(hi.x - 3 * scale, capY + 0.5f * scale), ImGui::IsItemActive() ? kWarm : kAccent);
+      } else
       draw->AddRectFilled(ImVec2(track.x + scale, capY - scale), ImVec2(track.x + trackWidth - scale, capY + scale), ImGui::IsItemActive() ? kWarm : kAccent);
 
       // the switches down the right of the track

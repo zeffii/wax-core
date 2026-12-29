@@ -195,6 +195,7 @@ void drawConfigScreen(FrameContext& f) {
       ImGui::EndCombo();
     }
     page.endRow();
+    if (app::themeIsSkin()) toggle("Skin's own typeface", "The skin's DOS screen letters; off, it uses the UI font above.", cfg.skinFont);
     toggle("Panel borders", "Floating parameter panels get a faint border.", cfg.panelBorders);
   }
   page.endSection();

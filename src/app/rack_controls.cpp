@@ -34,6 +34,8 @@ void strokeArc(ImDrawList* dl, ImVec2 centre, float radius, float from, float to
 
 RackColours rackColours() {
   const ImU32 white = IM_COL32(255, 255, 255, 255), black = IM_COL32(0, 0, 0, 255);
+  if (themeIsSkin() && themeIsLight())   // the skin's panels: brown plates, cream caps
+    return {kPanel, mixed(kPanel, white, 0.22f), kField, mixed(kBg, black, 0.42f), mixed(kPanel, white, 0.45f), mixed(kPanel, white, 0.4f), mixed(kBg, black, 0.25f)};
   if (themeIsLight())
     return {mixed(kBg, white, 0.38f), mixed(kBg, white, 0.6f), mixed(kBg, white, 0.72f), mixed(kBg, black, 0.3f), mixed(kBg, white, 0.85f), mixed(kBg, white, 0.75f), mixed(kBg, black, 0.18f)};
   return {mixed(kBg, kText, 0.085f), mixed(kBg, kText, 0.155f), mixed(kBg, black, 0.32f), mixed(kBg, black, 0.55f), mixed(kBg, kText, 0.25f), mixed(kBg, kText, 0.24f), mixed(kBg, kText, 0.3f)};
@@ -85,7 +87,8 @@ void drawWaveShape(ImDrawList* dl, ImVec2 centre, const std::string& name, ImU32
 
 void drawRackList(ImDrawList* dl, ImVec2 min, ImVec2 max, const std::string& name, const RackLook& look) {
   const float s = look.scale;
-  dl->AddRectFilled(min, max, rackColours().well, 3 * s);
+  dl->AddRectFilled(min, max, rackColours().well, cornerRadius(3 * s));
+  sunkenEdge(dl, min, max);
   const float y = std::floor((min.y + max.y - ImGui::GetTextLineHeight()) / 2);
   dl->PushClipRect(min, ImVec2(max.x - 13 * s, max.y), true);
   dl->AddText(ImVec2(min.x + 5 * s, y), look.off ? kDimText : look.column ? kWarm : kText, name.c_str());
@@ -100,7 +103,7 @@ void drawRackPlate(ImDrawList* dl, ImVec2 min, ImVec2 max, float headerHeight, f
     colours.face = mixed(colours.face, helperTint(), 0.08f);
     colours.header = mixed(colours.header, helperTint(), 0.18f);
   }
-  const float round = 5 * scale;
+  const float round = cornerRadius(5 * scale);
   dl->AddRectFilled(ImVec2(min.x, min.y + 1.5f * scale), ImVec2(max.x, max.y + 1.5f * scale), colours.edge, round);
   dl->AddRectFilled(min, max, colours.face, round);
   if (headerHeight > 0) {
@@ -108,9 +111,10 @@ void drawRackPlate(ImDrawList* dl, ImVec2 min, ImVec2 max, float headerHeight, f
     dl->AddRectFilled(ImVec2(min.x, min.y + headerHeight), ImVec2(max.x, min.y + headerHeight + 1), withAlpha(colours.edge, 150));
   }
   dl->AddRectFilled(ImVec2(min.x + round, min.y), ImVec2(max.x - round, min.y + 1), colours.highlight);
+  raisedEdge(dl, min, max);
 }
 
-void drawRackVeil(ImDrawList* dl, ImVec2 min, ImVec2 max, float scale) { dl->AddRectFilled(min, max, withAlpha(rackColours().face, 90), 5 * scale); }
+void drawRackVeil(ImDrawList* dl, ImVec2 min, ImVec2 max, float scale) { dl->AddRectFilled(min, max, withAlpha(rackColours().face, 90), cornerRadius(5 * scale)); }
 
 void drawRackLight(ImDrawList* dl, ImVec2 centre, bool on, float scale) {
   const RackColours colours = rackColours();

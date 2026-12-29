@@ -1,5 +1,8 @@
 // The Pattern screen.
 #include "wax_app/app_state.h"
+
+#include <optional>
+
 #include "app/song_overview.h"
 
 namespace wax::tool {
@@ -117,8 +120,11 @@ void drawPatternScreen(FrameContext& f) {
         marks.playTick = playing ? tick : -1;
         marks.viewFrom = result.viewFrom; marks.viewTo = result.viewTo;
         ImDrawList* draw = ImGui::GetWindowDrawList();
+        std::optional<app::ScreenInk> ink(std::in_place);
         draw->AddRectFilled(boxMin, boxMax, app::withAlpha(app::kBg, 215));   // (the grid shows faintly through)
         app::drawSongOverview(draw, boxMin, boxMax, doc.project(), marks, overviewScale);
+        app::sunkenEdge(draw, boxMin, boxMax);
+        ink.reset();   // (before the child window ends)
         ImGui::EndChild();
         // back to where the layout was, through an empty item (ImGui refuses a bare SetCursorPos at the end of a window): one
         // item-spacing above it, so the empty item's own spacing lands the cursor exactly where it was

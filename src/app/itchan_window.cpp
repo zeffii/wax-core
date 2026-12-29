@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <optional>
 
 #include "app/itchan_model.h"
 #include "app/theme.h"
@@ -129,7 +130,8 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##itwave", ImVec2(canvasW, canvasH));
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilled(origin, ImVec2(origin.x + canvasW, origin.y + canvasH), withAlpha(kText, 13));
+    std::optional<ScreenInk> ink(std::in_place);
+    draw->AddRectFilled(origin, ImVec2(origin.x + canvasW, origin.y + canvasH), themeIsSkin() ? kSheet : withAlpha(kText, 13));
     if (w.haveBank) {
       const int length = w.bank.frames();
       const itmodel::Range range = itmodel::rangeOf(data, w.slot, length);
@@ -186,6 +188,8 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
           draw->AddTriangleFilled(ImVec2(x - 5 * scale, topY), ImVec2(x + 5 * scale, topY), ImVec2(x, topY + 7 * scale), colour);
         }
       }
+
+      ink.reset();
 
       // the mouse
       const float grab = 7 * scale;
@@ -250,15 +254,15 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
         }
         ImGui::PopID();
       };
-      loopRow("loop", "loop", loops.loop, kLoopColour);
-      loopRow("sustain", "sus", loops.sus, kSusColour);
+      loopRow("loop", "loop", loops.loop, writingInk(kLoopColour));
+      loopRow("sustain", "sus", loops.sus, writingInk(kSusColour));
       if (it3) {   // how the width of the sustain loop follows the pitch of the note
         const itmodel::LoopInfo& sus = loops.sus;
         static const char* kModes[] = {"constant", "centre", "left", "right"};
         static const char* kKeys[] = {"", "center", "left", "right"};
         int mode = 0;
         for (int i = 0; i < 4; i++) if (sus.trackMode == kKeys[i]) mode = i;
-        ImGui::TextColored(colourOf(kSusColour), "sustain pitch");
+        ImGui::TextColored(colourOf(writingInk(kSusColour)), "sustain pitch");
         ImGui::SameLine(0, 10 * scale);
         ImGui::SetNextItemWidth(100 * scale);
         bool pitchChanged = false;
@@ -278,6 +282,8 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
       ImGui::SameLine();
       helpMark("Drag a dark edge: play a stretch.\nDrag a marker or a band: move a loop.\nDrag across the wave: make a loop (Shift: sustain).");
     } else if (!bankId.empty()) ImGui::TextColored(dim, "this sample cannot be read");
+    ink.reset();
+    sunkenEdge(draw, origin, ImVec2(origin.x + canvasW, origin.y + canvasH));
 
     // ---- the instrument side: the instrument, its note actions and its envelopes ----
     ImGui::Separator();
@@ -377,9 +383,9 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
         ImGui::SameLine(0, 10 * scale);
         ImGui::TextColored(on ? colourOf(kText) : dim, "%s pts", e ? std::to_string((*e)["pts"].size() / 2).c_str() : ".");
         ImGui::SameLine(0, 14 * scale);
-        ImGui::TextColored(colourOf(kLoopColour), "loop %s", rangeText(e, "ls", "le").c_str());
+        ImGui::TextColored(colourOf(writingInk(kLoopColour)), "loop %s", rangeText(e, "ls", "le").c_str());
         ImGui::SameLine(0, 14 * scale);
-        ImGui::TextColored(colourOf(kSusColour), "sust %s", rangeText(e, "ss", "se").c_str());
+        ImGui::TextColored(colourOf(writingInk(kSusColour)), "sust %s", rangeText(e, "ss", "se").c_str());
         ImGui::PopID();
       }
       const Json* env = envOf(w.envKind);
@@ -406,7 +412,9 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
       ImGui::InvisibleButton("##itenv", ImVec2(graphW, graphH));
       const float pl = 6 * scale, top = 14 * scale, bottom = 30 * scale, ew = graphW - 2 * pl, tall = graphH - top - bottom;
       ImDrawList* dl = ImGui::GetWindowDrawList();
-      dl->AddRectFilled(eo, ImVec2(eo.x + graphW, eo.y + graphH), withAlpha(kText, 13));
+      std::optional<ScreenInk> ink(std::in_place);
+      dl->AddRectFilled(eo, ImVec2(eo.x + graphW, eo.y + graphH), themeIsSkin() ? kSheet : withAlpha(kText, 13));
+      sunkenEdge(dl, eo, ImVec2(eo.x + graphW, eo.y + graphH));
       int span = 64;
       for (int k = 0; k < 3; k++) if (const Json* e = envOf(k)) { const Json& p = (*e)["pts"]; if (p.size() >= 2) span = std::max(span, static_cast<int>(std::ceil(p[p.size() - 2].get<int>() * 1.15))); }
       if (w.heldPoint >= 0 && w.heldSpan > 0) span = w.heldSpan;
@@ -465,6 +473,7 @@ bool drawItChanWindow(ItChanWindow& w, Document& doc, Engine& engine) {
         }
         for (int i = 1; i < n; i++) dl->AddLine(pointAt(*env, i - 1), pointAt(*env, i), withAlpha(kText, 255), 1.8f * scale);
         for (int i = 0; i < n; i++) dl->AddCircleFilled(pointAt(*env, i), (i == w.pending ? 5.0f : 3.5f) * scale, withAlpha(kText, 255));
+        ink.reset();
         // the mouse
         const ImVec2 mouse = ImGui::GetIO().MousePos;
         const float grab = 7 * scale;

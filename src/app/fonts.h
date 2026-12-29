@@ -1,7 +1,8 @@
 // The app's typefaces, one chosen in Config (UI font):
 //   ProggyVector (scalable Proggy, MIT; third_party/imgui/ProggyVector_Licence.txt), the first one;
 //   IBM Plex Mono (OFL; third_party/fonts/OFL-IBMPlexMono.txt), drawn as outlines from the start, so it spaces evenly when hinted.
-// Both are drawn through FreeType when the build has it, hinted onto the pixel grid so they stay sharp at every size.
+//   Unscii 16 (public domain; made by tools/make_pixel_font.py), a DOS screen's face, which a skin brings with it (theme.h) unless Config says not to.
+// All are drawn through FreeType when the build has it, hinted onto the pixel grid so they stay sharp at every size.
 #pragma once
 
 namespace wax::app {

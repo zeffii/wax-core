@@ -160,7 +160,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
       ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(app::kDimText), "lane");
       ImGui::SameLine();
       ImGui::SetNextItemWidth(110 * scale);
-      ImGui::InputText("##lanename", session->laneName, sizeof session->laneName);
+      { const app::ScreenInk ink; ImGui::InputText("##lanename", session->laneName, sizeof session->laneName); }
       std::vector<std::string> laneIds;
       for (const Lane& l : doc.project().lanes) laneIds.push_back(l.id);
       bool laneEdited = false;
@@ -334,7 +334,7 @@ void drawBrowser(FrameContext& f, const Lane* listed, app::PatternListResult& li
           };
           if (!session->renamingMachine) std::snprintf(session->machineName, sizeof session->machineName, "%s", name.c_str());
           ImGui::SetNextItemWidth(-1);
-          ImGui::InputText("##machinename", session->machineName, sizeof session->machineName);
+          { const app::ScreenInk ink; ImGui::InputText("##machinename", session->machineName, sizeof session->machineName); }
           session->renamingMachine = ImGui::IsItemActive();
           if (ImGui::IsItemDeactivatedAfterEdit() && name != session->machineName) attempt(std::make_unique<RenameInstrument>(name, session->machineName), session->machineName);
           if (app::textButton("Duplicate")) { const std::string copy = app::uniqueName(name, ids); attempt(std::make_unique<DuplicateInstrument>(name, copy), copy); }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 #include <set>
 
 #include "app/theme.h"
@@ -214,6 +215,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
     io.MouseWheel = 0;   // (the code does not scroll as well)
   }
   ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.95f * settings().codeText);
+  std::optional<ScreenInk> ink(std::in_place);
   ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_InputTextCursor, kText);
   if (p.wantFocus) { ImGui::SetKeyboardFocusHere(); p.wantFocus = false; }
@@ -278,6 +280,7 @@ bool drawCodePanel(CodePanel& p, Document& doc, const Engine& engine, const std:
     }
     dl->PopClipRect();
   }
+  ink.reset();
   ImGui::PopFont();
 
   // the text caret's place in the code while the box has the keyboard, or -1

@@ -91,12 +91,14 @@ float drawPictureColumn(ImDrawList* dl, PictureSize size, ImVec2 at, const Layou
   const float fit = std::clamp(layout.contentHeight / (size.h * layout.scale), kSmallestPicture, 1.0f);
   const float shown = layout.scale * fit;
   const ImVec2 lo = at, hi(at.x + size.w * shown, at.y + layout.contentHeight);
-  dl->AddRectFilled(lo, hi, rackColours().well, 3 * layout.scale);
+  const ScreenInk ink;   // (on a skin a picture is a screen)
+  dl->AddRectFilled(lo, hi, rackColours().well, cornerRadius(3 * layout.scale));
   dl->PushClipRect(lo, hi, true);
   pictureSlot() = {true, lo};
   draw(shown, lo, hi);
   pictureSlot() = {};
   dl->PopClipRect();
+  sunkenEdge(dl, lo, hi);
   return size.w * shown;
 }
 
@@ -303,8 +305,10 @@ NodeStripResult drawNodeStrip(NodeStripState& state, ParamPanelState& panel, Doc
     }
     if (const float pictureW = rackPictureWidth(node->type) * scale; pictureW > 0) {
       const ImVec2 lo(origin.x + x, top), hi(lo.x + pictureW, top + layout.contentHeight);
-      dl->AddRectFilled(lo, hi, rackColours().well, 3 * scale);
+      const ScreenInk ink;
+      dl->AddRectFilled(lo, hi, rackColours().well, cornerRadius(3 * scale));
       drawRackPicture(dl, *node, type, lo, hi, scale);
+      sunkenEdge(dl, lo, hi);
       x += pictureW + kGap * scale;
     }
     if (node->type == "cardinal" && layout.contentHeight < kCardinalHeight * 0.8f * scale) {   // too low for its four panels: the two that say most

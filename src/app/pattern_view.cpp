@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdio>
+#include <optional>
 #include <sstream>
 
 #include "app/theme.h"
@@ -146,6 +147,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
     }
   }
   ImGui::TableHeadersRow();
+  const float headingBottom = ImGui::TableGetCellBgRect(ImGui::GetCurrentTable(), 0).Max.y;
 
   const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
   // How far apart the rows really are on screen (a table row is its text plus the cell padding, which is not what the line height says):
@@ -161,6 +163,7 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
     if (wanted > 0 && wanted < ImGui::GetScrollMaxY()) followScroll = wanted;
   }
 
+  std::optional<ScreenInk> ink(std::in_place);   // the rows are a screen; the names and headings above them are not
   const int beat = std::max(1, ticksPerBeat), bar = beat * std::max(1, beatsPerBar), subBeat = subBeatRows(beat);
   ImGuiListClipper clipper;
   static bool pressedOnGrid = false;   // the left button went down on the grid and is still held
@@ -366,6 +369,15 @@ static PatternViewResult drawPatternGrid(const std::vector<PatternLane>& lanes, 
     draw->PushClipRect(ImVec2(from.x, headerBottom), ImVec2(from.x + ImGui::GetWindowWidth(), from.y + ImGui::GetWindowHeight()), false);
     for (const float y : {loopTopY, loopBottomY})
       if (y >= 0) draw->AddLine(ImVec2(from.x, y), ImVec2(from.x + ImGui::GetWindowWidth(), y), yellow, std::max(1.0f, ImGui::GetStyle().FontScaleDpi));
+    draw->PopClipRect();
+  }
+  ink.reset();
+  if (themeIsSkin()) {   // the screen's edge: round the rows, under the headings and beside the scroll bars
+    const ImVec2 from = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+    const ImRect inner = ImGui::GetCurrentWindow()->InnerRect;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->PushClipRect(from, ImVec2(from.x + size.x, from.y + size.y), false);
+    sunkenEdge(draw, ImVec2(inner.Min.x, headingBottom), inner.Max);
     draw->PopClipRect();
   }
   ImGui::PopStyleColor(3);

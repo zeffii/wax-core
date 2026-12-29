@@ -65,6 +65,12 @@ EnvelopeResult drawEnvelopeCanvas(EnvelopeView& view, const char* id, Spline& sp
   ImDrawList* draw = ImGui::GetWindowDrawList();
   Geometry g;
   g.origin = ImGui::GetCursorScreenPos();
+  const ScreenInk ink;
+  if (themeIsSkin()) {
+    const ImVec2 corner(g.origin.x + size.x, g.origin.y + size.y);
+    draw->AddRectFilled(g.origin, corner, kSheet);
+    sunkenEdge(draw, g.origin, corner);
+  }
   g.pl = 48 * scale; g.pr = 12 * scale; g.pt = 18 * scale; g.pb = 20 * scale;
   g.pw = std::max(20.0f, size.x - g.pl - g.pr);
   g.ph = std::max(20.0f, size.y - g.pt - g.pb);

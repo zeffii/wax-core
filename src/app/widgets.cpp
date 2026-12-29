@@ -129,7 +129,8 @@ bool flatButton(const char* label, bool enabled, ImU32 colour) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const bool coloured = colour != 0 && enabled;
   const ImU32 fill = coloured ? withAlpha(colour, lit ? 255 : 205) : textAlpha(lit ? 34 : enabled ? 20 : 10);
-  dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), fill, 3 * scale);
+  dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), fill, cornerRadius(3 * scale));
+  raisedEdge(dl, at, ImVec2(at.x + size.x, at.y + size.y));
   dl->AddText(ImVec2(at.x + padX, at.y + (height - text.y) / 2), coloured ? IM_COL32_WHITE : enabled ? kText : textAlpha(80), label);
   return pressed;
 }
@@ -184,16 +185,21 @@ int spinBox(const char* id, const char* text, float width) {
   ImGui::InvisibleButton("down", ImVec2(arrowW, h / 2));
   const bool downHot = ImGui::IsItemHovered(), downDown = ImGui::IsItemActive();
   if (ImGui::IsItemClicked()) step = -1;
-  const float r = 3 * scale;
+  const float r = cornerRadius(3 * scale);
   dl->AddRectFilled(min, max, kField, r);
+  if (themeIsSkin()) dl->AddRectFilled(min, ImVec2(split.x, max.y), kSheet);   // the value on a small screen of its own
   dl->AddRectFilled(ImVec2(split.x, min.y), ImVec2(max.x, split.y), upDown ? kSoft : upHot ? lineAlpha(120) : lineAlpha(60), r, ImDrawFlags_RoundCornersTopRight);
   dl->AddRectFilled(split, max, downDown ? kSoft : downHot ? lineAlpha(120) : lineAlpha(60), r, ImDrawFlags_RoundCornersBottomRight);
   const float cx = split.x + arrowW / 2, a = 2.6f * scale;
   const float uy = (min.y + split.y) / 2, dy = (split.y + max.y) / 2;
   dl->AddTriangleFilled(ImVec2(cx - a, uy + a * 0.6f), ImVec2(cx + a, uy + a * 0.6f), ImVec2(cx, uy - a * 0.8f), kText);
   dl->AddTriangleFilled(ImVec2(cx - a, dy - a * 0.6f), ImVec2(cx + a, dy - a * 0.6f), ImVec2(cx, dy + a * 0.8f), kText);
+  sunkenEdge(dl, min, ImVec2(split.x, max.y));
+  raisedEdge(dl, ImVec2(split.x, min.y), ImVec2(max.x, split.y));
+  raisedEdge(dl, split, max);
+  const ScreenInk ink;
   const ImVec2 size = ImGui::CalcTextSize(text);
-  dl->AddText(ImVec2(max.x - arrowW - 6 * scale - size.x, min.y + (h - size.y) / 2), kText, text);   // the value, right-aligned
+  dl->AddText(ImVec2(max.x - arrowW - (themeIsSkin() ? 3 : 6) * scale - size.x, min.y + (h - size.y) / 2), kText, text);   // the value, right-aligned
   ImGui::PopID();
   ImGui::SetCursorScreenPos(ImVec2(max.x, min.y));
   ImGui::Dummy(ImVec2(0, h));
@@ -250,6 +256,14 @@ void drawHatchedShadow() {
     for (float sum = first; sum < to.x + to.y; sum += step) dl->AddLine(ImVec2(sum - to.y, to.y), ImVec2(sum - from.y, from.y), textAlpha(150), std::max(1.0f, scale));
     dl->PopClipRect();
   }
+  dl->PopClipRect();
+}
+
+void drawRaisedWindow() {
+  const ImVec2 lo = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(lo, ImVec2(lo.x + size.x, lo.y + size.y), false);
+  raisedEdge(dl, lo, ImVec2(lo.x + size.x, lo.y + size.y));
   dl->PopClipRect();
 }
 

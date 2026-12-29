@@ -26,22 +26,24 @@ void drawMeter(const char* id, float level, ImVec2 size) {
   ImDrawList* draw = ImGui::GetWindowDrawList();
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton(id, size);
-  draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), app::kField, 2);
+  const app::ScreenInk ink;
+  draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), app::kField, app::cornerRadius(2));
   const float db = level > 1e-5f ? 20.0f * std::log10(level) : -100.0f;
   const float fill = std::clamp((db + 60.0f) / 60.0f, 0.0f, 1.0f);
   draw->AddRectFilled(origin, ImVec2(origin.x + size.x * fill, origin.y + size.y),
-                      db > -0.5f ? IM_COL32(220, 90, 70, 255) : app::kAccent, 2);
+                      db > -0.5f ? IM_COL32(220, 90, 70, 255) : app::kAccent, app::cornerRadius(2));
 }
 
 void drawMeterVertical(const char* id, float level, ImVec2 size) {
   ImDrawList* draw = ImGui::GetWindowDrawList();
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton(id, size);
-  draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), app::kField, 2);
+  const app::ScreenInk ink;
+  draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), app::kField, app::cornerRadius(2));
   const float db = level > 1e-5f ? 20.0f * std::log10(level) : -100.0f;
   const float fill = std::clamp((db + 60.0f) / 60.0f, 0.0f, 1.0f);
   draw->AddRectFilled(ImVec2(origin.x, origin.y + size.y * (1 - fill)), ImVec2(origin.x + size.x, origin.y + size.y),
-                      db > -0.5f ? IM_COL32(220, 90, 70, 255) : app::kAccent, 2);
+                      db > -0.5f ? IM_COL32(220, 90, 70, 255) : app::kAccent, app::cornerRadius(2));
 }
 
 // Where the automatic backups go: a folder of the user's preferences.
