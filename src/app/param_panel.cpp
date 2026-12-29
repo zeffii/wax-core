@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app/config.h"
+#include "app/fonts.h"
 #include "app/gate_window.h"
 #include "app/matrix_window.h"
 #include "app/vector_window.h"
@@ -513,7 +514,7 @@ bool drawParamPanel(ParamPanelState& state, Document& doc, const Engine& engine,
     ImGui::End();
     return false;
   }
-  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);   // a small face: more rows fit
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * smallTextShare());   // a small face: more rows fit
 
   if (!inPatch) drawEditorButtons(state, *picked);   // (the drawing windows edit an instrument's own nodes)
   // the node's song presets (on by default for the big generators; the tick at the bottom shows or hides the row)
@@ -637,7 +638,7 @@ bool drawExposedWindow(ParamPanelState& state, ExposedWindow& win, const char* w
   win.max = ImVec2(win.min.x + ImGui::GetWindowWidth(), win.min.y + ImGui::GetWindowHeight());
   bool changed = false;
   if (visible) {
-    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.85f);
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * smallTextShare());
     if (pinState && textButton(pinState == 2 ? "unpin" : "pin")) *pinPressed = true;
     const float total = ImGui::GetContentRegionAvail().x;
     float nameW = 0;   // as wide as the longest label (and its port dot), not a share of the panel

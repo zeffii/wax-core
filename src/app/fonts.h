@@ -13,4 +13,8 @@ void loadFonts();
 // Before each frame: makes the font chosen in Config the one drawn, at its size (each face has its own: Plex is larger on the em).
 void applyFont();
 
+// How much smaller than the rest a parameter panel's text is: 0.85, but 1 in a skin's own face, whose pixel shapes are lost when it is
+// made smaller (so the panel reads as the pattern grid does).
+float smallTextShare();
+
 }  // namespace wax::app

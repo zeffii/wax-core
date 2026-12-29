@@ -42,8 +42,12 @@ void loadFonts() {
   unscii = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(kUnscii), static_cast<int>(sizeof kUnscii), 16.0f, &unsciiConfig);
 }
 
+static bool skinFaceInUse() { return themeIsSkin() && settings().skinFont && unscii; }
+
+float smallTextShare() { return skinFaceInUse() ? 1.0f : 0.85f; }
+
 void applyFont() {
-  if (themeIsSkin() && settings().skinFont && unscii) {   // a skin brings its own face; at 14 a character is as wide as the others', so every layout fits
+  if (skinFaceInUse()) {   // a skin brings its own face; at 14 a character is as wide as the others', so every layout fits
     ImGui::GetIO().FontDefault = unscii;
     ImGui::GetStyle().FontSizeBase = 14.0f;
     return;
