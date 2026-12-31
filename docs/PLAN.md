@@ -354,7 +354,8 @@ Gaps against the web's graph rail:
 ## Built-in rooms (convolver)
 - Convolver `room` (0 = the sample, 1 studio, 2 chamber, 3 hall, 4 church, 5 stonehenge): impulse responses built in `nodes/rooms.cpp` from room physics (image-source early reflections, three-band noise tail, energy from the critical distance). Measured RT60 matches the table. A new piano (machine tree) gets a convolver set to the hall at mix 0.2 after its voices. Native-only additions like this live in `app/native_additions.cpp` (a wire-insert table for machines, a hint table for parameters), applied on top of the generated tables; delete an entry there once the web app has it.
 - Room 5, the centre of Stonehenge (about 2200 BC), is data (`nodes/stonehenge.cpp`, `stonehenge_data.inc`) simulated by `tools/stonehenge`; its README says what is fitted. Reflections only.
-- Gap (parity): the web convolver has no `room` parameter or help text for it (its hint is in native_additions.cpp until the web has it); web needs the same generator to play files that use it.
+- Convolver `truestereo` (off, on, pair; native only): four responses instead of two, so each input reaches both ears. The rooms are made with a left and a right source (`RoomSource`); a stereo sample's right source is its mirror image, stretched 3% so centred sounds stay wide; pair takes the next sample. Off is sample for sample the web's.
+- Gap (parity): the web convolver has no `room` or `truestereo` parameter or help text for it (its hint is in native_additions.cpp until the web has it); web needs the same generator to play files that use it.
 
 ## Caret past the song end (web 832, native)
 

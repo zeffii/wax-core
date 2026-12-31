@@ -5,10 +5,11 @@
 #include <memory>
 
 #include "core/node.h"
+#include "nodes/rooms.h"
 
 namespace wax {
 
 // The response at the given sample rate, as the convolver takes a sample (stereo, volume 1). Reflections only: the dry sound is the node's.
-std::shared_ptr<const SampleMessage> makeStonehenge(double sampleRate);
+std::shared_ptr<const SampleMessage> makeStonehenge(double sampleRate, RoomSource source);
 
 }  // namespace wax

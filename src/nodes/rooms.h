@@ -19,8 +19,11 @@ constexpr int kRoomCount = kStonehengeRoom;         // rooms 1 to kRoomCount; 0 
 // The room's name, for lists ("studio", "chamber", "hall", "church", "stonehenge"); empty for a number outside 1..kRoomCount.
 std::string roomName(int room);
 
+// Where the sound is in a room: straight ahead of you, or ahead and about 30 degrees to one side (the two sources of true stereo).
+enum class RoomSource { Centre = 0, Left, Right };
+
 // The impulse response of a room at the given sample rate, as the convolver takes a sample (stereo, volume 1). Always the same for the same
 // arguments. Returns nullptr for a number outside 1..kRoomCount.
-std::shared_ptr<const SampleMessage> makeRoom(int room, double sampleRate);
+std::shared_ptr<const SampleMessage> makeRoom(int room, double sampleRate, RoomSource source = RoomSource::Centre);
 
 }  // namespace wax

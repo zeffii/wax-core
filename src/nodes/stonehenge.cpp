@@ -34,7 +34,7 @@ double valueAt(const std::int16_t* data, double position) {
 
 }  // namespace
 
-std::shared_ptr<const SampleMessage> makeStonehenge(double sampleRate) {
+std::shared_ptr<const SampleMessage> makeStonehenge(double sampleRate, RoomSource source) {
   auto message = std::make_shared<SampleMessage>();
   message->rate = sampleRate;
   const std::size_t length = static_cast<std::size_t>(kStonehengeFrames * sampleRate / kDataRate);
@@ -43,7 +43,7 @@ std::shared_ptr<const SampleMessage> makeStonehenge(double sampleRate) {
   for (int ear = 0; ear < 2; ear++) {
     ears[ear]->resize(length);
     for (std::size_t i = 0; i < length; i++)
-      (*ears[ear])[i] = static_cast<float>(valueAt(kStonehenge[ear], static_cast<double>(i) * step) / 32768);
+      (*ears[ear])[i] = static_cast<float>(valueAt(kStonehenge[static_cast<std::size_t>(source)][ear], static_cast<double>(i) * step) / 32768);
   }
   return message;
 }

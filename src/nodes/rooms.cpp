@@ -63,9 +63,9 @@ std::string roomName(int room) {
   return room >= 1 && room <= kBoxRoomCount ? kRooms[static_cast<std::size_t>(room - 1)].name : std::string();
 }
 
-std::shared_ptr<const SampleMessage> makeRoom(int number, double sampleRate) {
+std::shared_ptr<const SampleMessage> makeRoom(int number, double sampleRate, RoomSource where) {
   if (number < 1 || number > kRoomCount) return nullptr;
-  if (number == kStonehengeRoom) return makeStonehenge(sampleRate);
+  if (number == kStonehengeRoom) return makeStonehenge(sampleRate, where);
   const Room& room = kRooms[static_cast<std::size_t>(number - 1)];
   const double volume = room.length * room.width * room.height;
   const double surface = 2 * (room.length * room.width + room.length * room.height + room.width * room.height);
@@ -81,7 +81,9 @@ std::shared_ptr<const SampleMessage> makeRoom(int number, double sampleRate) {
   message->right.assign(static_cast<std::size_t>(length), 0.0f);
 
   // the source stands a third of the way along the room, and the listener is in front of it, a head's width between the ears
-  const Point source{room.length * 0.3, room.width * 0.5, 1.0};
+  // (you look back along the room, so its near side is on your left); a source to the side keeps well clear of the walls
+  const double aside = std::min(room.listenerDistance * 0.577, room.width * 0.3);   // tan 30 degrees
+  const Point source{room.length * 0.3, room.width * 0.5 + (where == RoomSource::Left ? -aside : where == RoomSource::Right ? aside : 0), 1.0};
   const double earY[2] = {room.width * 0.5 - 0.09, room.width * 0.5 + 0.09};
   const double directDistance = room.listenerDistance;
   double earlyEnergy = 0;
@@ -120,7 +122,7 @@ std::shared_ptr<const SampleMessage> makeRoom(int number, double sampleRate) {
   const double tailEnergy = std::max(0.25 * directDistance * directDistance / (criticalDistance * criticalDistance), directDistance * directDistance / (criticalDistance * criticalDistance) - earlyEnergy);
   const double mixingTime = std::clamp(0.001 * std::sqrt(volume), 0.01, 0.15);   // seconds: where reflections have become too many to place one by one (about the square root of the volume in ms)
   for (int ear = 0; ear < 2; ear++) {
-    Noise noise(0x9e3779b9u * static_cast<std::uint32_t>(number * 2 + ear + 1));
+    Noise noise(0x9e3779b9u * static_cast<std::uint32_t>(number * 2 + ear + 1 + 64 * static_cast<int>(where)));   // another source, another tail
     std::vector<double> tail(static_cast<std::size_t>(length), 0.0);
     double lowState = 0, highState = 0;
     for (int i = 0; i < length; i++) {

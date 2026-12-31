@@ -13,6 +13,8 @@ struct ParamNote { const char* type; const char* param; const char* text; };
 const std::vector<ParamNote> kParamNotes = {
   {"convolver", "room",
    "0 uses the sample as the response. 1 to 5 are built-in rooms made from room physics (no recording): 1 studio (0.45 s), 2 chamber (1.1 s), 3 hall (2 s), 4 church (4.6 s), 5 the centre of Stonehenge (0.6 s). Size and decay shape them like any response."},
+  {"convolver", "truestereo",
+   "off: the left input is heard on the left and the right on the right. on: each side is heard by both ears, as in a real room, so panned sounds sit in the space; the built-in rooms have a real left and right source, a stereo sample gets its right one from its left one. pair: the sample is the left source's response and the next sample in the list the right one's. Costs more CPU than off."},
   {"piano", "realism",
    "0: every note takes a voice. 1: a key struck again while it still rings hits the same strings (one string, one voice), which also saves voices."},
   {"pianosim", "gain", "The overall level of the piano."},
@@ -122,6 +124,7 @@ const std::vector<ParamUnit> kParamUnits = {
 struct ParamChoices { const char* type; const char* param; std::vector<std::string> names; };
 
 const std::vector<ParamChoices> kParamChoices = {
+  {"convolver", "truestereo", {"off", "on", "pair"}},
   {"piano3", "soft", {"up", "down"}}, {"piano3", "quality", {"standard", "eco"}},
   {"orrery", "reset#", {"free", "note", "song"}},
   {"orrery", "filter#", {"off", "low", "high", "band", "notch", "comb", "vowel"}},

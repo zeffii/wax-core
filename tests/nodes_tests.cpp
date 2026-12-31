@@ -2,6 +2,10 @@
 #include "tests/support.h"
 
 #include <cmath>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "app/machines.h"
@@ -36,6 +40,88 @@ WAX_TEST("nodes", testRoomResponses) {
     check(wax::makeRoom(room, 44100)->data == response->data, wax::roomName(room) + ": the same every time");
   }
   check(!wax::makeRoom(0, 44100) && !wax::makeRoom(wax::kRoomCount + 1, 44100) && wax::roomName(0).empty(), "numbers outside the rooms give nothing");
+}
+
+namespace {
+
+struct Energy { double left = 0, right = 0; };
+
+// What a convolver at full mix makes of a burst of noise: left and right say which inputs it goes to (both: the same noise, a centred sound).
+Energy convolved(const std::map<std::string, float>& settings, const std::vector<std::shared_ptr<wax::SampleMessage>>& samples, bool left, bool right, std::vector<float>* outLeft = nullptr) {
+  const wax::NodeType* type = wax::builtinNodes().find("convolver");
+  wax::NodeContext context;
+  context.sampleRate = 48000;
+  context.connected = {true};
+  const std::unique_ptr<wax::Node> node = type->create(context);
+  std::vector<float> params;
+  std::vector<int> slots;
+  for (const auto& spec : type->params) {
+    const auto set = settings.find(spec.name);
+    params.push_back(set != settings.end() ? set->second : spec.name == "mix" ? 1.0f : static_cast<float>(spec.def));
+    slots.push_back(static_cast<int>(slots.size()));
+  }
+  for (const auto& sample : samples) node->sample(sample);
+  constexpr int kBlock = 128, kSettle = 1200, kBlocks = kSettle + 400;   // time enough to build the response, then the burst and its reverb
+  std::vector<float> in[2] = {std::vector<float>(kBlock), std::vector<float>(kBlock)}, out[2] = {std::vector<float>(kBlock), std::vector<float>(kBlock)};
+  std::uint32_t dice = 1;
+  Energy energy;
+  for (int b = 0; b < kBlocks; b++) {
+    for (int i = 0; i < kBlock; i++) {
+      dice = dice * 1664525u + 1013904223u;
+      const float noise = b >= kSettle && b < kSettle + 40 ? static_cast<float>(static_cast<double>(dice) / 4294967296.0 - 0.5) : 0.0f;
+      in[0][static_cast<std::size_t>(i)] = left ? noise : 0; in[1][static_cast<std::size_t>(i)] = right ? noise : 0;
+    }
+    const float* inputs[2] = {in[0].data(), in[1].data()};
+    float* outputs[2] = {out[0].data(), out[1].data()};
+    node->process(inputs, outputs, kBlock, params.data(), slots.data());
+    if (b < kSettle) continue;
+    for (int i = 0; i < kBlock; i++) {
+      const double l = out[0][static_cast<std::size_t>(i)], r = out[1][static_cast<std::size_t>(i)];
+      energy.left += l * l; energy.right += r * r;
+      if (outLeft) outLeft->push_back(static_cast<float>(l));
+    }
+  }
+  return energy;
+}
+
+double decibels(double a, double b) { return 10 * std::log10(a / b); }
+
+}  // namespace
+
+// True stereo: each input is heard by both ears, as loud in all as without it; a sample can bring its own second source.
+WAX_TEST("nodes", testTrueStereo) {
+  for (const float room : {3.0f, 5.0f}) {
+    const std::string name = wax::roomName(static_cast<int>(room)) + ": ";
+    const Energy plain = convolved({{"room", room}}, {}, true, false), wide = convolved({{"room", room}, {"truestereo", 1}}, {}, true, false);
+    check(plain.left > 0 && plain.right < 1e-9 * plain.left, name + "off, a sound on the left stays on the left");
+    check(wide.right > 0.2 * wide.left && wide.left > 0.2 * wide.right, name + "on, both ears hear it");
+    check(std::fabs(decibels(wide.left + wide.right, plain.left)) < 2, name + "and it is about as loud");
+    const Energy centred = convolved({{"room", room}}, {}, true, true), centredWide = convolved({{"room", room}, {"truestereo", 1}}, {}, true, true);
+    check(std::fabs(decibels(centredWide.left + centredWide.right, centred.left + centred.right)) < 2.5, name + "a centred sound keeps its level");
+  }
+  // samples as responses: a click per ear, at its own time and height
+  const auto clicks = [](int slot, float leftHeight, float rightHeight) {
+    auto sample = std::make_shared<wax::SampleMessage>();
+    sample->slot = slot; sample->rate = 48000;
+    sample->data.assign(6000, 0.0f); sample->right.assign(6000, 0.0f);
+    sample->data[1000] = leftHeight; sample->right[3000] = rightHeight;
+    return sample;
+  };
+  const auto nearLeft = clicks(0, 1, 0.5f), other = clicks(1, 0.25f, 1);
+  const Energy mirrored = convolved({{"truestereo", 1}}, {nearLeft, other}, false, true);
+  check(std::fabs(decibels(mirrored.right, mirrored.left) - 6) < 1.5, "one sample: the right source is the left one's mirror image");
+  const Energy paired = convolved({{"truestereo", 2}}, {nearLeft, other}, false, true);
+  check(std::fabs(decibels(paired.right, paired.left) - 12) < 0.2, "a pair: the right source is the next sample");
+  std::vector<float> alone, on;
+  convolved({{"truestereo", 2}}, {nearLeft}, true, true, &alone);
+  convolved({{"truestereo", 1}}, {nearLeft}, true, true, &on);
+  check(alone == on, "a pair without its second sample is as one sample");
+  auto mono = clicks(0, 1, 0);
+  mono->right.clear();
+  std::vector<float> monoOff, monoOn;
+  convolved({}, {mono}, true, false, &monoOff);
+  convolved({{"truestereo", 1}}, {mono}, true, false, &monoOn);
+  check(monoOff == monoOn, "a mono sample stays as it is");
 }
 
 // A new piano comes with its room after the voices; what native adds does not touch machines that have no addition.
