@@ -92,11 +92,11 @@ double decibels(double a, double b) { return 10 * std::log10(a / b); }
 WAX_TEST("nodes", testTrueStereo) {
   for (const float room : {3.0f, 5.0f}) {
     const std::string name = wax::roomName(static_cast<int>(room)) + ": ";
-    const Energy plain = convolved({{"room", room}}, {}, true, false), wide = convolved({{"room", room}, {"truestereo", 1}}, {}, true, false);
+    const Energy plain = convolved({{"room", room}}, {}, true, false), wide = convolved({{"room", room}, {"truestereo", 1.0f}}, {}, true, false);
     check(plain.left > 0 && plain.right < 1e-9 * plain.left, name + "off, a sound on the left stays on the left");
     check(wide.right > 0.2 * wide.left && wide.left > 0.2 * wide.right, name + "on, both ears hear it");
     check(std::fabs(decibels(wide.left + wide.right, plain.left)) < 2, name + "and it is about as loud");
-    const Energy centred = convolved({{"room", room}}, {}, true, true), centredWide = convolved({{"room", room}, {"truestereo", 1}}, {}, true, true);
+    const Energy centred = convolved({{"room", room}}, {}, true, true), centredWide = convolved({{"room", room}, {"truestereo", 1.0f}}, {}, true, true);
     check(std::fabs(decibels(centredWide.left + centredWide.right, centred.left + centred.right)) < 2.5, name + "a centred sound keeps its level");
   }
   // samples as responses: a click per ear, at its own time and height
@@ -108,19 +108,19 @@ WAX_TEST("nodes", testTrueStereo) {
     return sample;
   };
   const auto nearLeft = clicks(0, 1, 0.5f), other = clicks(1, 0.25f, 1);
-  const Energy mirrored = convolved({{"truestereo", 1}}, {nearLeft, other}, false, true);
+  const Energy mirrored = convolved({{"truestereo", 1.0f}}, {nearLeft, other}, false, true);
   check(std::fabs(decibels(mirrored.right, mirrored.left) - 6) < 1.5, "one sample: the right source is the left one's mirror image");
-  const Energy paired = convolved({{"truestereo", 2}}, {nearLeft, other}, false, true);
+  const Energy paired = convolved({{"truestereo", 2.0f}}, {nearLeft, other}, false, true);
   check(std::fabs(decibels(paired.right, paired.left) - 12) < 0.2, "a pair: the right source is the next sample");
   std::vector<float> alone, on;
-  convolved({{"truestereo", 2}}, {nearLeft}, true, true, &alone);
-  convolved({{"truestereo", 1}}, {nearLeft}, true, true, &on);
+  convolved({{"truestereo", 2.0f}}, {nearLeft}, true, true, &alone);
+  convolved({{"truestereo", 1.0f}}, {nearLeft}, true, true, &on);
   check(alone == on, "a pair without its second sample is as one sample");
   auto mono = clicks(0, 1, 0);
   mono->right.clear();
   std::vector<float> monoOff, monoOn;
   convolved({}, {mono}, true, false, &monoOff);
-  convolved({{"truestereo", 1}}, {mono}, true, false, &monoOn);
+  convolved({{"truestereo", 1.0f}}, {mono}, true, false, &monoOn);
   check(monoOff == monoOn, "a mono sample stays as it is");
 }
 
