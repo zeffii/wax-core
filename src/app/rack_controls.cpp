@@ -34,7 +34,7 @@ void strokeArc(ImDrawList* dl, ImVec2 centre, float radius, float from, float to
 
 RackColours rackColours() {
   const ImU32 white = IM_COL32(255, 255, 255, 255), black = IM_COL32(0, 0, 0, 255);
-  if (themeIsSkin() && themeIsLight())   // the skin's panels: brown plates, cream caps
+  if (themeIsSkin() && themeIsLight())   // the skin's panels: plates in the panels' colour, pale caps
     return {kPanel, mixed(kPanel, white, 0.22f), kField, mixed(kBg, black, 0.42f), mixed(kPanel, white, 0.45f), mixed(kPanel, white, 0.4f), mixed(kBg, black, 0.25f)};
   if (themeIsLight())
     return {mixed(kBg, white, 0.38f), mixed(kBg, white, 0.6f), mixed(kBg, white, 0.72f), mixed(kBg, black, 0.3f), mixed(kBg, white, 0.85f), mixed(kBg, white, 0.75f), mixed(kBg, black, 0.18f)};

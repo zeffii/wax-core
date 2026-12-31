@@ -31,6 +31,10 @@ const SkinDef kSkins[] = {
   {{"khaki", true, {184, 156, 120}, {14, 9, 4}, {198, 171, 136}, {112, 26, 12}, {255, 240, 214}, {208, 183, 149}, {112, 26, 12}, {92, 48, 8}, {104, 80, 52}},
    {"", false, {0, 0, 0}, {134, 206, 112}, {20, 22, 14}, {150, 140, 50}, {0, 0, 0}, {0, 0, 0}, {244, 214, 96}, {244, 214, 96}, {74, 72, 48}},
    0.26f, {240, 220, 188}, {88, 66, 42}, {24, 30, 16}, {48, 50, 24}},
+  // the same in steel blue, pale blue on black screens
+  {{"cobalt", true, {120, 146, 182}, {4, 8, 16}, {138, 163, 197}, {14, 44, 104}, {226, 238, 252}, {152, 176, 208}, {4, 44, 132}, {112, 36, 0}, {62, 84, 116}},
+   {"", false, {0, 0, 0}, {150, 198, 234}, {12, 20, 32}, {64, 122, 176}, {0, 0, 0}, {0, 0, 0}, {248, 222, 122}, {248, 222, 122}, {48, 66, 90}},
+   0.26f, {198, 216, 238}, {42, 60, 90}, {14, 24, 38}, {28, 46, 70}},
 };
 constexpr int kThemeCount = static_cast<int>(sizeof kThemes / sizeof kThemes[0]), kSkinCount = static_cast<int>(sizeof kSkins / sizeof kSkins[0]);
 
@@ -63,7 +67,7 @@ void applyInk() {
   setInk(themeAt(gTheme), s ? s->dim : 0.5f);
   if (!s) return;
   kSheet = pack(s->screens.bg);
-  kWarm = pack(s->panels.cc);   // (the themes' orange is lost on brown)
+  kWarm = pack(s->panels.cc);   // (the themes' orange is lost on a mid-tone)
 }
 
 void applyColours() {
@@ -190,7 +194,9 @@ void sunkenEdge(ImDrawList* dl, ImVec2 min, ImVec2 max) { if (const SkinDef* s =
 float cornerRadius(float radius) { return skin() ? 0.0f : radius; }
 ImU32 writingInk(ImU32 colour) {
   if (!skin() || gOnScreen) return colour;
-  const auto part = [&](int shift) { const int v = (colour >> shift) & 0xFF; return v * v * 2 / (5 * 255); };   // (squared, so the hue gets stronger as it darkens)
+  const auto channel = [&](int shift) { return static_cast<int>((colour >> shift) & 0xFF); };
+  const int top = std::max({1, channel(0), channel(8), channel(16)});
+  const auto part = [&](int shift) { return channel(shift) * channel(shift) * 105 / (top * top); };   // the strongest channel to 105; squared, so the hue gets stronger as it darkens
   return IM_COL32(part(0), part(8), part(16), 255);
 }
 

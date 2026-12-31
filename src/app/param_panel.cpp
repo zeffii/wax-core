@@ -307,9 +307,9 @@ bool drawRow(ParamPanelState& state, Document& doc, const Engine& engine, const 
     {
       struct Tail { std::string text; ImU32 colour; };
       std::vector<Tail> tail;
-      if (writtenBy) { char id[8]; std::snprintf(id, sizeof id, "%02X", writtenBy->id & 0xFF); tail.push_back({id, kInfo}); }
-      if (kind != TimeKind::None && total >= 190 * scale) tail.push_back({tickText(toTicks(kind, shown, tickMs)), withAlpha(kRec, 217)});
-      if (shownAs && total >= 160 * scale) tail.push_back({cellHex(spec, shownAs->log, shown, shownAs->bits == 16 ? 4 : shownAs->bits == 4 ? 1 : 2), kRec});
+      if (writtenBy) { char id[8]; std::snprintf(id, sizeof id, "%02X", writtenBy->id & 0xFF); tail.push_back({id, writingInk(kInfo)}); }
+      if (kind != TimeKind::None && total >= 190 * scale) tail.push_back({tickText(toTicks(kind, shown, tickMs)), withAlpha(writingInk(kRec), 217)});
+      if (shownAs && total >= 160 * scale) tail.push_back({cellHex(spec, shownAs->log, shown, shownAs->bits == 16 ? 4 : shownAs->bits == 4 ? 1 : 2), writingInk(kRec)});
       const float space = ImGui::CalcTextSize("0").x * 0.8f;
       float right = barMax.x - 4 * scale;
       for (auto it = tail.rbegin(); it != tail.rend(); ++it) {

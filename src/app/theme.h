@@ -19,7 +19,7 @@ bool setThemeByName(const char* name);
 bool themeIsLight();
 
 // A skin is a theme that goes further than colours: square corners, bevelled edges, its own typeface (fonts.h), and dark "screens" set into
-// light panels, with an ink of their own. "khaki" is the one there is (theme.cpp, kSkins). On a plain theme everything below does nothing,
+// light panels, with an ink of their own. "khaki" and "cobalt" are the two there are (theme.cpp, kSkins). On a plain theme everything below does nothing,
 // so a view can call it without asking which it is.
 bool themeIsSkin();
 
